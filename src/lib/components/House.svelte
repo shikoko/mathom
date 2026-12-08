@@ -310,14 +310,18 @@
   function startTurn(event: PointerEvent) {
     if (event.button !== 0 || !svg) return;
     turning = { x: event.clientX, y: event.clientY, from: { ...app.orbit.current }, moved: false };
-    svg.setPointerCapture(event.pointerId);
   }
 
   function turn(event: PointerEvent) {
     if (!turning) return;
+    // Let go outside the house before it started turning.
+    if (event.buttons === 0) return endTurn();
     const dx = event.clientX - turning.x;
     const dy = event.clientY - turning.y;
     if (!turning.moved && Math.hypot(dx, dy) < 4) return;
+    // Hold on to the pointer only once it really drags: captured from the
+    // start, a tap's click would land on the drawing instead of the room.
+    if (!turning.moved) svg?.setPointerCapture(event.pointerId);
     turning.moved = true;
     const [low, high] = TILT_RANGE;
     const tilt = Math.min(Math.max(turning.from.tilt - dy * 0.3, low), high);
