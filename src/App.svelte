@@ -33,6 +33,8 @@
   }
 
   function onkeydown(event: KeyboardEvent) {
+    // Search and Add item are put away while the floor plan is being edited.
+    if (app.editingPlan) return;
     const mod = event.metaKey || event.ctrlKey;
     if ((event.key === "/" && !typing(event.target)) || (mod && event.key.toLowerCase() === "k")) {
       event.preventDefault();

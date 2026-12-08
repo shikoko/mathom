@@ -6,7 +6,7 @@
   import Icon from "../components/Icon.svelte";
   import Thumb from "../components/Thumb.svelte";
   import { addedLabel, countdown, daysUntil, money, plural, roomName, withinRoom } from "../format";
-  import { clampPoint, freeSpot, layoutPins, layoutRooms, levelsOf } from "../plan";
+  import { clampPoint, collides, freeSpot, layoutPins, layoutRooms, levelsOf } from "../plan";
   import { paths } from "../router.svelte";
 
   const PILLS = 8;
@@ -22,6 +22,12 @@
   let newLevel = $state("");
   /** Which way the last change of level went: 1 up, -1 down. */
   let climb = $state(1);
+
+  // The top bar steps back while the plan is being edited.
+  $effect(() => {
+    app.editingPlan = editing;
+    return () => (app.editingPlan = false);
+  });
 
   $effect(() => {
     void app.version;
@@ -190,13 +196,33 @@
     app.changed();
   }
 
+  function cancelRoom() {
+    addingRoom = false;
+    newRoom = "";
+  }
+
   async function rename(place: Place, name: string) {
     if (!name.trim() || name.trim() === place.name) return;
     if (await attempt(() => api.updatePlace(place.id, { name }))) app.changed();
   }
 
   async function moveToLevel(place: Place, parentId: string) {
-    if (await attempt(() => api.updatePlace(place.id, { parentId }))) {
+    const moved = await attempt(async () => {
+      await api.updatePlace(place.id, { parentId });
+      // Its spot may be taken on the other level; then it goes beside the
+      // rooms there, keeping its size, and its furniture goes with it.
+      const there = layoutRooms(places, parentId).filter((r) => r.id !== place.id);
+      const from = place.rect;
+      if (from && collides(from, there)) {
+        const rect = freeSpot(there, { w: from.w, h: from.h });
+        await api.setPlan(place.id, { rect });
+        for (const piece of places.filter((p) => p.kind === "furniture" && p.roomId === place.id && p.pin)) {
+          await api.setPlan(piece.id, { pin: { x: piece.pin!.x + rect.x - from.x, y: piece.pin!.y + rect.y - from.y } });
+        }
+      }
+      return true;
+    });
+    if (moved) {
       selected = null;
       app.changed();
     }
@@ -297,6 +323,24 @@
                 onmove={moveRoom}
                 onpinmove={movePin}
               />
+              {#if editing && rooms.length === 0}
+                <form class="first-room" onsubmit={(e) => (e.preventDefault(), addRoom())}>
+                  <div class="ghost" aria-hidden="true"></div>
+                  <p class="label">{level?.name ?? "Your home"} has no rooms yet</p>
+                  <p class="lead">Add the first one to start the plan. You can move and resize it after.</p>
+                  <div class="group">
+                    <!-- svelte-ignore a11y_autofocus -->
+                    <input
+                      class="field"
+                      bind:value={newRoom}
+                      autofocus
+                      placeholder="Room name, like Bedroom"
+                      aria-label="Name of the first room"
+                    />
+                    <button class="btn primary" disabled={!newRoom.trim()}><Icon name="plus" />Add room</button>
+                  </div>
+                </form>
+              {/if}
             {:else}
               <div class="empty-level">
                 <p>No rooms on {level?.name ?? "this level"} yet.</p>
@@ -339,7 +383,9 @@
 
       {#if editing}
         <div class="toolbar">
-          {#if addingRoom}
+          {#if rooms.length === 0}
+            <!-- The first room is added on the plan itself. -->
+          {:else if addingRoom}
             <div class="group">
               <!-- svelte-ignore a11y_autofocus -->
               <input
@@ -348,13 +394,13 @@
                 autofocus
                 placeholder="Room name, like Pantry"
                 aria-label="Name of the new room"
-                onkeydown={(e) => keys(e, addRoom, () => (addingRoom = false))}
+                onkeydown={(e) => keys(e, addRoom, cancelRoom)}
               />
-              <button class="btn" onclick={() => (addingRoom = false)}>Cancel</button>
-              <button class="btn raised" onclick={addRoom} disabled={!newRoom.trim()}>Add</button>
+              <button class="btn" onclick={cancelRoom}>Cancel</button>
+              <button class="btn primary" onclick={addRoom} disabled={!newRoom.trim()}>Add</button>
             </div>
           {:else}
-            <button class="btn" onclick={() => (addingRoom = true)}><Icon name="plus" />Add room</button>
+            <button class="btn" onclick={() => ((newRoom = ""), (addingRoom = true))}><Icon name="plus" />Add room</button>
           {/if}
 
           {#if picked && !addingRoom}
@@ -409,11 +455,12 @@
             {/key}
           {/if}
 
-          <button class="btn primary done" onclick={stopEditing}>Done</button>
+          <!-- The accent goes to adding a room while that's what you're doing. -->
+          <button class="btn done" class:primary={!addingRoom && rooms.length > 0} onclick={stopEditing}>Done</button>
         </div>
         <p class="hint">
-          Drag rooms to move them and their corners to resize. Arrow keys nudge the selected room; with Shift they resize
-          it.
+          Drag rooms to move them, and their edges and corners to resize. Rooms can share walls but not overlap. Arrow
+          keys nudge the selected room; with Shift they resize it.
         </p>
       {:else if room}
         <div class="room-head">
@@ -565,6 +612,44 @@
     left: 150px;
   }
 
+  .first-room {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    text-align: center;
+    pointer-events: none;
+  }
+
+  .first-room > * {
+    pointer-events: auto;
+  }
+
+  /* A room that isn't there yet: a faint tile in the plan's dots. */
+  .ghost {
+    width: 200px;
+    height: 128px;
+    margin-bottom: 16px;
+    border-radius: 2px;
+    background: radial-gradient(circle, var(--tile-dot) 1.7px, transparent 2.2px) 0 0 / 9px 9px, var(--tile);
+    opacity: 0.6;
+  }
+
+  .first-room .lead {
+    max-width: 320px;
+    margin-bottom: 12px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+
+  .first-room .btn.primary,
+  .toolbar .btn.primary {
+    height: 36px;
+  }
+
   .empty-level {
     height: 100%;
     display: flex;
@@ -696,10 +781,6 @@
 
   input.field {
     width: 200px;
-  }
-
-  .raised {
-    background: var(--surface-4);
   }
 
   .btn.icon {

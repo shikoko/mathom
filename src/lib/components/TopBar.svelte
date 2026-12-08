@@ -21,14 +21,14 @@
   </div>
   <div class="right">
     <ThemeMenu />
-    {#if router.current.name !== "search"}
+    {#if router.current.name !== "search" && !app.editingPlan}
       <a href={paths.search()} class="find" aria-keyshortcuts="/ {mac ? 'Meta+K' : 'Control+K'}">
         <Icon name="search" size={15} stroke={2} />
         <span>Where did I put…</span>
         <kbd class="mono">/</kbd>
       </a>
     {/if}
-    {#if router.current.name !== "add" && router.current.name !== "edit"}
+    {#if router.current.name !== "add" && router.current.name !== "edit" && !app.editingPlan}
       <button class="btn primary" onclick={onAdd} aria-keyshortcuts={mac ? "Meta+N" : "Control+N"}>Add item</button>
     {/if}
   </div>

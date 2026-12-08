@@ -171,6 +171,23 @@ export function atLeast(rect: Rect, w: number, h: number): Rect {
   return { x: rect.x + rect.w / 2 - width / 2, y: rect.y + rect.h / 2 - height / 2, w: width, h: height };
 }
 
+/** The smallest rectangle that holds both. */
+export function union(a: Rect, b: Rect): Rect {
+  const x = Math.min(a.x, b.x);
+  const y = Math.min(a.y, b.y);
+  return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y };
+}
+
+/** Whether `inner` lies wholly inside `outer`. */
+export function contains(outer: Rect, inner: Rect): boolean {
+  return (
+    inner.x >= outer.x &&
+    inner.y >= outer.y &&
+    inner.x + inner.w <= outer.x + outer.w &&
+    inner.y + inner.h <= outer.y + outer.h
+  );
+}
+
 /** Grows a rectangle by `by` on every side. */
 export function grow(rect: Rect, by: number): Rect {
   return { x: rect.x - by, y: rect.y - by, w: rect.w + 2 * by, h: rect.h + 2 * by };
@@ -224,28 +241,45 @@ export function viewBox(rooms: RoomShape[], lift: number, pad = 28): ViewBox {
   return { x: box.x - pad, y: box.y - pad, w: box.w + 2 * pad, h: box.h + 2 * pad };
 }
 
-export const snap = (value: number, step = SNAP) => Math.round(value / step) * step;
+/** A value on the grid; a step of 0 leaves it where it is. */
+export const snap = (value: number, step = SNAP) => (step > 0 ? Math.round(value / step) * step : value);
 
 /** Which edges a resize handle moves. */
 export type Handle = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
 export const HANDLES: Handle[] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
 
-/** A room dragged by (dx, dy), snapped to the grid. */
-export function moveRect(rect: Rect, dx: number, dy: number): Rect {
-  return { ...rect, x: snap(rect.x + dx), y: snap(rect.y + dy) };
+/** A room dragged by (dx, dy), snapped to the grid; with a step of 0, not snapped. */
+export function moveRect(rect: Rect, dx: number, dy: number, step = SNAP): Rect {
+  return { ...rect, x: snap(rect.x + dx, step), y: snap(rect.y + dy, step) };
 }
 
 /** A room resized from one handle, snapped, and never smaller than MIN_ROOM. */
-export function resizeRect(rect: Rect, handle: Handle, dx: number, dy: number): Rect {
+export function resizeRect(rect: Rect, handle: Handle, dx: number, dy: number, step = SNAP): Rect {
   let left = rect.x;
   let top = rect.y;
   let right = rect.x + rect.w;
   let bottom = rect.y + rect.h;
-  if (handle.includes("w")) left = Math.min(snap(left + dx), right - MIN_ROOM);
-  if (handle.includes("e")) right = Math.max(snap(right + dx), left + MIN_ROOM);
-  if (handle.includes("n")) top = Math.min(snap(top + dy), bottom - MIN_ROOM);
-  if (handle.includes("s")) bottom = Math.max(snap(bottom + dy), top + MIN_ROOM);
+  if (handle.includes("w")) left = Math.min(snap(left + dx, step), right - MIN_ROOM);
+  if (handle.includes("e")) right = Math.max(snap(right + dx, step), left + MIN_ROOM);
+  if (handle.includes("n")) top = Math.min(snap(top + dy, step), bottom - MIN_ROOM);
+  if (handle.includes("s")) bottom = Math.max(snap(bottom + dy, step), top + MIN_ROOM);
   return { x: left, y: top, w: right - left, h: bottom - top };
+}
+
+/** Whether two rooms cover some of the same floor. Rooms that only share a wall don't. */
+export function overlaps(a: Rect, b: Rect): boolean {
+  return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+}
+
+/** Whether `rect` would overlap any of `rooms` other than the one with id `except`. */
+export function collides(rect: Rect, rooms: RoomShape[], except?: string): boolean {
+  return rooms.some((room) => room.id !== except && overlaps(rect, room.rect));
+}
+
+/** A step of the way from one rectangle to another, for easing a room into place. */
+export function lerpRect(from: Rect, to: Rect, t: number): Rect {
+  const mix = (a: number, b: number) => a + (b - a) * t;
+  return { x: mix(from.x, to.x), y: mix(from.y, to.y), w: mix(from.w, to.w), h: mix(from.h, to.h) };
 }
 
 /** A point kept inside a room, `margin` away from its walls. */

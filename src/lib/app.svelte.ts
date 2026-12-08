@@ -14,6 +14,8 @@ class AppState {
   homeRoom = $state<string | null>(null);
   /** The level the home screen shows, for homes with more than one. */
   homeLevel = $state<string | null>(null);
+  /** The floor plan is open for editing, so the top bar's search and Add item step back. */
+  editingPlan = $state(false);
   readonly preview = api.preview;
   private nextToast = 1;
 
