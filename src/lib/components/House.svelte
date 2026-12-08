@@ -317,7 +317,9 @@
     onmove?.(room.id, event.shiftKey ? resizeRect(room.rect, "se", dx, dy) : moveRect(room.rect, dx, dy));
   }
 
-  function handleAt(rect: Rect, handle: Handle) {
+  /** Where a handle sits on screen: on the edge of the tile as drawn. */
+  function handleAt(room: Rect, handle: Handle) {
+    const rect = tile(room);
     const x = rect.x + (handle.includes("w") ? 0 : handle.includes("e") ? rect.w : rect.w / 2);
     const y = rect.y + (handle.includes("n") ? 0 : handle.includes("s") ? rect.h : rect.h / 2);
     return screen(x, y);
@@ -431,6 +433,7 @@
         {@const at = handleAt(handleRoom.rect, handle)}
         <div
           class="handle {handle}"
+          class:active={drag?.kind === "room" && drag.handle === handle}
           style:left="{at.left}px"
           style:top="{at.top}px"
           onpointerdown={(event) => grabHandle(event, handle)}
@@ -610,14 +613,70 @@
     color: var(--accent-ink);
   }
 
+  /*
+   * Resize handles are LED-style dot segments, like the tiles: five dots
+   * centred on each edge, and an L of dots on each corner. The box around
+   * them is the bigger area you can grab.
+   */
   .handle {
+    --ink: var(--text-strong);
     position: absolute;
-    width: 10px;
-    height: 10px;
-    margin: -5px 0 0 -5px;
-    border-radius: 2px;
-    background: var(--text-strong);
+    width: 26px;
+    height: 26px;
+    margin: -13px 0 0 -13px;
     touch-action: none;
+  }
+
+  .handle:hover,
+  .handle.active {
+    --ink: var(--accent);
+  }
+
+  .handle::before,
+  .handle::after {
+    content: "";
+    position: absolute;
+    left: 11.5px;
+    top: 11.5px;
+    width: 3px;
+    height: 3px;
+    background: repeating-linear-gradient(90deg, var(--ink) 0 3px, transparent 3px 5px);
+  }
+
+  .handle:is(.nw, .ne, .se, .sw)::before {
+    width: 13px;
+  }
+
+  .handle:is(.nw, .ne, .se, .sw)::after {
+    height: 13px;
+    background: repeating-linear-gradient(180deg, var(--ink) 0 3px, transparent 3px 5px);
+  }
+
+  .handle:is(.n, .s, .e, .w)::before {
+    left: 1.5px;
+    width: 23px;
+  }
+
+  .handle:is(.n, .s, .e, .w)::after {
+    content: none;
+  }
+
+  /* The corner L is drawn for the top left; the others mirror it. */
+  .handle.ne {
+    transform: scaleX(-1);
+  }
+
+  .handle.sw {
+    transform: scaleY(-1);
+  }
+
+  .handle.se {
+    transform: scale(-1, -1);
+  }
+
+  .handle.e,
+  .handle.w {
+    transform: rotate(90deg);
   }
 
   .handle.n,
