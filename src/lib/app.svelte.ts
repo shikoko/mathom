@@ -17,8 +17,10 @@ class AppState {
   version = $state(0);
   editor = $state<Editor>({ open: false, item: null, placeId: null });
   toasts = $state<Toast[]>([]);
-  /** The room picked on the home screen, kept while moving around. */
+  /** The room the home screen is looking at, kept while moving around. */
   homeRoom = $state<string | null>(null);
+  /** The level the home screen shows, for homes with more than one. */
+  homeLevel = $state<string | null>(null);
   readonly preview = api.preview;
   private nextToast = 1;
 

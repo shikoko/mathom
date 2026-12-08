@@ -4,7 +4,10 @@ use crate::{Error, Result};
 
 /// Schema changes, in order. Each runs once; `PRAGMA user_version` records
 /// how many have run. Never edit one that has shipped: add a new one.
-const MIGRATIONS: &[&str] = &[include_str!("../migrations/001_initial.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("../migrations/001_initial.sql"),
+    include_str!("../migrations/002_levels.sql"),
+];
 
 pub fn configure(conn: &Connection) -> Result<()> {
     conn.pragma_update_and_check(None, "journal_mode", "WAL", |row| row.get::<_, String>(0))?;
@@ -20,10 +23,30 @@ pub fn migrate(conn: &mut Connection) -> Result<()> {
     if applied > MIGRATIONS.len() {
         return Err(Error::TooNew);
     }
+    if applied == MIGRATIONS.len() {
+        return Ok(());
+    }
+    // Rebuilding a table needs foreign keys off, and that can only change
+    // outside a transaction. They're checked before anything is committed.
+    conn.pragma_update(None, "foreign_keys", "OFF")?;
+    let result = run(conn, applied);
+    conn.pragma_update(None, "foreign_keys", "ON")?;
+    result
+}
+
+fn run(conn: &mut Connection, applied: usize) -> Result<()> {
     let tx = conn.transaction()?;
     for (index, sql) in MIGRATIONS.iter().enumerate().skip(applied) {
         tx.execute_batch(sql)?;
         tx.pragma_update(None, "user_version", (index + 1) as i64)?;
+    }
+    let broken: i64 = tx.query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| {
+        r.get(0)
+    })?;
+    if broken > 0 {
+        return Err(Error::invalid(
+            "Updating the library broke links between records.",
+        ));
     }
     tx.commit()?;
     Ok(())

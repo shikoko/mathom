@@ -1,5 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { furnitureOf, layoutPins, layoutRooms, pinPoint, project, viewBox } from "./plan";
+import {
+  clampPoint,
+  focusArea,
+  frame,
+  freeSpot,
+  furnitureOf,
+  layoutPins,
+  layoutRooms,
+  levelsOf,
+  moveRect,
+  pinPoint,
+  project,
+  projector,
+  resizeRect,
+  viewBox,
+} from "./plan";
 import type { Place } from "./api/types";
 
 function place(over: Partial<Place> & Pick<Place, "id" | "kind" | "name">): Place {
@@ -9,6 +24,7 @@ function place(over: Partial<Place> & Pick<Place, "id" | "kind" | "name">): Plac
     rect: null,
     pin: null,
     roomId: null,
+    levelId: null,
     ancestors: [],
     itemCount: 0,
     totalCount: 0,
@@ -44,6 +60,92 @@ describe("projection", () => {
       expect(y).toBeGreaterThanOrEqual(box.y - 1e-9);
       expect(y).toBeLessThanOrEqual(box.y + box.h + 1e-9);
     }
+  });
+});
+
+describe("camera", () => {
+  it("matches the mockup's isometric angle", () => {
+    const cos = Math.cos((55 * Math.PI) / 180);
+    const [x, y] = project(100, 40);
+    expect(x).toBeCloseTo(140 / Math.SQRT2);
+    expect(y).toBeCloseTo((cos * -60) / Math.SQRT2);
+  });
+
+  it("lies flat into a plan seen from above", () => {
+    const flat = projector(1);
+    expect(flat.project(120, 30, 20)).toEqual([120, 30]);
+    expect(flat.matrix()).toBe("matrix(1 0 0 1 0 0)");
+  });
+
+  it("finds plan points back from the screen at any angle", () => {
+    for (const amount of [0, 0.4, 1]) {
+      const view = projector(amount);
+      const [sx, sy] = view.project(37, 81, 5);
+      const back = view.unproject(sx, sy, 5);
+      expect(back.x).toBeCloseTo(37);
+      expect(back.y).toBeCloseTo(81);
+    }
+  });
+
+  it("frames a box in the stage's proportions", () => {
+    const box = frame({ x: 0, y: 0, w: 200, h: 100 }, { w: 800, h: 800 }, 0);
+    expect(box.w).toBeCloseTo(200);
+    expect(box.h).toBeCloseTo(200);
+    expect(box.y).toBeCloseTo(-50);
+  });
+
+  it("doesn't zoom in too far on a small room", () => {
+    const whole = { x: 0, y: 0, w: 660, h: 440 };
+    const area = focusArea({ x: 100, y: 100, w: 20, h: 20 }, whole);
+    expect(area.w).toBeCloseTo(300);
+    expect(area.x + area.w / 2).toBeCloseTo(110);
+    const big = focusArea({ x: 0, y: 0, w: 400, h: 300 }, whole);
+    expect(big.w).toBeCloseTo(600);
+  });
+});
+
+describe("plan editor", () => {
+  const rect = { x: 100, y: 100, w: 200, h: 120 };
+
+  it("moves rooms on the grid", () => {
+    expect(moveRect(rect, 14, -6)).toEqual({ x: 110, y: 90, w: 200, h: 120 });
+  });
+
+  it("resizes rooms from any handle, but not below the smallest size", () => {
+    expect(resizeRect(rect, "se", 33, 18)).toEqual({ x: 100, y: 100, w: 230, h: 140 });
+    expect(resizeRect(rect, "nw", -20, 10)).toEqual({ x: 80, y: 110, w: 220, h: 110 });
+    expect(resizeRect(rect, "e", -500, 0)).toEqual({ x: 100, y: 100, w: 40, h: 120 });
+    expect(resizeRect(rect, "n", 0, 500)).toEqual({ x: 100, y: 180, w: 200, h: 40 });
+  });
+
+  it("keeps furniture inside its room", () => {
+    expect(clampPoint({ x: 0, y: 500 }, rect)).toEqual({ x: 108, y: 212 });
+    expect(clampPoint({ x: 150, y: 150 }, rect)).toEqual({ x: 150, y: 150 });
+  });
+
+  it("puts a new room beside the others", () => {
+    const rooms = layoutRooms([place({ id: "a", kind: "room", name: "A", rect })]);
+    expect(freeSpot(rooms)).toEqual({ x: 300, y: 100, w: 160, h: 140 });
+    expect(freeSpot([])).toEqual({ x: 0, y: 0, w: 160, h: 140 });
+  });
+});
+
+describe("levels", () => {
+  const places = [
+    place({ id: "up", kind: "level", name: "Upstairs", position: 1 }),
+    place({ id: "down", kind: "level", name: "Ground floor", position: 0 }),
+    place({ id: "a", kind: "room", name: "A", levelId: "down", rect: { x: 0, y: 0, w: 100, h: 100 } }),
+    place({ id: "b", kind: "room", name: "B", levelId: "up", rect: { x: 0, y: 0, w: 100, h: 100 } }),
+  ];
+
+  it("lists levels from the bottom up", () => {
+    expect(levelsOf(places).map((l) => l.id)).toEqual(["down", "up"]);
+  });
+
+  it("lays out one level at a time", () => {
+    expect(layoutRooms(places, "up").map((r) => r.id)).toEqual(["b"]);
+    expect(layoutRooms(places, null)).toEqual([]);
+    expect(layoutRooms(places).map((r) => r.id)).toEqual(["a", "b"]);
   });
 });
 

@@ -5,7 +5,7 @@
   import Icon from "../components/Icon.svelte";
   import Thumb from "../components/Thumb.svelte";
   import { placeLabel, plural, warranty } from "../format";
-  import { furnitureOf, layoutPins, layoutRooms } from "../plan";
+  import { furnitureOf, layoutPins, layoutRooms, levelsOf } from "../plan";
   import { paths, replaceQuietly } from "../router.svelte";
 
   let { query: initial }: { query: string } = $props();
@@ -51,8 +51,30 @@
   const matchedPlaces = $derived(tab === "items" ? [] : (results?.places ?? []));
   const total = $derived(items.length + matchedPlaces.length);
 
-  const rooms = $derived(layoutRooms(places));
   const byId = $derived(new Map(places.map((p) => [p.id, p])));
+  const levels = $derived(levelsOf(places));
+  /** Results on each level. */
+  const levelHits = $derived.by(() => {
+    const hits = new Map<string, number>();
+    for (const id of [...items.map((i) => i.levelId), ...matchedPlaces.map((p) => p.levelId)]) {
+      if (id) hits.set(id, (hits.get(id) ?? 0) + 1);
+    }
+    return hits;
+  });
+  // The level picked by hand, until the search changes.
+  let chosenLevel = $state<string | null>(null);
+  $effect(() => {
+    void results;
+    chosenLevel = null;
+  });
+  const levelId = $derived.by(() => {
+    if (levels.length === 0) return null;
+    if (levels.some((l) => l.id === chosenLevel)) return chosenLevel;
+    const best = levels.reduce((a, b) => ((levelHits.get(b.id) ?? 0) > (levelHits.get(a.id) ?? 0) ? b : a), levels[0]);
+    if (levelHits.size) return best.id;
+    return levels.reduce((a, b) => (b.totalCount > a.totalCount ? b : a), levels[0]).id;
+  });
+  const rooms = $derived(layoutRooms(places, levelId));
   const hitRooms = $derived([
     ...new Set(
       [...items.map((i) => i.roomId), ...matchedPlaces.map((p) => p.roomId)].filter((id): id is string => !!id),
@@ -183,6 +205,16 @@
     <div class="mini">
       <House {rooms} raised={hitRooms} {pins} labels="raised" />
     </div>
+    {#if levels.length > 1}
+      <div class="levels" role="group" aria-label="Levels">
+        {#each [...levels].reverse() as l (l.id)}
+          {@const hits = levelHits.get(l.id) ?? 0}
+          <button class="chip" aria-pressed={l.id === levelId} onclick={() => (chosenLevel = l.id)}>
+            {l.name}{#if hits}<span class="mono">{hits}</span>{/if}
+          </button>
+        {/each}
+      </div>
+    {/if}
     <div class="found">{foundIn}</div>
   </aside>
 </div>
@@ -364,5 +396,21 @@
   .found {
     font-size: 15px;
     font-weight: 500;
+  }
+
+  .levels {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 12px;
+  }
+
+  .levels .chip {
+    gap: 6px;
+  }
+
+  .levels .chip span {
+    color: var(--accent);
+    font-size: 11px;
   }
 </style>

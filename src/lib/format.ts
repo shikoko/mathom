@@ -123,8 +123,16 @@ export function warranty(iso: string | null, today = new Date(), locale?: string
 
 /** Where something is, without the home: "Office › Bookshelf › Camera bag". */
 export function placeLabel(path: Crumb[], empty = "No place yet"): string {
-  const names = path.filter((c) => c.kind !== "home").map((c) => c.name);
+  // Levels are left out unless the place is a level: "Office › Desk", not
+  // "Ground floor › Office › Desk".
+  const names = path
+    .filter((c, i) => c.kind !== "home" && (c.kind !== "level" || i === path.length - 1))
+    .map((c) => c.name);
   return names.length ? names.join(" › ") : empty;
+}
+
+export function levelName(path: Crumb[]): string | null {
+  return path.find((c) => c.kind === "level")?.name ?? null;
 }
 
 /** The part of a path below its room: "Bookshelf › Camera bag", or "" when it's the room itself. */

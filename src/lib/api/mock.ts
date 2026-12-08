@@ -52,7 +52,8 @@ function isoDate(date: Date): string {
 
 function fits(kind: PlaceKind, parent: PlaceKind | null): boolean {
   if (kind === "home") return parent === null;
-  if (kind === "room") return parent === "home";
+  if (kind === "level") return parent === "home";
+  if (kind === "room") return parent === "home" || parent === "level";
   if (kind === "furniture") return parent === "room";
   return parent === "room" || parent === "furniture" || parent === "container";
 }
@@ -132,6 +133,19 @@ class Library {
     return out;
   }
 
+  hasLevels(homeId: string): boolean {
+    return this.places.some((p) => p.parentId === homeId && p.kind === "level");
+  }
+
+  /** Mirrors check_parent in the core. */
+  checkParent(kind: PlaceKind, parentId: string | null) {
+    const parent = parentId ? this.row(parentId) : null;
+    if (!fits(kind, parent?.kind ?? null)) throw `A ${kind} can't go there.`;
+    if (kind === "room" && parent?.kind === "home" && this.hasLevels(parent.id)) {
+      throw "This home has levels. Put the room on one of them.";
+    }
+  }
+
   children(id: string | null): PlaceRow[] {
     return this.places
       .filter((p) => p.parentId === id)
@@ -160,6 +174,7 @@ class Library {
       rect: row.kind === "room" && x != null && y != null && w != null && h != null ? { x, y, w, h } : null,
       pin: row.kind === "furniture" && x != null && y != null ? { x, y } : null,
       roomId: path.find((c) => c.kind === "room")?.id ?? null,
+      levelId: path.find((c) => c.kind === "level")?.id ?? null,
       ancestors: path.slice(0, -1),
       itemCount: this.items.filter((i) => i.placeId === id).length,
       totalCount: this.items.filter((i) => i.placeId && inside.has(i.placeId)).length,
@@ -173,6 +188,7 @@ class Library {
       name: item.name,
       placeId: item.placeId,
       roomId: placePath.find((c) => c.kind === "room")?.id ?? null,
+      levelId: placePath.find((c) => c.kind === "level")?.id ?? null,
       placePath,
       priceCents: item.priceCents,
       currency: item.currency,
@@ -276,9 +292,22 @@ export const mockApi: Api = {
   async createPlace(input) {
     const name = input.name.trim();
     if (!name) throw "Give the place a name.";
-    const parent = input.parentId ? lib.row(input.parentId).kind : null;
-    if (!fits(input.kind, parent)) throw `A ${input.kind} can't go there.`;
-    return lib.place(lib.addPlace(input.parentId, input.kind, name, [null, null, null, null]));
+    lib.checkParent(input.kind, input.parentId);
+    const homeId = input.parentId;
+    if (input.kind === "level" && homeId && !lib.hasLevels(homeId)) {
+      const rooms = lib.places.filter((p) => p.parentId === homeId && p.kind === "room");
+      if (rooms.length) {
+        const ground = lib.addPlace(homeId, "level", "Ground floor", [null, null, null, null]);
+        lib.row(ground).position = 0;
+        for (const room of rooms) room.parentId = ground;
+      }
+    }
+    const siblings = lib.places.filter((p) => p.parentId === input.parentId);
+    const position = input.position ?? Math.max(-1, ...siblings.map((p) => p.position)) + 1;
+    for (const sibling of siblings) if (sibling.position >= position) sibling.position += 1;
+    const id = lib.addPlace(input.parentId, input.kind, name, [null, null, null, null]);
+    lib.row(id).position = position;
+    return lib.place(id);
   },
 
   async updatePlace(id, changes) {
@@ -289,9 +318,29 @@ export const mockApi: Api = {
     }
     if (changes.parentId && changes.parentId !== row.parentId) {
       if (lib.subtree(id).includes(changes.parentId)) throw "A place can't go inside itself.";
-      if (!fits(row.kind, lib.row(changes.parentId).kind)) throw `A ${row.kind} can't go there.`;
+      lib.checkParent(row.kind, changes.parentId);
       row.parentId = changes.parentId;
-      row.position = lib.children(changes.parentId).length;
+      row.position = Math.max(-1, ...lib.children(changes.parentId).map((p) => p.position)) + 1;
+    }
+    return lib.place(id);
+  },
+
+  async setPlan(id, plan) {
+    const row = lib.row(id);
+    if (row.kind === "room") {
+      const r = plan.rect;
+      if (!r) throw "A room needs a rectangle on the plan.";
+      if (![r.x, r.y, r.w, r.h].every(Number.isFinite) || r.w < 10 || r.h < 10) {
+        throw "That room is too small to draw.";
+      }
+      row.plan = [r.x, r.y, r.w, r.h];
+    } else if (row.kind === "furniture") {
+      const p = plan.pin;
+      if (!p) throw "Furniture needs a spot on the plan.";
+      if (![p.x, p.y].every(Number.isFinite)) throw "That spot isn't on the plan.";
+      row.plan = [p.x, p.y, null, null];
+    } else {
+      throw `A ${row.kind} has no place on the plan.`;
     }
     return lib.place(id);
   },

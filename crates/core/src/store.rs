@@ -192,11 +192,29 @@ impl PlaceIndex {
         path
     }
 
-    pub fn room_of(&self, id: &str) -> Option<String> {
+    /// The nearest place of `kind` on the path, including the place itself.
+    pub fn ancestor_of_kind(&self, id: &str, kind: PlaceKind) -> Option<String> {
         self.path(id)
             .into_iter()
-            .find(|crumb| crumb.kind == PlaceKind::Room)
+            .find(|crumb| crumb.kind == kind)
             .map(|crumb| crumb.id)
+    }
+
+    pub fn room_of(&self, id: &str) -> Option<String> {
+        self.ancestor_of_kind(id, PlaceKind::Room)
+    }
+
+    pub fn level_of(&self, id: &str) -> Option<String> {
+        self.ancestor_of_kind(id, PlaceKind::Level)
+    }
+
+    /// Whether a home is split into levels.
+    pub fn has_levels(&self, home_id: &str) -> bool {
+        self.children_of(Some(home_id)).iter().any(|child| {
+            self.rows
+                .get(child)
+                .is_some_and(|r| r.kind == PlaceKind::Level)
+        })
     }
 
     pub fn children_of(&self, id: Option<&str>) -> &[String] {

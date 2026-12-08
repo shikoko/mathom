@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "lowercase")]
 pub enum PlaceKind {
     Home,
+    /// A floor of a home. Homes with a single floor don't need one.
+    Level,
     Room,
     Furniture,
     Container,
@@ -16,6 +18,7 @@ impl PlaceKind {
     pub fn as_str(self) -> &'static str {
         match self {
             PlaceKind::Home => "home",
+            PlaceKind::Level => "level",
             PlaceKind::Room => "room",
             PlaceKind::Furniture => "furniture",
             PlaceKind::Container => "container",
@@ -25,6 +28,7 @@ impl PlaceKind {
     pub fn parse(value: &str) -> Option<Self> {
         match value {
             "home" => Some(PlaceKind::Home),
+            "level" => Some(PlaceKind::Level),
             "room" => Some(PlaceKind::Room),
             "furniture" => Some(PlaceKind::Furniture),
             "container" => Some(PlaceKind::Container),
@@ -38,7 +42,8 @@ impl PlaceKind {
         matches!(
             (self, parent),
             (Home, None)
-                | (Room, Some(Home))
+                | (Level, Some(Home))
+                | (Room, Some(Home | Level))
                 | (Furniture, Some(Room))
                 | (Container, Some(Room | Furniture | Container))
         )
@@ -47,6 +52,7 @@ impl PlaceKind {
     pub fn label(self) -> &'static str {
         match self {
             PlaceKind::Home => "home",
+            PlaceKind::Level => "level",
             PlaceKind::Room => "room",
             PlaceKind::Furniture => "piece of furniture",
             PlaceKind::Container => "container",
@@ -93,6 +99,8 @@ pub struct Place {
     pub pin: Option<Point>,
     /// The room this place is in, or its own id if it is a room.
     pub room_id: Option<String>,
+    /// The level this place is on, or its own id if it is a level.
+    pub level_id: Option<String>,
     /// From the home down to the parent.
     pub ancestors: Vec<Crumb>,
     /// Items stored directly here.
@@ -107,6 +115,19 @@ pub struct NewPlace {
     pub parent_id: Option<String>,
     pub kind: PlaceKind,
     pub name: String,
+    /// Order among its siblings. Levels use it for height: a level with a
+    /// higher position is above one with a lower position. Defaults to last.
+    #[serde(default)]
+    pub position: Option<i64>,
+}
+
+/// Where a place sits on the floor plan: a rectangle for a room, a point for
+/// a piece of furniture.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanInput {
+    pub rect: Option<Rect>,
+    pub pin: Option<Point>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -124,6 +145,7 @@ pub struct ItemSummary {
     pub name: String,
     pub place_id: Option<String>,
     pub room_id: Option<String>,
+    pub level_id: Option<String>,
     /// From the home down to the item's place.
     pub place_path: Vec<Crumb>,
     pub price_cents: Option<i64>,

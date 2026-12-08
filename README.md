@@ -12,8 +12,10 @@ later.
 
 ## What it does
 
-- **Places.** Your home, its rooms, the furniture in them and the boxes and
-  bags that hold things. Rooms are drawn as an isometric house.
+- **Places.** Your home, its levels and rooms, the furniture in them and the
+  boxes and bags that hold things. Rooms are drawn as an isometric house:
+  tap one to fly in on it, or switch to the flat plan to drag, resize, add
+  and rename rooms, place furniture and add levels above or below.
 - **Items.** Name, photos, price, purchase date and shop, serial number,
   warranty end, tags, notes and files like receipts and manuals. Photos and
   files are copied into the library, so moving the originals breaks nothing.
@@ -100,8 +102,6 @@ seed/sample.json     the sample home
 
 ## Next
 
-- A floor-plan editor to draw your own rooms and place furniture (rooms you
-  add today are lined up automatically).
 - Documents, then renewals and reminders.
 - Encrypted backup and sync.
 

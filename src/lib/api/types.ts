@@ -1,6 +1,6 @@
 // Mirrors of the Rust types in crates/core/src/model.rs.
 
-export type PlaceKind = "home" | "room" | "furniture" | "container";
+export type PlaceKind = "home" | "level" | "room" | "furniture" | "container";
 
 export interface Rect {
   x: number;
@@ -32,6 +32,8 @@ export interface Place {
   pin: Point | null;
   /** The room this place is in, or its own id for a room. */
   roomId: string | null;
+  /** The level this place is on, or its own id for a level. */
+  levelId: string | null;
   /** From the home down to the parent. */
   ancestors: Crumb[];
   /** Items stored directly here. */
@@ -44,6 +46,19 @@ export interface NewPlace {
   parentId: string | null;
   kind: PlaceKind;
   name: string;
+  /**
+   * Order among its siblings; the ones from there on move up by one. For
+   * levels it is height: higher positions are further up. Defaults to last.
+   */
+  position?: number;
+}
+
+/** Where a place sits on the floor plan. */
+export interface PlanInput {
+  /** Rooms. */
+  rect?: Rect;
+  /** Furniture. */
+  pin?: Point;
 }
 
 export interface PlaceChanges {
@@ -56,6 +71,7 @@ export interface ItemSummary {
   name: string;
   placeId: string | null;
   roomId: string | null;
+  levelId: string | null;
   /** From the home down to the item's place. */
   placePath: Crumb[];
   priceCents: number | null;
@@ -134,6 +150,8 @@ export interface Api {
   places(): Promise<Place[]>;
   createPlace(input: NewPlace): Promise<Place>;
   updatePlace(id: string, changes: PlaceChanges): Promise<Place>;
+  /** Moves a room or a piece of furniture on the floor plan. */
+  setPlan(id: string, plan: PlanInput): Promise<Place>;
   deletePlace(id: string): Promise<void>;
   items(filter?: ItemFilter): Promise<ItemSummary[]>;
   item(id: string): Promise<Item>;

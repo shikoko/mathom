@@ -1,85 +1,345 @@
+<script lang="ts" module>
+  import type { Pin } from "../plan";
+
+  export interface HousePin extends Pin {
+    /** Lit up: it holds something the screen is about. */
+    on?: boolean;
+    /** Shown next to the pin when its room is in focus or selected. */
+    name?: string;
+    /** Makes the name a link. */
+    href?: string;
+  }
+</script>
+
 <script lang="ts">
-  // The isometric house: rooms as dotted floor tiles, raised and orange when
-  // selected or matched, with pins where furniture stands.
-  import { depth, floorMatrix, points, project, viewBox, type Pin, type RoomShape } from "../plan";
+  // The house: rooms as dotted floor tiles, raised and orange when selected
+  // or matched, with pins where furniture stands. Tapping a room can slide
+  // the camera onto it; in editing mode the house lies flat into a plan
+  // where rooms and furniture can be dragged around.
+  import { untrack } from "svelte";
+  import { cubicInOut, cubicOut } from "svelte/easing";
+  import { Tween } from "svelte/motion";
+  import type { Point, Rect } from "../api";
+  import {
+    HANDLES,
+    SNAP,
+    atLeast,
+    bounds,
+    clampPoint,
+    focusArea,
+    frame,
+    grow,
+    moveRect,
+    points,
+    projector,
+    resizeRect,
+    screenBox,
+    type Handle,
+    type RoomShape,
+  } from "../plan";
 
   interface Props {
     rooms: RoomShape[];
     /** Rooms to raise and colour. */
     raised?: string[];
-    pins?: (Pin & { on: boolean })[];
+    pins?: HousePin[];
     /** Which room names to show; with `onpick` they become buttons. */
     labels?: "all" | "raised" | "none";
+    /** The room the camera moves in on. */
+    focus?: string | null;
     onpick?: (roomId: string) => void;
+    /** The flat floor-plan editor. */
+    editing?: boolean;
+    /** The room being edited. */
+    selected?: string | null;
+    onselect?: (roomId: string | null) => void;
+    onmove?: (roomId: string, rect: Rect) => void;
+    onpinmove?: (pinId: string, point: Point) => void;
   }
 
-  let { rooms, raised = [], pins = [], labels = "none", onpick }: Props = $props();
+  let {
+    rooms,
+    raised = [],
+    pins = [],
+    labels = "none",
+    focus = null,
+    onpick,
+    editing = false,
+    selected = null,
+    onselect,
+    onmove,
+    onpinmove,
+  }: Props = $props();
 
   const LIFT = 20;
   const THICK = 6;
   const INSET = 4;
-  const SIN = Math.sin((55 * Math.PI) / 180);
+  const PAD = 24;
+  const EMPTY: Rect = { x: 0, y: 0, w: 620, h: 400 };
   const uid = Math.random().toString(36).slice(2, 8);
 
-  const box = $derived(viewBox(rooms, LIFT + THICK));
+  let width = $state(0);
+  let height = $state(0);
+  let svg = $state<SVGSVGElement>();
+
+  type Drag =
+    | { kind: "room"; id: string; handle: Handle | null; from: Rect; rect: Rect; start: Point; moved: boolean }
+    | { kind: "pin"; id: string; room: Rect; from: Point; point: Point; start: Point; moved: boolean };
+  let drag = $state<Drag | null>(null);
+
+  // The camera looks at an area of the plan; moving between areas, or between
+  // the house and the flat plan, is one tween, so every frame lines up.
+  // A home of one small room isn't blown up to fill the stage.
+  const whole = $derived(atLeast(bounds(rooms) ?? EMPTY, 480, 320));
+  const area = $derived.by(() => {
+    if (editing) return grow(whole, 60);
+    const room = focus ? rooms.find((r) => r.id === focus) : undefined;
+    return room ? focusArea(room.rect, whole) : whole;
+  });
+  const shot = () => ({ flat: editing ? 1 : 0, ...area });
+  // It starts on the whole house, so a room in focus is flown to. Rooms
+  // that arrive after an empty start are shown at once.
+  const camera = new Tween(untrack(() => ({ flat: editing ? 1 : 0, ...whole })), {
+    duration: 650,
+    easing: cubicInOut,
+  });
+  let empty = untrack(() => rooms.length === 0);
+  $effect(() => {
+    const next = shot();
+    const jump = empty;
+    empty = rooms.length === 0;
+    if (jump) camera.set(next, { duration: 0 });
+    else camera.target = next;
+  });
+
+  const view = $derived(projector(camera.current.flat));
+  const box = $derived(frame(screenBox(camera.current, view, LIFT, THICK), { w: width, h: height }, PAD));
+  /** Plan-space units per screen pixel, for things that keep their size. */
+  const unit = $derived(box.w / Math.max(width, 1));
+  const settled = $derived(editing && camera.current.flat > 0.995);
+
+  const shown = $derived(
+    rooms.map((room) => (drag?.kind === "room" && drag.id === room.id ? { ...room, rect: drag.rect } : room)),
+  );
+  const isUp = (id: string) => !editing && raised.includes(id);
+
+  // Raised rooms rise and settle over a short tween of their own, so the
+  // tiles and their names move together.
+  let wasUp = $state<string[]>([]);
+  let nowUp = $state<string[]>(untrack(() => (editing ? [] : [...raised])));
+  const rise = new Tween(1, { duration: 300, easing: cubicOut });
+  $effect(() => {
+    const next = editing ? [] : [...raised];
+    untrack(() => {
+      if (next.length === nowUp.length && next.every((id) => nowUp.includes(id))) return;
+      wasUp = nowUp;
+      nowUp = next;
+      rise.set(0, { duration: 0 });
+      rise.target = 1;
+    });
+  });
+  function lift(id: string) {
+    const from = wasUp.includes(id) ? 1 : 0;
+    const to = nowUp.includes(id) ? 1 : 0;
+    return (from + (to - from) * rise.current) * LIFT;
+  }
   const ordered = $derived(
-    [...rooms].sort(
-      (a, b) => Number(raised.includes(a.id)) - Number(raised.includes(b.id)) || depth(a.rect) - depth(b.rect),
+    [...shown].sort(
+      (a, b) =>
+        Number(isUp(a.id)) - Number(isUp(b.id)) ||
+        Number(editing && a.id === selected) - Number(editing && b.id === selected) ||
+        view.depth(a.rect) - view.depth(b.rect),
     ),
   );
 
-  function tile(room: RoomShape) {
-    const x = room.rect.x + INSET;
-    const y = room.rect.y + INSET;
-    const w = Math.max(room.rect.w - 2 * INSET, 1);
-    const h = Math.max(room.rect.h - 2 * INSET, 1);
+  /** Pins follow a room that's being dragged, and stay inside one being resized. */
+  const placedPins = $derived(
+    pins.map((pin) => {
+      if (drag?.kind === "pin" && drag.id === pin.id) return { ...pin, ...drag.point };
+      if (drag?.kind === "room" && drag.id === pin.roomId) {
+        if (drag.handle) return { ...pin, ...clampPoint(pin, drag.rect) };
+        return { ...pin, x: pin.x + drag.rect.x - drag.from.x, y: pin.y + drag.rect.y - drag.from.y };
+      }
+      return pin;
+    }),
+  );
+
+  function tile(rect: Rect) {
+    const x = rect.x + INSET;
+    const y = rect.y + INSET;
+    const w = Math.max(rect.w - 2 * INSET, 1);
+    const h = Math.max(rect.h - 2 * INSET, 1);
     return {
       x,
       y,
       w,
       h,
-      shadow: points([
-        [x, y, 0],
-        [x + w, y, 0],
-        [x + w, y + h, 0],
-        [x, y + h, 0],
-      ]),
-      south: points([
-        [x, y + h, 0],
-        [x + w, y + h, 0],
-        [x + w, y + h, -THICK],
-        [x, y + h, -THICK],
-      ]),
-      west: points([
-        [x, y, 0],
-        [x, y + h, 0],
-        [x, y + h, -THICK],
-        [x, y, -THICK],
-      ]),
+      shadow: points(
+        [
+          [x, y, 0],
+          [x + w, y, 0],
+          [x + w, y + h, 0],
+          [x, y + h, 0],
+        ],
+        view,
+      ),
+      south: points(
+        [
+          [x, y + h, 0],
+          [x + w, y + h, 0],
+          [x + w, y + h, -THICK],
+          [x, y + h, -THICK],
+        ],
+        view,
+      ),
+      west: points(
+        [
+          [x, y, 0],
+          [x, y + h, 0],
+          [x, y + h, -THICK],
+          [x, y, -THICK],
+        ],
+        view,
+      ),
     };
   }
 
-  function percent(room: RoomShape) {
-    const lifted = raised.includes(room.id) ? LIFT : 0;
-    const [sx, sy] = project(room.rect.x + room.rect.w / 2, room.rect.y + room.rect.h / 2, lifted + 10);
-    return { left: ((sx - box.x) / box.w) * 100, top: ((sy - box.y) / box.h) * 100 };
+  /** Plan point to pixels on the stage. */
+  function screen(x: number, y: number, z = 0) {
+    const [sx, sy] = view.project(x, y, z);
+    return { left: ((sx - box.x) / box.w) * width, top: ((sy - box.y) / box.h) * height };
   }
 
+  function labelAt(room: RoomShape) {
+    return screen(room.rect.x + room.rect.w / 2, room.rect.y + room.rect.h / 2, lift(room.id) + 10);
+  }
+
+  const visibleLabels = $derived(
+    editing || labels === "all" ? shown : labels === "raised" ? shown.filter((r) => raised.includes(r.id)) : [],
+  );
+
+  /** Furniture names shown beside their pins. */
+  const pinLabels = $derived(
+    placedPins.filter((pin) => pin.name && (editing ? pin.roomId === selected : pin.roomId === focus && pin.on)),
+  );
+
   function pick(event: MouseEvent) {
+    if (editing) return;
     const id = (event.target as Element).closest("[data-room]")?.getAttribute("data-room");
     if (id && onpick) onpick(id);
   }
+
+  // Editing: dragging rooms, their corners and edges, and furniture.
+
+  function toPlan(event: PointerEvent): Point {
+    const matrix = svg?.getScreenCTM();
+    if (!matrix) return { x: 0, y: 0 };
+    const at = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
+    return view.unproject(at.x, at.y, 0);
+  }
+
+  function grab(event: PointerEvent) {
+    if (!editing || event.button !== 0 || !svg) return;
+    const target = event.target as Element;
+    const start = toPlan(event);
+    const pinId = target.closest("[data-pin]")?.getAttribute("data-pin");
+    const pin = pinId ? placedPins.find((p) => p.id === pinId) : undefined;
+    const roomId = target.closest("[data-room]")?.getAttribute("data-room");
+    const room = rooms.find((r) => r.id === (pin?.roomId ?? roomId));
+    if (pin && room) {
+      drag = { kind: "pin", id: pin.id, room: room.rect, from: pin, point: pin, start, moved: false };
+    } else if (room) {
+      drag = { kind: "room", id: room.id, handle: null, from: room.rect, rect: room.rect, start, moved: false };
+    } else {
+      onselect?.(null);
+      return;
+    }
+    if (room.id !== selected) onselect?.(room.id);
+    svg.setPointerCapture(event.pointerId);
+    event.preventDefault();
+  }
+
+  function grabHandle(event: PointerEvent, handle: Handle) {
+    const room = rooms.find((r) => r.id === selected);
+    if (!room || event.button !== 0 || !svg) return;
+    drag = { kind: "room", id: room.id, handle, from: room.rect, rect: room.rect, start: toPlan(event), moved: false };
+    svg.setPointerCapture(event.pointerId);
+    event.preventDefault();
+  }
+
+  function pull(event: PointerEvent) {
+    if (!drag) return;
+    const at = toPlan(event);
+    const dx = at.x - drag.start.x;
+    const dy = at.y - drag.start.y;
+    if (!drag.moved && Math.hypot(dx, dy) / unit < 3) return;
+    drag.moved = true;
+    if (drag.kind === "room") {
+      drag.rect = drag.handle ? resizeRect(drag.from, drag.handle, dx, dy) : moveRect(drag.from, dx, dy);
+    } else {
+      drag.point = clampPoint({ x: drag.from.x + dx, y: drag.from.y + dy }, drag.room);
+    }
+  }
+
+  function drop() {
+    const done = drag;
+    drag = null;
+    if (!done?.moved) return;
+    if (done.kind === "room") {
+      const r = done.rect;
+      const f = done.from;
+      if (r.x !== f.x || r.y !== f.y || r.w !== f.w || r.h !== f.h) onmove?.(done.id, r);
+    } else {
+      onpinmove?.(done.id, done.point);
+    }
+  }
+
+  const ARROWS: Record<string, [number, number]> = {
+    ArrowLeft: [-1, 0],
+    ArrowRight: [1, 0],
+    ArrowUp: [0, -1],
+    ArrowDown: [0, 1],
+  };
+
+  /** Arrow keys move the selected room; with Shift they resize it. */
+  function nudge(event: KeyboardEvent) {
+    const arrow = ARROWS[event.key];
+    if (!editing || !selected || !arrow || drag || event.defaultPrevented) return;
+    const target = event.target as HTMLElement;
+    if (target.closest("input, textarea, select, [contenteditable]")) return;
+    const room = rooms.find((r) => r.id === selected);
+    if (!room) return;
+    event.preventDefault();
+    const [dx, dy] = [arrow[0] * SNAP, arrow[1] * SNAP];
+    onmove?.(room.id, event.shiftKey ? resizeRect(room.rect, "se", dx, dy) : moveRect(room.rect, dx, dy));
+  }
+
+  function handleAt(rect: Rect, handle: Handle) {
+    const x = rect.x + (handle.includes("w") ? 0 : handle.includes("e") ? rect.w : rect.w / 2);
+    const y = rect.y + (handle.includes("n") ? 0 : handle.includes("s") ? rect.h : rect.h / 2);
+    return screen(x, y);
+  }
+
+  const handleRoom = $derived(settled ? shown.find((r) => r.id === selected) : undefined);
 </script>
 
-<div class="stage">
-  <div class="house" style:aspect-ratio="{box.w} / {box.h}" style:--ratio={box.w / box.h}>
+<svelte:window onkeydown={nudge} />
+
+<div class="house" class:editing class:focused={!!focus && !editing} bind:clientWidth={width} bind:clientHeight={height}>
+  {#if width > 0}
     <!-- Room names below are the keyboard-reachable controls; clicking a tile is a shortcut. -->
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <svg
+      bind:this={svg}
       viewBox="{box.x} {box.y} {box.w} {box.h}"
       aria-hidden="true"
-      class:interactive={!!onpick}
+      class:interactive={!!onpick || editing}
+      class:dragging={!!drag?.moved}
       onclick={pick}
+      onpointerdown={grab}
+      onpointermove={pull}
+      onpointerup={drop}
+      onpointercancel={drop}
     >
       <defs>
         <pattern id="dots-{uid}" width="9" height="9" patternUnits="userSpaceOnUse">
@@ -88,75 +348,137 @@
         <pattern id="dots-on-{uid}" width="9" height="9" patternUnits="userSpaceOnUse">
           <circle cx="4.5" cy="4.5" r="1.7" fill="#ff7a1a" />
         </pattern>
+        <pattern id="grid-{uid}" width={SNAP * 2} height={SNAP * 2} patternUnits="userSpaceOnUse">
+          <circle cx="0" cy="0" r="1.3" fill="#2a2a2a" />
+        </pattern>
       </defs>
 
+      {#if camera.current.flat > 0.01}
+        {@const g = grow(whole, 2000)}
+        <g transform={view.matrix(0)} opacity={camera.current.flat}>
+          <rect x={g.x} y={g.y} width={g.w} height={g.h} fill="url(#grid-{uid})" />
+        </g>
+      {/if}
+
       {#each ordered as room (room.id)}
-        {@const t = tile(room)}
-        {@const up = raised.includes(room.id)}
-        <g class="room" class:up data-room={room.id}>
+        {@const t = tile(room.rect)}
+        {@const up = isUp(room.id)}
+        {@const lit = up || (editing && room.id === selected)}
+        <g class="room" class:up class:lit class:dim={!editing && !!focus && focus !== room.id} data-room={room.id}>
           <polygon class="shadow" points={t.shadow} />
-          <g class="slab" style:transform="translateY({up ? -SIN * LIFT : 0}px)">
-            <polygon class="south" points={t.south} />
-            <polygon class="west" points={t.west} />
-            <g transform={floorMatrix(0)}>
+          <g transform="translate(0 {view.project(0, 0, lift(room.id))[1]})">
+            {#if camera.current.flat < 0.99}
+              <polygon class="south" points={t.south} />
+              <polygon class="west" points={t.west} />
+            {/if}
+            <g transform={view.matrix(0)}>
               <rect class="top" x={t.x} y={t.y} width={t.w} height={t.h} rx="2" />
-              <rect x={t.x} y={t.y} width={t.w} height={t.h} rx="2" fill="url(#{up ? 'dots-on' : 'dots'}-{uid})" />
+              <rect x={t.x} y={t.y} width={t.w} height={t.h} rx="2" fill="url(#{lit ? 'dots-on' : 'dots'}-{uid})" />
             </g>
-            {#each pins.filter((p) => p.roomId === room.id) as pin (pin.id)}
-              {@const [px, py] = project(pin.x, pin.y, 1)}
-              <circle class="halo" class:on={pin.on} cx={px} cy={py} r="11" />
-              <circle class="pin" class:on={pin.on} cx={px} cy={py} r="5.5" />
+            {#each placedPins.filter((p) => p.roomId === room.id) as pin (pin.id)}
+              {@const [px, py] = view.project(pin.x, pin.y, 0)}
+              <g class="pin-mark" class:on={pin.on || (editing && room.id === selected)} data-pin={editing ? pin.id : undefined}>
+                <circle class="halo" cx={px} cy={py} r={(editing ? 12 : 10) * unit} />
+                <circle class="pin" cx={px} cy={py} r={5 * unit} />
+              </g>
             {/each}
           </g>
         </g>
       {/each}
     </svg>
 
-    {#if labels !== "none"}
-      {#each labels === "all" ? rooms : rooms.filter((r) => raised.includes(r.id)) as room (room.id)}
-        {@const at = percent(room)}
-        {@const up = raised.includes(room.id)}
-        {#if onpick}
-          <button
-            class="name"
-            class:up
-            style:left="{at.left}%"
-            style:top="{at.top}%"
-            aria-pressed={up}
-            onclick={() => onpick(room.id)}>{room.name}</button
-          >
-        {:else}
-          <span class="name" class:up style:left="{at.left}%" style:top="{at.top}%">{room.name}</span>
-        {/if}
+    {#each visibleLabels as room (room.id)}
+      {@const at = labelAt(room)}
+      {@const up = isUp(room.id) || (editing && room.id === selected)}
+      {#if onpick && !editing}
+        <button
+          class="name"
+          class:up
+          class:dim={!!focus && focus !== room.id}
+          style:left="{at.left}px"
+          style:top="{at.top}px"
+          aria-pressed={focus ? focus === room.id : up}
+          onclick={() => onpick(room.id)}>{room.name}</button
+        >
+      {:else}
+        <span class="name" class:up class:still={editing} style:left="{at.left}px" style:top="{at.top}px">{room.name}</span>
+      {/if}
+    {/each}
+
+    {#each pinLabels as pin (pin.id)}
+      {@const at = screen(pin.x, pin.y, lift(pin.roomId))}
+      {#if pin.href && !editing}
+        <a class="pin-name" href={pin.href} style:left="{at.left}px" style:top="{at.top}px">{pin.name}</a>
+      {:else}
+        <span class="pin-name still" style:left="{at.left}px" style:top="{at.top}px">{pin.name}</span>
+      {/if}
+    {/each}
+
+    {#if handleRoom}
+      {#each HANDLES as handle (handle)}
+        {@const at = handleAt(handleRoom.rect, handle)}
+        <div
+          class="handle {handle}"
+          style:left="{at.left}px"
+          style:top="{at.top}px"
+          onpointerdown={(event) => grabHandle(event, handle)}
+          aria-hidden="true"
+        ></div>
       {/each}
     {/if}
-  </div>
+  {/if}
 </div>
 
 <style>
-  .stage {
-    width: 100%;
-    height: 100%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    container-type: size;
-  }
-
   .house {
     position: relative;
-    width: min(100cqw, calc(100cqh * var(--ratio)));
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+  }
+
+  /* Up close, the rooms around the one in focus fade out at the edges. */
+  .house.focused {
+    --fade-x: linear-gradient(to right, transparent, #000 8%, #000 92%, transparent);
+    --fade-y: linear-gradient(to bottom, transparent, #000 8%, #000 92%, transparent);
+    -webkit-mask-image: var(--fade-x), var(--fade-y);
+    -webkit-mask-composite: source-in;
+    mask-image: var(--fade-x), var(--fade-y);
+    mask-composite: intersect;
   }
 
   svg {
+    position: absolute;
+    inset: 0;
     display: block;
     width: 100%;
-    height: auto;
-    overflow: visible;
+    height: 100%;
+    touch-action: none;
   }
 
   svg.interactive .room {
     cursor: pointer;
+  }
+
+  .editing svg .room {
+    cursor: grab;
+  }
+
+  .editing svg.dragging,
+  .editing svg.dragging .room {
+    cursor: grabbing;
+  }
+
+  .editing [data-pin] {
+    cursor: move;
+  }
+
+  .room {
+    transition: opacity 0.4s ease;
+  }
+
+  .room.dim {
+    opacity: 0.4;
   }
 
   .top {
@@ -164,7 +486,7 @@
     transition: fill 0.2s ease;
   }
 
-  svg.interactive .room:not(.up):hover .top {
+  svg.interactive .room:not(.lit):hover .top {
     fill: #292929;
   }
 
@@ -176,15 +498,15 @@
     fill: #171717;
   }
 
-  .up .top {
+  .lit .top {
     fill: var(--accent-floor);
   }
 
-  .up .south {
+  .lit .south {
     fill: #45280f;
   }
 
-  .up .west {
+  .lit .west {
     fill: #36200c;
   }
 
@@ -197,10 +519,6 @@
     fill: rgba(0, 0, 0, 0.55);
   }
 
-  .slab {
-    transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
-  }
-
   .pin {
     fill: #575757;
   }
@@ -209,40 +527,97 @@
     fill: rgba(87, 87, 87, 0.15);
   }
 
-  .pin.on {
+  .on .pin {
     fill: #ffffff;
   }
 
-  .halo.on {
+  .on .halo {
     fill: rgba(255, 255, 255, 0.16);
   }
 
-  .name {
+  .name,
+  .pin-name {
     position: absolute;
     transform: translate(-50%, -50%);
-    height: 24px;
     display: flex;
     align-items: center;
-    padding: 0 8px;
     border: 0;
+    white-space: nowrap;
+  }
+
+  .name {
+    height: 24px;
+    padding: 0 8px;
     border-radius: var(--radius-s);
     background: rgba(26, 26, 26, 0.92);
     color: var(--text-2);
     font-size: 12px;
     font-weight: 500;
-    white-space: nowrap;
     transition:
-      top 0.3s cubic-bezier(0.2, 0.8, 0.2, 1),
+      opacity 0.4s ease,
       background 0.2s ease;
+  }
+
+  .name.dim {
+    opacity: 0.5;
   }
 
   button.name:hover {
     background: var(--surface-4);
+    opacity: 1;
   }
 
   .name.up,
   button.name.up:hover {
     background: var(--accent);
     color: var(--accent-ink);
+  }
+
+  .still {
+    pointer-events: none;
+  }
+
+  .pin-name {
+    transform: translate(10px, -50%);
+    height: 20px;
+    padding: 0 6px;
+    border-radius: var(--radius-s);
+    background: rgba(17, 17, 17, 0.85);
+    color: var(--text);
+    font-size: 11px;
+  }
+
+  a.pin-name:hover {
+    background: var(--surface-4);
+  }
+
+  .handle {
+    position: absolute;
+    width: 10px;
+    height: 10px;
+    margin: -5px 0 0 -5px;
+    border-radius: 2px;
+    background: var(--text-strong);
+    touch-action: none;
+  }
+
+  .handle.n,
+  .handle.s {
+    cursor: ns-resize;
+  }
+
+  .handle.e,
+  .handle.w {
+    cursor: ew-resize;
+  }
+
+  .handle.nw,
+  .handle.se {
+    cursor: nwse-resize;
+  }
+
+  .handle.ne,
+  .handle.sw {
+    cursor: nesw-resize;
   }
 </style>

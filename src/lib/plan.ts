@@ -1,5 +1,5 @@
-// The isometric house: where rooms and furniture sit on the floor plan, and
-// how plan coordinates project onto the screen.
+// The house: where rooms and furniture sit on the floor plan, how plan
+// coordinates project onto the screen, and the geometry the plan editor uses.
 
 import type { Place, Point, Rect } from "./api";
 
@@ -17,31 +17,80 @@ export interface Pin {
   y: number;
 }
 
-/** Tilt of the floor, as in the mockups: rotateX(55deg) rotateZ(-45deg). */
-const TILT = (55 * Math.PI) / 180;
-const COS = Math.cos(TILT);
-const SIN = Math.sin(TILT);
-const R2 = Math.SQRT2;
-
+/** Plan units the editor snaps to. */
+export const SNAP = 10;
+/** The smallest room the editor draws. */
+export const MIN_ROOM = 40;
 /** Size given to rooms that have no place on the plan yet. */
-const NEW_ROOM = { w: 160, h: 140 };
+export const NEW_ROOM = { w: 160, h: 140 };
 
-/** Plan point at height z to screen coordinates. */
-export function project(x: number, y: number, z = 0): [number, number] {
-  return [(x + y) / R2, (COS * (y - x)) / R2 - SIN * z];
+const DEG = Math.PI / 180;
+
+export interface Projector {
+  /** 0 is the isometric house, 1 the flat plan seen from above. */
+  flat: number;
+  /** Plan point at height z to screen coordinates. */
+  project(x: number, y: number, z?: number): [number, number];
+  /** Screen coordinates back to the plan, at height z. */
+  unproject(sx: number, sy: number, z?: number): Point;
+  /** An SVG transform that draws the plan's floor at height z. */
+  matrix(z?: number): string;
+  /** Painting order: things further back come first. */
+  depth(rect: Rect): number;
 }
 
-/** An SVG transform that draws the plan's floor at height z. */
-export function floorMatrix(z = 0): string {
-  return `matrix(${1 / R2} ${-COS / R2} ${1 / R2} ${COS / R2} 0 ${-SIN * z})`;
+/**
+ * The camera's angle. The house is turned 45° and tilted 55°, as in the
+ * mockups (rotateZ(-45deg) rotateX(55deg)); as `flat` goes to 1 it turns and
+ * lies down into a plan seen straight from above.
+ */
+export function projector(flat = 0): Projector {
+  const spin = -45 * (1 - flat) * DEG;
+  const tilt = 55 * (1 - flat) * DEG;
+  const cs = Math.cos(spin);
+  const ss = Math.sin(spin);
+  const ct = Math.cos(tilt);
+  const st = Math.sin(tilt);
+  return {
+    flat,
+    project: (x, y, z = 0) => [x * cs - y * ss, ct * (x * ss + y * cs) - st * z],
+    unproject(sx, sy, z = 0) {
+      const v = (sy + st * z) / ct;
+      return { x: sx * cs + v * ss, y: -sx * ss + v * cs };
+    },
+    matrix: (z = 0) => `matrix(${cs} ${ct * ss} ${-ss} ${ct * cs} 0 ${-st * z})`,
+    depth: (rect) => ct * ((rect.x + rect.w / 2) * ss + (rect.y + rect.h / 2) * cs),
+  };
+}
+
+const iso = projector(0);
+
+/** Plan point at height z to screen coordinates, in the isometric view. */
+export const project = iso.project;
+/** The floor transform in the isometric view. */
+export const floorMatrix = iso.matrix;
+/** Painting order in the isometric view. */
+export const depth = iso.depth;
+
+/** Points of a polygon, ready for an SVG `points` attribute. */
+export function points(corners: [number, number, number][], view: Projector = iso): string {
+  return corners
+    .map(([x, y, z]) => view.project(x, y, z).map((n) => n.toFixed(2)).join(","))
+    .join(" ");
+}
+
+/** A home's levels, lowest first. */
+export function levelsOf(places: Place[]): Place[] {
+  return places.filter((p) => p.kind === "level").sort((a, b) => a.position - b.position);
 }
 
 /**
  * Rooms on the plan. Rooms someone placed keep their spot; the rest are
- * lined up below them until there's a floor-plan editor.
+ * lined up below them. With `levelId`, only the rooms on that level (null:
+ * rooms of a home without levels).
  */
-export function layoutRooms(places: Place[]): RoomShape[] {
-  const rooms = places.filter((p) => p.kind === "room");
+export function layoutRooms(places: Place[], levelId?: string | null): RoomShape[] {
+  const rooms = places.filter((p) => p.kind === "room" && (levelId === undefined || p.levelId === levelId));
   const placed = rooms.filter((r) => r.rect).map((r) => ({ id: r.id, name: r.name, rect: r.rect! }));
   const loose = rooms.filter((r) => !r.rect);
   if (loose.length === 0) return placed;
@@ -105,40 +154,112 @@ export interface ViewBox {
   h: number;
 }
 
-/** A view box that fits every room, raised or not, with some air around it. */
-export function viewBox(rooms: RoomShape[], lift: number, pad = 28): ViewBox {
-  if (rooms.length === 0) return { x: 0, y: 0, w: 1, h: 1 };
+/** The plan area that holds every room. */
+export function bounds(rooms: RoomShape[]): Rect | null {
+  if (rooms.length === 0) return null;
+  const left = Math.min(...rooms.map((r) => r.rect.x));
+  const top = Math.min(...rooms.map((r) => r.rect.y));
+  const right = Math.max(...rooms.map((r) => r.rect.x + r.rect.w));
+  const bottom = Math.max(...rooms.map((r) => r.rect.y + r.rect.h));
+  return { x: left, y: top, w: right - left, h: bottom - top };
+}
+
+/** A rectangle grown around its centre to at least `w` by `h`. */
+export function atLeast(rect: Rect, w: number, h: number): Rect {
+  const width = Math.max(rect.w, w);
+  const height = Math.max(rect.h, h);
+  return { x: rect.x + rect.w / 2 - width / 2, y: rect.y + rect.h / 2 - height / 2, w: width, h: height };
+}
+
+/** Grows a rectangle by `by` on every side. */
+export function grow(rect: Rect, by: number): Rect {
+  return { x: rect.x - by, y: rect.y - by, w: rect.w + 2 * by, h: rect.h + 2 * by };
+}
+
+/** What the camera looks at when it focuses on a room: the room with some of its neighbours, never closer than `maxZoom`. */
+export function focusArea(room: Rect, whole: Rect, maxZoom = 2.2): Rect {
+  const w = Math.max(room.w * 1.5, whole.w / maxZoom);
+  const h = Math.max(room.h * 1.5, whole.h / maxZoom);
+  return { x: room.x + room.w / 2 - w / 2, y: room.y + room.h / 2 - h / 2, w, h };
+}
+
+/** The screen box an area of the plan covers, from floor level to `lift`. */
+export function screenBox(area: Rect, view: Projector, lift = 0, below = 0): ViewBox {
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
   let maxY = -Infinity;
-  for (const { rect } of rooms) {
-    for (const [x, y] of [
-      [rect.x, rect.y],
-      [rect.x + rect.w, rect.y],
-      [rect.x, rect.y + rect.h],
-      [rect.x + rect.w, rect.y + rect.h],
-    ]) {
-      for (const z of [0, lift]) {
-        const [sx, sy] = project(x, y, z);
-        minX = Math.min(minX, sx);
-        maxX = Math.max(maxX, sx);
-        minY = Math.min(minY, sy);
-        maxY = Math.max(maxY, sy);
-      }
+  for (const [x, y] of [
+    [area.x, area.y],
+    [area.x + area.w, area.y],
+    [area.x, area.y + area.h],
+    [area.x + area.w, area.y + area.h],
+  ]) {
+    for (const z of [-below, lift]) {
+      const [sx, sy] = view.project(x, y, z);
+      minX = Math.min(minX, sx);
+      maxX = Math.max(maxX, sx);
+      minY = Math.min(minY, sy);
+      maxY = Math.max(maxY, sy);
     }
   }
-  return { x: minX - pad, y: minY - pad, w: maxX - minX + 2 * pad, h: maxY - minY + 2 * pad };
+  return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
 }
 
-/** Painting order: rooms further back first. */
-export function depth(rect: Rect): number {
-  return rect.y + rect.h / 2 - (rect.x + rect.w / 2);
+/** A view box with the stage's proportions that shows `box` with `pad` pixels around it. */
+export function frame(box: ViewBox, stage: { w: number; h: number }, pad = 24): ViewBox {
+  const w = Math.max(stage.w, 1);
+  const h = Math.max(stage.h, 1);
+  const scale = Math.min(Math.max(w - 2 * pad, 1) / Math.max(box.w, 1e-6), Math.max(h - 2 * pad, 1) / Math.max(box.h, 1e-6));
+  const vw = w / scale;
+  const vh = h / scale;
+  return { x: box.x + box.w / 2 - vw / 2, y: box.y + box.h / 2 - vh / 2, w: vw, h: vh };
 }
 
-/** Points of a polygon, ready for an SVG `points` attribute. */
-export function points(corners: [number, number, number][]): string {
-  return corners
-    .map(([x, y, z]) => project(x, y, z).map((n) => n.toFixed(2)).join(","))
-    .join(" ");
+/** A view box that fits every room, raised or not, with some air around it. */
+export function viewBox(rooms: RoomShape[], lift: number, pad = 28): ViewBox {
+  const area = bounds(rooms);
+  if (!area) return { x: 0, y: 0, w: 1, h: 1 };
+  const box = screenBox(area, iso, lift);
+  return { x: box.x - pad, y: box.y - pad, w: box.w + 2 * pad, h: box.h + 2 * pad };
+}
+
+export const snap = (value: number, step = SNAP) => Math.round(value / step) * step;
+
+/** Which edges a resize handle moves. */
+export type Handle = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
+export const HANDLES: Handle[] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
+
+/** A room dragged by (dx, dy), snapped to the grid. */
+export function moveRect(rect: Rect, dx: number, dy: number): Rect {
+  return { ...rect, x: snap(rect.x + dx), y: snap(rect.y + dy) };
+}
+
+/** A room resized from one handle, snapped, and never smaller than MIN_ROOM. */
+export function resizeRect(rect: Rect, handle: Handle, dx: number, dy: number): Rect {
+  let left = rect.x;
+  let top = rect.y;
+  let right = rect.x + rect.w;
+  let bottom = rect.y + rect.h;
+  if (handle.includes("w")) left = Math.min(snap(left + dx), right - MIN_ROOM);
+  if (handle.includes("e")) right = Math.max(snap(right + dx), left + MIN_ROOM);
+  if (handle.includes("n")) top = Math.min(snap(top + dy), bottom - MIN_ROOM);
+  if (handle.includes("s")) bottom = Math.max(snap(bottom + dy), top + MIN_ROOM);
+  return { x: left, y: top, w: right - left, h: bottom - top };
+}
+
+/** A point kept inside a room, `margin` away from its walls. */
+export function clampPoint(point: Point, rect: Rect, margin = 8): Point {
+  const inside = (v: number, lo: number, hi: number) => (lo > hi ? (lo + hi) / 2 : Math.min(Math.max(v, lo), hi));
+  return {
+    x: inside(point.x, rect.x + margin, rect.x + rect.w - margin),
+    y: inside(point.y, rect.y + margin, rect.y + rect.h - margin),
+  };
+}
+
+/** Where a new room goes: to the right of the others, lined up with the top. */
+export function freeSpot(rooms: RoomShape[], size = NEW_ROOM): Rect {
+  const area = bounds(rooms);
+  if (!area) return { x: 0, y: 0, ...size };
+  return { x: snap(area.x + area.w), y: snap(area.y), ...size };
 }
