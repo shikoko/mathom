@@ -31,6 +31,7 @@ pub fn run() {
             commands::create_place,
             commands::update_place,
             commands::set_place_plan,
+            commands::set_place_color,
             commands::delete_place,
             commands::items,
             commands::item,

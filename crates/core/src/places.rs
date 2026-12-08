@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use rusqlite::{Connection, params};
 
-use crate::model::{NewPlace, Place, PlaceChanges, PlaceKind, PlanInput};
+use crate::model::{NewPlace, Place, PlaceChanges, PlaceKind, PlanInput, SWATCHES};
 use crate::search;
 use crate::store::{PlaceIndex, new_id, now};
 use crate::{Error, Result, Store};
@@ -124,6 +124,22 @@ impl Store {
             "UPDATE places SET plan_x = ?2, plan_y = ?3, plan_w = ?4, plan_h = ?5, updated_at = ?6
              WHERE id = ?1",
             params![id, values[0], values[1], values[2], values[3], now()],
+        )?;
+        self.place(id)
+    }
+
+    /// Colours a room on the plan: a swatch name, a custom `#rrggbb`, or
+    /// None for the theme's own colour.
+    pub fn set_place_color(&mut self, id: &str, color: Option<String>) -> Result<Place> {
+        let index = self.place_index()?;
+        let row = index.get(id).ok_or(Error::NotFound("place"))?;
+        if row.kind != PlaceKind::Room {
+            return Err(Error::invalid("Only rooms have a colour on the plan."));
+        }
+        let color = room_color(color)?;
+        self.conn.execute(
+            "UPDATE places SET color = ?2, updated_at = ?3 WHERE id = ?1",
+            params![id, color, now()],
         )?;
         self.place(id)
     }
@@ -270,6 +286,24 @@ pub(crate) fn insert_place(
     Ok(id)
 }
 
+/// A swatch name or `#rrggbb`, tidied; blank is no colour.
+fn room_color(color: Option<String>) -> Result<Option<String>> {
+    let Some(color) = color.map(|c| c.trim().to_ascii_lowercase()) else {
+        return Ok(None);
+    };
+    if color.is_empty() {
+        return Ok(None);
+    }
+    let hex = color.len() == 7
+        && color.starts_with('#')
+        && color[1..].chars().all(|c| c.is_ascii_hexdigit());
+    if hex || SWATCHES.contains(&color.as_str()) {
+        Ok(Some(color))
+    } else {
+        Err(Error::invalid("That isn't a colour a room can have."))
+    }
+}
+
 pub(crate) fn direct_counts(conn: &Connection) -> Result<HashMap<String, i64>> {
     let mut stmt = conn.prepare(
         "SELECT place_id, count(*) FROM items WHERE place_id IS NOT NULL GROUP BY place_id",
@@ -297,6 +331,11 @@ pub(crate) fn build_place(index: &PlaceIndex, counts: &HashMap<String, i64>, id:
         position: row.position,
         rect: row.rect(),
         pin: row.pin(),
+        color: if row.kind == PlaceKind::Room {
+            row.color.clone()
+        } else {
+            None
+        },
         room_id: index.room_of(id),
         level_id: index.level_of(id),
         ancestors,
