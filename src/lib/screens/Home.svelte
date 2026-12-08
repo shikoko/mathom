@@ -561,12 +561,23 @@
 {/snippet}
 
 <style>
+  /*
+   * On wide windows everything stays gathered around the house: the row has
+   * a maximum width, the house grows with the window's height, and the
+   * house's column is only as wide as a house that tall needs, so its
+   * corner links sit next to it.
+   */
   .home {
+    --stage: clamp(300px, calc(100vh - 380px), 720px);
     flex: 1;
+    align-self: center;
+    width: 100%;
+    max-width: 1720px;
     display: flex;
     flex-wrap: wrap;
     gap: 20px;
     align-items: center;
+    justify-content: center;
     padding: 16px 24px 0;
   }
 
@@ -593,6 +604,7 @@
     position: relative;
     flex: 999 1 480px;
     min-width: 0;
+    max-width: calc(var(--stage) * 1.75 + 150px);
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -602,7 +614,7 @@
   .stage {
     position: relative;
     width: 100%;
-    height: clamp(300px, calc(100vh - 400px), 460px);
+    height: var(--stage);
   }
 
   .editing .stage {
