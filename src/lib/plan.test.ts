@@ -1,18 +1,23 @@
 import { describe, expect, it } from "vitest";
 import {
   clampPoint,
+  collides,
+  contains,
   focusArea,
   frame,
   freeSpot,
   furnitureOf,
   layoutPins,
   layoutRooms,
+  lerpRect,
   levelsOf,
   moveRect,
+  overlaps,
   pinPoint,
   project,
   projector,
   resizeRect,
+  union,
   viewBox,
 } from "./plan";
 import type { Place } from "./api/types";
@@ -109,6 +114,36 @@ describe("plan editor", () => {
 
   it("moves rooms on the grid", () => {
     expect(moveRect(rect, 14, -6)).toEqual({ x: 110, y: 90, w: 200, h: 120 });
+  });
+
+  it("follows the pointer exactly while dragging, without the grid", () => {
+    expect(moveRect(rect, 14, -6, 0)).toEqual({ x: 114, y: 94, w: 200, h: 120 });
+    expect(resizeRect(rect, "se", 33, 18, 0)).toEqual({ x: 100, y: 100, w: 233, h: 138 });
+    expect(resizeRect(rect, "w", 500, 0, 0)).toEqual({ x: 260, y: 100, w: 40, h: 120 });
+  });
+
+  it("lets rooms share a wall but not overlap", () => {
+    expect(overlaps(rect, { x: 300, y: 100, w: 100, h: 100 })).toBe(false);
+    expect(overlaps(rect, { x: 100, y: 220, w: 100, h: 100 })).toBe(false);
+    expect(overlaps(rect, { x: 290, y: 210, w: 100, h: 100 })).toBe(true);
+    expect(overlaps(rect, { x: 120, y: 120, w: 10, h: 10 })).toBe(true);
+    const rooms = [
+      { id: "a", name: "A", rect },
+      { id: "b", name: "B", rect: { x: 300, y: 100, w: 100, h: 120 } },
+    ];
+    expect(collides(moveRect(rect, 10, 0), rooms, "a")).toBe(true);
+    expect(collides(moveRect(rect, 0, 10), rooms, "a")).toBe(false);
+  });
+
+  it("keeps the editing view still unless a room leaves it", () => {
+    const view = { x: 0, y: 0, w: 400, h: 300 };
+    expect(contains(view, { x: 10, y: 10, w: 100, h: 100 })).toBe(true);
+    expect(contains(view, { x: 350, y: 10, w: 100, h: 100 })).toBe(false);
+    expect(union(view, { x: 350, y: -20, w: 100, h: 100 })).toEqual({ x: 0, y: -20, w: 450, h: 320 });
+  });
+
+  it("eases a room between two places", () => {
+    expect(lerpRect(rect, { x: 110, y: 90, w: 220, h: 120 }, 0.5)).toEqual({ x: 105, y: 95, w: 210, h: 120 });
   });
 
   it("resizes rooms from any handle, but not below the smallest size", () => {

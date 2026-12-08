@@ -26,15 +26,20 @@
     atLeast,
     bounds,
     clampPoint,
+    collides,
+    contains,
     focusArea,
     frame,
     grow,
+    lerpRect,
     moveRect,
+    overlaps,
     points,
     projector,
     resizeRect,
     screenBox,
     type Handle,
+    union,
     type RoomShape,
   } from "../plan";
 
@@ -85,17 +90,57 @@
   let height = $state(0);
   let svg = $state<SVGSVGElement>();
 
-  type Drag =
-    | { kind: "room"; id: string; handle: Handle | null; from: Rect; rect: Rect; start: Point; moved: boolean }
-    | { kind: "pin"; id: string; room: Rect; from: Point; point: Point; start: Point; moved: boolean };
+  interface RoomDrag {
+    kind: "room";
+    id: string;
+    handle: Handle | null;
+    from: Rect;
+    /** Where the room is drawn: right under the pointer, off the grid. */
+    rect: Rect;
+    start: Point;
+    dx: number;
+    dy: number;
+    moved: boolean;
+    /** The room it would overlap if dropped now. */
+    blockedBy: string | null;
+  }
+  type Drag = RoomDrag | { kind: "pin"; id: string; room: Rect; from: Point; point: Point; start: Point; moved: boolean };
   let drag = $state<Drag | null>(null);
+
+  // A dropped room eases onto the grid, or back to where it was if it
+  // would have overlapped another one.
+  let settling = $state<{ id: string; from: Rect; to: Rect; resize: boolean } | null>(null);
+  const ease = new Tween(1, { easing: cubicOut });
+  let settles = 0;
+  const easedRect = (id: string) => (settling?.id === id ? lerpRect(settling.from, settling.to, ease.current) : null);
+
+  function settle(id: string, from: Rect, to: Rect, resize: boolean, duration: number) {
+    const ticket = ++settles;
+    settling = { id, from, to, resize };
+    ease.set(0, { duration: 0 });
+    ease.set(1, { duration }).then(() => {
+      if (ticket === settles) settling = null;
+    });
+  }
 
   // The camera looks at an area of the plan; moving between areas, or between
   // the house and the flat plan, is one tween, so every frame lines up.
   // A home of one small room isn't blown up to fill the stage.
   const whole = $derived(atLeast(bounds(rooms) ?? EMPTY, 480, 320));
+  // While editing, the camera holds still as rooms move and resize, and
+  // only pulls back when one goes past the edge of the view.
+  let editArea = $state<Rect | null>(null);
+  $effect(() => {
+    if (!editing) {
+      editArea = null;
+      return;
+    }
+    const want = grow(whole, 60);
+    const held = untrack(() => editArea);
+    editArea = !held ? want : contains(held, grow(whole, 16)) ? held : union(held, want);
+  });
   const area = $derived.by(() => {
-    if (editing) return grow(whole, 60);
+    if (editing) return editArea ?? grow(whole, 60);
     const room = focus ? rooms.find((r) => r.id === focus) : undefined;
     return room ? focusArea(room.rect, whole) : whole;
   });
@@ -122,7 +167,11 @@
   const settled = $derived(editing && camera.current.flat > 0.995);
 
   const shown = $derived(
-    rooms.map((room) => (drag?.kind === "room" && drag.id === room.id ? { ...room, rect: drag.rect } : room)),
+    rooms.map((room) => {
+      if (drag?.kind === "room" && drag.id === room.id) return { ...room, rect: drag.rect };
+      const easing = easedRect(room.id);
+      return easing ? { ...room, rect: easing } : room;
+    }),
   );
   const isUp = (id: string) => !editing && raised.includes(id);
 
@@ -162,6 +211,12 @@
       if (drag?.kind === "room" && drag.id === pin.roomId) {
         if (drag.handle) return { ...pin, ...clampPoint(pin, drag.rect) };
         return { ...pin, x: pin.x + drag.rect.x - drag.from.x, y: pin.y + drag.rect.y - drag.from.y };
+      }
+      // The room's furniture already has its final spot; it eases in with the room.
+      const easing = easedRect(pin.roomId);
+      if (easing && settling) {
+        if (settling.resize) return { ...pin, ...clampPoint(pin, easing) };
+        return { ...pin, x: pin.x + easing.x - settling.to.x, y: pin.y + easing.y - settling.to.y };
       }
       return pin;
     }),
@@ -252,7 +307,7 @@
     if (pin && room) {
       drag = { kind: "pin", id: pin.id, room: room.rect, from: pin, point: pin, start, moved: false };
     } else if (room) {
-      drag = { kind: "room", id: room.id, handle: null, from: room.rect, rect: room.rect, start, moved: false };
+      drag = roomDrag(room.id, null, room.rect, start);
     } else {
       onselect?.(null);
       return;
@@ -262,10 +317,20 @@
     event.preventDefault();
   }
 
+  function roomDrag(id: string, handle: Handle | null, from: Rect, start: Point): RoomDrag {
+    settling = null;
+    return { kind: "room", id, handle, from, rect: from, start, dx: 0, dy: 0, moved: false, blockedBy: null };
+  }
+
+  /** Where a dragged room lands: on the grid. */
+  function landing(d: RoomDrag): Rect {
+    return d.handle ? resizeRect(d.from, d.handle, d.dx, d.dy) : moveRect(d.from, d.dx, d.dy);
+  }
+
   function grabHandle(event: PointerEvent, handle: Handle) {
     const room = rooms.find((r) => r.id === selected);
     if (!room || event.button !== 0 || !svg) return;
-    drag = { kind: "room", id: room.id, handle, from: room.rect, rect: room.rect, start: toPlan(event), moved: false };
+    drag = roomDrag(room.id, handle, room.rect, toPlan(event));
     svg.setPointerCapture(event.pointerId);
     event.preventDefault();
   }
@@ -278,7 +343,12 @@
     if (!drag.moved && Math.hypot(dx, dy) / unit < 3) return;
     drag.moved = true;
     if (drag.kind === "room") {
-      drag.rect = drag.handle ? resizeRect(drag.from, drag.handle, dx, dy) : moveRect(drag.from, dx, dy);
+      drag.dx = dx;
+      drag.dy = dy;
+      drag.rect = drag.handle ? resizeRect(drag.from, drag.handle, dx, dy, 0) : moveRect(drag.from, dx, dy, 0);
+      const target = landing(drag);
+      const id = drag.id;
+      drag.blockedBy = rooms.find((r) => r.id !== id && overlaps(target, r.rect))?.name ?? null;
     } else {
       drag.point = clampPoint({ x: drag.from.x + dx, y: drag.from.y + dy }, drag.room);
     }
@@ -289,8 +359,13 @@
     drag = null;
     if (!done?.moved) return;
     if (done.kind === "room") {
-      const r = done.rect;
       const f = done.from;
+      if (done.blockedBy) {
+        settle(done.id, done.rect, f, !!done.handle, 320);
+        return;
+      }
+      const r = landing(done);
+      settle(done.id, done.rect, r, !!done.handle, 160);
       if (r.x !== f.x || r.y !== f.y || r.w !== f.w || r.h !== f.h) onmove?.(done.id, r);
     } else {
       onpinmove?.(done.id, done.point);
@@ -314,7 +389,9 @@
     if (!room) return;
     event.preventDefault();
     const [dx, dy] = [arrow[0] * SNAP, arrow[1] * SNAP];
-    onmove?.(room.id, event.shiftKey ? resizeRect(room.rect, "se", dx, dy) : moveRect(room.rect, dx, dy));
+    const next = event.shiftKey ? resizeRect(room.rect, "se", dx, dy) : moveRect(room.rect, dx, dy);
+    // Rooms can meet but not overlap.
+    if (!collides(next, rooms, room.id)) onmove?.(room.id, next);
   }
 
   /** Where a handle sits on screen: on the edge of the tile as drawn. */
@@ -353,6 +430,9 @@
         <pattern id="dots-on-{uid}" width="9" height="9" patternUnits="userSpaceOnUse">
           <circle class="tile-dot on" cx="4.5" cy="4.5" r="1.7" />
         </pattern>
+        <pattern id="dots-bad-{uid}" width="9" height="9" patternUnits="userSpaceOnUse">
+          <circle class="tile-dot bad" cx="4.5" cy="4.5" r="1.7" />
+        </pattern>
         <pattern id="grid-{uid}" width={SNAP * 2} height={SNAP * 2} patternUnits="userSpaceOnUse">
           <circle class="grid-dot" cx="0" cy="0" r="1.3" />
         </pattern>
@@ -369,7 +449,8 @@
         {@const t = tile(room.rect)}
         {@const up = isUp(room.id)}
         {@const lit = up || (editing && room.id === selected)}
-        <g class="room" class:up class:lit class:dim={!editing && !!focus && focus !== room.id} data-room={room.id}>
+        {@const bad = drag?.kind === "room" && drag.id === room.id && !!drag.blockedBy}
+        <g class="room" class:up class:lit class:bad class:dim={!editing && !!focus && focus !== room.id} data-room={room.id}>
           <polygon class="shadow" points={t.shadow} />
           <g transform="translate(0 {view.project(0, 0, lift(room.id))[1]})">
             {#if camera.current.flat < 0.99}
@@ -378,7 +459,7 @@
             {/if}
             <g transform={view.matrix(0)}>
               <rect class="top" x={t.x} y={t.y} width={t.w} height={t.h} rx="2" />
-              <rect x={t.x} y={t.y} width={t.w} height={t.h} rx="2" fill="url(#{lit ? 'dots-on' : 'dots'}-{uid})" />
+              <rect x={t.x} y={t.y} width={t.w} height={t.h} rx="2" fill="url(#{bad ? 'dots-bad' : lit ? 'dots-on' : 'dots'}-{uid})" />
             </g>
             {#each placedPins.filter((p) => p.roomId === room.id) as pin (pin.id)}
               {@const [px, py] = view.project(pin.x, pin.y, 0)}
@@ -406,7 +487,10 @@
           onclick={() => onpick(room.id)}>{room.name}</button
         >
       {:else}
-        <span class="name" class:up class:still={editing} style:left="{at.left}px" style:top="{at.top}px">{room.name}</span>
+        {@const blockedBy = drag?.kind === "room" && drag.id === room.id ? drag.blockedBy : null}
+        <span class="name" class:up class:bad={!!blockedBy} class:still={editing} style:left="{at.left}px" style:top="{at.top}px"
+          >{blockedBy ? `Overlaps ${blockedBy}` : room.name}</span
+        >
       {/if}
     {/each}
 
@@ -504,6 +588,10 @@
     fill: var(--accent);
   }
 
+  .tile-dot.bad {
+    fill: var(--danger);
+  }
+
   .grid-dot {
     fill: var(--grid-dot);
   }
@@ -535,6 +623,11 @@
 
   .lit .west {
     fill: var(--accent-wall-dark);
+  }
+
+  /* A room dragged onto another one, which it can't be dropped on. */
+  .bad .top {
+    fill: color-mix(in srgb, var(--danger) 16%, var(--bg));
   }
 
   .shadow {
@@ -598,6 +691,11 @@
   button.name.up:hover {
     background: var(--accent);
     color: var(--accent-ink);
+  }
+
+  .name.bad {
+    background: var(--danger);
+    color: var(--bg);
   }
 
   .still {

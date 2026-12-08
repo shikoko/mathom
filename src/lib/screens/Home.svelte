@@ -6,7 +6,7 @@
   import Icon from "../components/Icon.svelte";
   import Thumb from "../components/Thumb.svelte";
   import { addedLabel, countdown, daysUntil, money, plural, roomName, withinRoom } from "../format";
-  import { clampPoint, freeSpot, layoutPins, layoutRooms, levelsOf } from "../plan";
+  import { clampPoint, collides, freeSpot, layoutPins, layoutRooms, levelsOf } from "../plan";
   import { paths } from "../router.svelte";
 
   const PILLS = 8;
@@ -196,7 +196,22 @@
   }
 
   async function moveToLevel(place: Place, parentId: string) {
-    if (await attempt(() => api.updatePlace(place.id, { parentId }))) {
+    const moved = await attempt(async () => {
+      await api.updatePlace(place.id, { parentId });
+      // Its spot may be taken on the other level; then it goes beside the
+      // rooms there, keeping its size, and its furniture goes with it.
+      const there = layoutRooms(places, parentId).filter((r) => r.id !== place.id);
+      const from = place.rect;
+      if (from && collides(from, there)) {
+        const rect = freeSpot(there, { w: from.w, h: from.h });
+        await api.setPlan(place.id, { rect });
+        for (const piece of places.filter((p) => p.kind === "furniture" && p.roomId === place.id && p.pin)) {
+          await api.setPlan(piece.id, { pin: { x: piece.pin!.x + rect.x - from.x, y: piece.pin!.y + rect.y - from.y } });
+        }
+      }
+      return true;
+    });
+    if (moved) {
       selected = null;
       app.changed();
     }
@@ -412,8 +427,8 @@
           <button class="btn primary done" onclick={stopEditing}>Done</button>
         </div>
         <p class="hint">
-          Drag rooms to move them and their corners to resize. Arrow keys nudge the selected room; with Shift they resize
-          it.
+          Drag rooms to move them, and their edges and corners to resize. Rooms can share walls but not overlap. Arrow
+          keys nudge the selected room; with Shift they resize it.
         </p>
       {:else if room}
         <div class="room-head">
