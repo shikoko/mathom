@@ -5,6 +5,7 @@
   import Icon from "../components/Icon.svelte";
   import Thumb from "../components/Thumb.svelte";
   import { placeLabel, plural, warranty } from "../format";
+  import { drawn } from "../motion";
   import { furnitureOf, layoutPins, layoutRooms, levelsOf } from "../plan";
   import { paths, replaceQuietly } from "../router.svelte";
 
@@ -21,7 +22,10 @@
 
   $effect(() => {
     void app.version;
-    api.places().then((p) => (places = p), app.fail);
+    api.places().then((p) => {
+      places = p;
+      drawn();
+    }, app.fail);
   });
 
   $effect(() => {
@@ -200,7 +204,7 @@
     {/if}
   </section>
 
-  <aside class="card house" aria-label="Where the results are">
+  <aside class="house" aria-label="Where the results are">
     <div class="label">In the house</div>
     <div class="mini">
       <House {rooms} raised={hitRooms} {pins} labels="raised" />
@@ -220,23 +224,25 @@
 </div>
 
 <style>
+  /* Results on the left, the house as the stage on the right: the same house
+     as on Home, which glides here when search opens (see motion.ts). */
   .screen {
     display: flex;
-    flex-wrap: wrap;
-    gap: 20px;
+    gap: 28px;
     align-items: flex-start;
     padding: 20px 24px 8px;
   }
 
   .results {
-    flex: 999 1 520px;
-    min-width: 0;
+    flex: 0 1 460px;
+    min-width: 320px;
     display: flex;
     flex-direction: column;
     gap: 14px;
   }
 
   .box {
+    view-transition-name: search-box;
     display: flex;
     align-items: center;
     gap: 12px;
@@ -382,15 +388,35 @@
   }
 
   .house {
-    flex: 1 1 380px;
+    flex: 1;
     min-width: 0;
-    padding: 16px;
     position: sticky;
     top: 0;
   }
 
   .mini {
-    height: 260px;
+    view-transition-name: house;
+    height: max(300px, calc(100vh - 300px));
+  }
+
+  @media (max-width: 880px) {
+    .screen {
+      flex-direction: column;
+      align-items: stretch;
+    }
+
+    .results {
+      flex: none;
+      min-width: 0;
+    }
+
+    .house {
+      position: static;
+    }
+
+    .mini {
+      height: 300px;
+    }
   }
 
   .found {

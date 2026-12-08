@@ -7,6 +7,7 @@
   import RoomColour from "../components/RoomColour.svelte";
   import Thumb from "../components/Thumb.svelte";
   import { addedLabel, countdown, daysUntil, money, plural, roomName, withinRoom } from "../format";
+  import { drawn } from "../motion";
   import { clampPoint, collides, freeSpot, layoutPins, layoutRooms, levelsOf } from "../plan";
   import { paths } from "../router.svelte";
 
@@ -35,6 +36,7 @@
     Promise.all([api.overview(), api.places()]).then(([o, p]) => {
       overview = o;
       places = p;
+      drawn();
     }, app.fail);
   });
 
@@ -624,6 +626,7 @@
   }
 
   .level-view {
+    view-transition-name: house;
     position: absolute;
     inset: 0;
   }

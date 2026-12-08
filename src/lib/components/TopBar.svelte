@@ -43,6 +43,8 @@
 
 <style>
   header {
+    /* Stays put while the screen under it changes (see app.css). */
+    view-transition-name: top-bar;
     display: flex;
     flex-wrap: wrap;
     gap: 16px;
@@ -88,6 +90,7 @@
   }
 
   .find {
+    view-transition-name: search-box;
     display: flex;
     align-items: center;
     gap: 8px;
