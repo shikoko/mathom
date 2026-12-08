@@ -21,6 +21,7 @@
   import { Tween } from "svelte/motion";
   import type { Point, Rect } from "../api";
   import { roomHue } from "../colours";
+  import { nameList } from "../format";
   import {
     HANDLES,
     SNAP,
@@ -34,7 +35,7 @@
     grow,
     lerpRect,
     moveRect,
-    overlaps,
+    overlapping,
     points,
     projector,
     resizeRect,
@@ -102,8 +103,8 @@
     dx: number;
     dy: number;
     moved: boolean;
-    /** The room it would overlap if dropped now. */
-    blockedBy: string | null;
+    /** The rooms it would overlap if dropped now. */
+    blocked: RoomShape[];
   }
   type Drag = RoomDrag | { kind: "pin"; id: string; room: Rect; from: Point; point: Point; start: Point; moved: boolean };
   let drag = $state<Drag | null>(null);
@@ -320,7 +321,7 @@
 
   function roomDrag(id: string, handle: Handle | null, from: Rect, start: Point): RoomDrag {
     settling = null;
-    return { kind: "room", id, handle, from, rect: from, start, dx: 0, dy: 0, moved: false, blockedBy: null };
+    return { kind: "room", id, handle, from, rect: from, start, dx: 0, dy: 0, moved: false, blocked: [] };
   }
 
   /** Where a dragged room lands: on the grid. */
@@ -347,9 +348,7 @@
       drag.dx = dx;
       drag.dy = dy;
       drag.rect = drag.handle ? resizeRect(drag.from, drag.handle, dx, dy, 0) : moveRect(drag.from, dx, dy, 0);
-      const target = landing(drag);
-      const id = drag.id;
-      drag.blockedBy = rooms.find((r) => r.id !== id && overlaps(target, r.rect))?.name ?? null;
+      drag.blocked = overlapping(landing(drag), rooms, drag.id);
     } else {
       drag.point = clampPoint({ x: drag.from.x + dx, y: drag.from.y + dy }, drag.room);
     }
@@ -361,7 +360,7 @@
     if (!done?.moved) return;
     if (done.kind === "room") {
       const f = done.from;
-      if (done.blockedBy) {
+      if (done.blocked.length > 0) {
         settle(done.id, done.rect, f, !!done.handle, 320);
         return;
       }
@@ -436,6 +435,9 @@
         <pattern id="dots-bad-{uid}" width="9" height="9" patternUnits="userSpaceOnUse">
           <circle class="tile-dot bad" cx="4.5" cy="4.5" r="1.7" />
         </pattern>
+        <pattern id="dots-hit-{uid}" width="9" height="9" patternUnits="userSpaceOnUse">
+          <circle class="tile-dot hit" cx="4.5" cy="4.5" r="1.7" />
+        </pattern>
         <!-- Coloured rooms get dots of their own colour, mixed into the theme's. -->
         {#each tinted as room (room.id)}
           <pattern id="dots-{room.id}-{uid}" width="9" height="9" patternUnits="userSpaceOnUse">
@@ -461,13 +463,15 @@
         {@const t = tile(room.rect)}
         {@const up = isUp(room.id)}
         {@const lit = up || (editing && room.id === selected)}
-        {@const bad = drag?.kind === "room" && drag.id === room.id && !!drag.blockedBy}
+        {@const bad = drag?.kind === "room" && drag.id === room.id && drag.blocked.length > 0}
+        {@const hit = drag?.kind === "room" && drag.blocked.some((r) => r.id === room.id)}
         {@const hue = roomHue(room.color)}
         <g
           class="room"
           class:up
           class:lit
           class:bad
+          class:hit
           class:tinted={!!hue}
           class:dim={!editing && !!focus && focus !== room.id}
           style:--room={hue}
@@ -481,7 +485,7 @@
             {/if}
             <g transform={view.matrix(0)}>
               <rect class="top" x={t.x} y={t.y} width={t.w} height={t.h} rx="2" />
-              <rect x={t.x} y={t.y} width={t.w} height={t.h} rx="2" fill="url(#{bad ? 'dots-bad' : lit ? 'dots-on' : 'dots'}{hue ? `-${room.id}` : ''}-{uid})"
+              <rect x={t.x} y={t.y} width={t.w} height={t.h} rx="2" fill="url(#{bad ? 'dots-bad' : hit ? 'dots-hit' : lit ? 'dots-on' : 'dots'}{hue && !bad && !hit ? `-${room.id}` : ''}-{uid})"
               />
             </g>
             {#each placedPins.filter((p) => p.roomId === room.id) as pin (pin.id)}
@@ -510,9 +514,9 @@
           onclick={() => onpick(room.id)}>{room.name}</button
         >
       {:else}
-        {@const blockedBy = drag?.kind === "room" && drag.id === room.id ? drag.blockedBy : null}
-        <span class="name" class:up class:bad={!!blockedBy} class:still={editing} style:left="{at.left}px" style:top="{at.top}px"
-          >{blockedBy ? `Overlaps ${blockedBy}` : room.name}</span
+        {@const blocked = drag?.kind === "room" && drag.id === room.id ? drag.blocked : []}
+        <span class="name" class:up class:bad={blocked.length > 0} class:still={editing} style:left="{at.left}px" style:top="{at.top}px"
+          >{blocked.length > 0 ? `Overlaps ${nameList(blocked.map((r) => r.name))}` : room.name}</span
         >
       {/if}
     {/each}
@@ -613,6 +617,11 @@
 
   .tile-dot.bad {
     fill: var(--danger);
+  }
+
+  /* The rooms a dragged room would overlap. */
+  .tile-dot.hit {
+    fill: color-mix(in oklab, var(--danger) 45%, var(--tile));
   }
 
   .grid-dot {
@@ -742,11 +751,14 @@
 
   .name.up,
   button.name.up:hover {
+    z-index: 1;
     background: var(--accent);
     color: var(--accent-ink);
   }
 
+  /* The warning sits above every other room's name. */
   .name.bad {
+    z-index: 2;
     background: var(--danger);
     color: var(--bg);
   }

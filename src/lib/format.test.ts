@@ -5,6 +5,7 @@ import {
   daysUntil,
   money,
   moneyInput,
+  nameList,
   parseMoney,
   placeLabel,
   warranty,
@@ -84,5 +85,15 @@ describe("places", () => {
     expect(placeLabel([path[0], upstairs])).toBe("Upstairs");
     expect(withinRoom(path)).toBe("Bookshelf › Camera bag");
     expect(withinRoom(path.slice(0, 2))).toBe("");
+  });
+});
+
+describe("nameList", () => {
+  it("reads like a sentence and stops after a few names", () => {
+    expect(nameList([])).toBe("");
+    expect(nameList(["Kitchen"])).toBe("Kitchen");
+    expect(nameList(["Kitchen", "Hallway"])).toBe("Kitchen and Hallway");
+    expect(nameList(["Kitchen", "Hallway", "Garage"])).toBe("Kitchen, Hallway and Garage");
+    expect(nameList(["Kitchen", "Hallway", "Garage", "Office"])).toBe("Kitchen, Hallway and 2 more");
   });
 });

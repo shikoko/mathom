@@ -12,6 +12,7 @@ import {
   lerpRect,
   levelsOf,
   moveRect,
+  overlapping,
   overlaps,
   pinPoint,
   project,
@@ -134,6 +135,18 @@ describe("plan editor", () => {
     ];
     expect(collides(moveRect(rect, 10, 0), rooms, "a")).toBe(true);
     expect(collides(moveRect(rect, 0, 10), rooms, "a")).toBe(false);
+  });
+
+  it("lists every room a room would overlap", () => {
+    const rooms = [
+      { id: "a", name: "A", rect },
+      { id: "b", name: "B", rect: { x: 300, y: 100, w: 100, h: 120 } },
+      { id: "c", name: "C", rect: { x: 100, y: 220, w: 300, h: 100 } },
+      { id: "d", name: "D", rect: { x: 500, y: 500, w: 50, h: 50 } },
+    ];
+    const names = (r: typeof rect) => overlapping(r, rooms, "a").map((room) => room.name);
+    expect(names(rect)).toEqual([]);
+    expect(names(moveRect(rect, 50, 50))).toEqual(["B", "C"]);
   });
 
   it("keeps the editing view still unless a room leaves it", () => {
