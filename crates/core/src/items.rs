@@ -5,7 +5,9 @@ use std::path::Path;
 use chrono::NaiveDate;
 use rusqlite::{Connection, OptionalExtension, Params, params};
 
-use crate::model::{Attachment, AttachmentKind, Item, ItemFilter, ItemInput, ItemSummary};
+use crate::model::{
+    Attachment, AttachmentKind, FieldKind, Item, ItemField, ItemFilter, ItemInput, ItemSummary,
+};
 use crate::search;
 use crate::store::{FILES_DIR, PlaceIndex, clean, new_id, now};
 use crate::{Error, Result, Store};
@@ -108,6 +110,7 @@ impl Store {
             serial,
             notes,
             updated_at,
+            fields: fields_of(&self.conn, id)?,
             photos,
             files,
         })
@@ -151,6 +154,7 @@ impl Store {
             return Err(Error::NotFound("item"));
         }
         write_tags(&tx, id, &item.tags)?;
+        write_fields(&tx, id, &item.fields)?;
         search::reindex_item(&tx, &index, id)?;
         tx.commit()?;
         self.item(id)
@@ -331,6 +335,7 @@ pub(crate) struct CleanItem {
     pub warranty_until: Option<String>,
     pub notes: Option<String>,
     pub tags: Vec<String>,
+    pub fields: Vec<ItemField>,
 }
 
 pub(crate) fn validate(input: ItemInput, index: &PlaceIndex) -> Result<CleanItem> {
@@ -368,6 +373,15 @@ pub(crate) fn validate(input: ItemInput, index: &PlaceIndex) -> Result<CleanItem
     if tags.len() > 30 {
         return Err(Error::invalid("That's a lot of tags. Keep it to 30."));
     }
+    let mut fields = Vec::new();
+    for field in input.fields {
+        if let Some(field) = clean_field(field)? {
+            fields.push(field);
+        }
+    }
+    if fields.len() > 50 {
+        return Err(Error::invalid("That's a lot of fields. Keep it to 50."));
+    }
     Ok(CleanItem {
         name,
         place_id,
@@ -379,7 +393,67 @@ pub(crate) fn validate(input: ItemInput, index: &PlaceIndex) -> Result<CleanItem
         warranty_until: date(input.warranty_until, "warranty end")?,
         notes: clean(input.notes),
         tags,
+        fields,
     })
+}
+
+/// Checks a field added by hand. An empty one is dropped; a link without a
+/// scheme gets https.
+fn clean_field(field: ItemField) -> Result<Option<ItemField>> {
+    let label = field.label.trim().to_string();
+    let value = field.value.trim().to_string();
+    if value.is_empty() {
+        return Ok(None);
+    }
+    if label.is_empty() {
+        return Err(Error::invalid("Give each field a name."));
+    }
+    if label.chars().count() > 60 {
+        return Err(Error::invalid(format!(
+            "The field name \"{label}\" is too long."
+        )));
+    }
+    let value = match field.kind {
+        FieldKind::Text => {
+            if value.chars().count() > 2000 {
+                return Err(Error::invalid(format!("{label} is too long.")));
+            }
+            value
+        }
+        FieldKind::Number => {
+            let number = value.replace([' ', '\u{a0}'], "");
+            let number = if number.contains('.') {
+                number.replace(',', "")
+            } else {
+                number.replace(',', ".")
+            };
+            match number.parse::<f64>() {
+                Ok(n) if n.is_finite() => number,
+                _ => return Err(Error::invalid(format!("{label} should be a number."))),
+            }
+        }
+        FieldKind::Date => NaiveDate::parse_from_str(&value, "%Y-%m-%d")
+            .map(|d| d.format("%Y-%m-%d").to_string())
+            .map_err(|_| Error::invalid(format!("{label} should be a date like 2024-02-12.")))?,
+        FieldKind::Link => {
+            let link = if value.contains("://") {
+                value
+            } else {
+                format!("https://{value}")
+            };
+            let lower = link.to_ascii_lowercase();
+            let web = lower.starts_with("http://") || lower.starts_with("https://");
+            if !web || link.chars().any(char::is_whitespace) || link.len() > 2000 {
+                return Err(Error::invalid(format!("{label} should be a web address.")));
+            }
+            link
+        }
+    };
+    Ok(Some(ItemField {
+        label,
+        kind: field.kind,
+        value,
+    }))
 }
 
 fn date(value: Option<String>, what: &str) -> Result<Option<String>> {
@@ -417,7 +491,44 @@ pub(crate) fn insert_item(
         ],
     )?;
     write_tags(conn, id, &item.tags)?;
+    write_fields(conn, id, &item.fields)?;
     search::reindex_item(conn, index, id)
+}
+
+fn write_fields(conn: &Connection, item_id: &str, fields: &[ItemField]) -> Result<()> {
+    conn.execute("DELETE FROM item_fields WHERE item_id = ?1", [item_id])?;
+    let mut stmt = conn.prepare(
+        "INSERT INTO item_fields (id, item_id, label, kind, value, position)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+    )?;
+    for (position, field) in fields.iter().enumerate() {
+        stmt.execute(params![
+            new_id(),
+            item_id,
+            field.label,
+            field.kind.as_str(),
+            field.value,
+            position as i64
+        ])?;
+    }
+    Ok(())
+}
+
+fn fields_of(conn: &Connection, item_id: &str) -> Result<Vec<ItemField>> {
+    let mut stmt = conn.prepare(
+        "SELECT label, kind, value FROM item_fields WHERE item_id = ?1 ORDER BY position",
+    )?;
+    let fields = stmt
+        .query_map([item_id], |row| {
+            let kind: String = row.get(1)?;
+            Ok(ItemField {
+                label: row.get(0)?,
+                kind: FieldKind::parse(&kind).unwrap_or(FieldKind::Text),
+                value: row.get(2)?,
+            })
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(fields)
 }
 
 fn write_tags(conn: &Connection, item_id: &str, tags: &[String]) -> Result<()> {

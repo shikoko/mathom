@@ -1,21 +1,14 @@
-import { api, errorMessage, type Item } from "./api";
+import { api, errorMessage } from "./api";
 
 export interface Toast {
   id: number;
   text: string;
 }
 
-interface Editor {
-  open: boolean;
-  item: Item | null;
-  placeId: string | null;
-}
-
 /** State the whole window shares. */
 class AppState {
   /** Goes up after every change, so screens know to reload. */
   version = $state(0);
-  editor = $state<Editor>({ open: false, item: null, placeId: null });
   toasts = $state<Toast[]>([]);
   /** The room the home screen is looking at, kept while moving around. */
   homeRoom = $state<string | null>(null);
@@ -26,15 +19,6 @@ class AppState {
 
   changed() {
     this.version++;
-  }
-
-  /** Opens the item editor: empty for a new item, filled to edit one. */
-  edit(item: Item | null = null, placeId: string | null = null) {
-    this.editor = { open: true, item, placeId: item?.placeId ?? placeId };
-  }
-
-  closeEditor() {
-    this.editor = { open: false, item: null, placeId: null };
   }
 
   toast(text: string) {

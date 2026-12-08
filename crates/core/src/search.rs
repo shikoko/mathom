@@ -97,7 +97,9 @@ pub(crate) fn reindex_item(conn: &Connection, index: &PlaceIndex, item_id: &str)
         .query_row(
             "SELECT name, place_id,
                     concat_ws(' ', notes, serial, purchased_from,
-                              iif(warranty_until IS NULL, NULL, 'warranty')),
+                              iif(warranty_until IS NULL, NULL, 'warranty'),
+                              (SELECT group_concat(label || ' ' || value, ' ')
+                               FROM item_fields WHERE item_id = items.id)),
                     (SELECT group_concat(tag, ' ') FROM item_tags WHERE item_id = items.id)
              FROM items WHERE id = ?1",
             [item_id],

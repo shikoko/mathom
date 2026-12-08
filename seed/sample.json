@@ -89,6 +89,7 @@
       "warrantyInDays": -110,
       "tags": ["Electronics", "Photo"],
       "notes": "Spare battery and two SD cards in the side pocket.",
+      "fields": [{ "label": "Shutter count", "kind": "number", "value": "18240" }],
       "addedDaysAgo": 39
     },
     {
@@ -109,6 +110,7 @@
       "warrantyInDays": 720,
       "tags": ["Appliance", "Coffee"],
       "notes": "Descale every two months.",
+      "fields": [{ "label": "Last descaled", "kind": "date", "value": "2025-11-28" }],
       "addedDaysAgo": 6
     },
     {
@@ -169,6 +171,7 @@
       "serial": "WTU-338-R1042",
       "warrantyInDays": 520,
       "tags": ["Sport"],
+      "fields": [{ "label": "Frame size", "kind": "text", "value": "56 cm" }],
       "addedDaysAgo": 10
     },
     {

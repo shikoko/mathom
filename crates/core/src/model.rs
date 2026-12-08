@@ -167,8 +167,50 @@ pub struct Item {
     pub serial: Option<String>,
     pub notes: Option<String>,
     pub updated_at: String,
+    /// Fields added by hand, in their order.
+    pub fields: Vec<ItemField>,
     pub photos: Vec<Attachment>,
     pub files: Vec<Attachment>,
+}
+
+/// What a field added by hand holds, which decides how it's checked and shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FieldKind {
+    Text,
+    Number,
+    Date,
+    Link,
+}
+
+impl FieldKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            FieldKind::Text => "text",
+            FieldKind::Number => "number",
+            FieldKind::Date => "date",
+            FieldKind::Link => "link",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        Some(match value {
+            "text" => FieldKind::Text,
+            "number" => FieldKind::Number,
+            "date" => FieldKind::Date,
+            "link" => FieldKind::Link,
+            _ => return None,
+        })
+    }
+}
+
+/// A field added to an item by hand, like "Model: XPS 13".
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ItemField {
+    pub label: String,
+    pub kind: FieldKind,
+    pub value: String,
 }
 
 /// What the UI sends to create or update an item. Updates replace every field.
@@ -186,6 +228,9 @@ pub struct ItemInput {
     pub notes: Option<String>,
     #[serde(default)]
     pub tags: Vec<String>,
+    /// Fields added by hand. Ones left empty are dropped.
+    #[serde(default)]
+    pub fields: Vec<ItemField>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

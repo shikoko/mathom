@@ -40,6 +40,7 @@ pub fn run() {
             commands::add_attachments,
             commands::remove_attachment,
             commands::open_attachment,
+            commands::open_link,
             commands::search,
         ])
         .run(tauri::generate_context!())

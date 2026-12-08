@@ -16,9 +16,12 @@ later.
   boxes and bags that hold things. Rooms are drawn as an isometric house:
   tap one to fly in on it, or switch to the flat plan to drag, resize, add
   and rename rooms, place furniture and add levels above or below.
-- **Items.** Name, photos, price, purchase date and shop, serial number,
-  warranty end, tags, notes and files like receipts and manuals. Photos and
-  files are copied into the library, so moving the originals breaks nothing.
+- **Items.** A name, photos and a place, picked by tapping the house. Every
+  other field is added only when you want it: price, purchase date and shop,
+  serial number, warranty end, tags, notes, files like receipts and manuals,
+  and fields of your own (text, number, date or link). The item page shows
+  only what you added. Photos and files are copied into the library, so
+  moving the originals breaks nothing.
 - **Search.** Live search across names, tags, places, notes, serial numbers
   and shops. The rooms with matches light up on the house.
 - **Home.** What you have and what it's worth, warranties ending in the next

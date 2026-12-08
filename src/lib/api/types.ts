@@ -99,13 +99,32 @@ export interface Attachment {
   createdAt: string;
 }
 
+export type FieldKind = "text" | "number" | "date" | "link";
+
+/** A field added to an item by hand, like "Model: XPS 13". */
+export interface ItemField {
+  label: string;
+  kind: FieldKind;
+  value: string;
+}
+
 export interface Item extends ItemSummary {
   purchasedFrom: string | null;
   serial: string | null;
   notes: string | null;
   updatedAt: string;
+  /** Fields added by hand, in their order. */
+  fields: ItemField[];
   photos: Attachment[];
   files: Attachment[];
+}
+
+/** A file picked on this computer that isn't in the library yet. */
+export interface PickedFile {
+  path: string;
+  name: string;
+  /** Where the web view can show it from, for photos. */
+  url: string;
 }
 
 export interface ItemInput {
@@ -119,6 +138,8 @@ export interface ItemInput {
   warrantyUntil: string | null;
   notes: string | null;
   tags: string[];
+  /** Fields added by hand. Ones left empty are dropped. */
+  fields: ItemField[];
 }
 
 export interface ItemFilter {
@@ -158,10 +179,14 @@ export interface Api {
   createItem(input: ItemInput): Promise<Item>;
   updateItem(id: string, input: ItemInput): Promise<Item>;
   deleteItem(id: string): Promise<void>;
-  /** Asks for photos or files and attaches them. Null when the user cancels. */
-  pickAndAttach(itemId: string, kind: AttachmentKind): Promise<Item | null>;
+  /** Asks for photos or files. Empty when the user cancels. */
+  pickFiles(kind: AttachmentKind): Promise<PickedFile[]>;
+  /** Copies picked files into the library as an item's photos or files. */
+  attach(itemId: string, kind: AttachmentKind, files: PickedFile[]): Promise<Item>;
   removeAttachment(id: string): Promise<Item>;
   openAttachment(id: string): Promise<void>;
+  /** Opens a link field's web address in the browser. */
+  openLink(url: string): Promise<void>;
   search(query: string): Promise<SearchResults>;
   /** A URL the web view can load a stored photo from. */
   fileUrl(path: string): string;

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { api, type Attachment, type Item, type Place } from "../api";
+  import { api, type Attachment, type Item, type ItemField, type Place } from "../api";
   import { app } from "../app.svelte";
   import House from "../components/House.svelte";
   import Icon from "../components/Icon.svelte";
@@ -52,12 +52,30 @@
       : [],
   );
 
+  /** A link field shown as its site and path, without the scheme. */
+  function shortLink(url: string) {
+    return url.replace(/^https?:\/\//i, "").replace(/\/$/, "");
+  }
+
+  function fieldValue(field: ItemField) {
+    return field.kind === "date" ? shortDate(field.value) : field.value;
+  }
+
+  async function openLink(url: string) {
+    try {
+      await api.openLink(url);
+    } catch (error) {
+      app.fail(error);
+    }
+  }
+
   async function attach(kind: "photo" | "file") {
     if (!item || busy) return;
     busy = true;
     try {
-      const updated = await api.pickAndAttach(item.id, kind);
-      if (updated) {
+      const picked = await api.pickFiles(kind);
+      if (picked.length) {
+        const updated = await api.attach(item.id, kind, picked);
         item = updated;
         if (kind === "photo") photoIndex = updated.photos.length - 1;
         app.changed();
@@ -124,7 +142,7 @@
         </div>
       {:else}
         <div class="actions">
-          <button class="btn" onclick={() => app.edit(item)}>Edit</button>
+          <a class="btn" href={paths.edit(item.id)}>Edit</a>
           <button class="btn icon" aria-label="Delete item" title="Delete item" onclick={() => (confirming = true)}>
             <Icon name="trash" />
           </button>
@@ -175,12 +193,24 @@
           {/if}
         </div>
 
-        {#if details.length}
+        {#if details.length || item.fields.length}
           <dl>
             {#each details as row}
               <div>
                 <dt>{row.term}</dt>
                 <dd class:mono={row.mono}>{row.value}</dd>
+              </div>
+            {/each}
+            {#each item.fields as field, i (i)}
+              <div>
+                <dt>{field.label}</dt>
+                {#if field.kind === "link"}
+                  <dd>
+                    <button class="field-link" onclick={() => openLink(field.value)} title={field.value}>{shortLink(field.value)}</button>
+                  </dd>
+                {:else}
+                  <dd class:mono={field.kind !== "text"}>{fieldValue(field)}</dd>
+                {/if}
               </div>
             {/each}
           </dl>
@@ -193,6 +223,7 @@
           </div>
         {/if}
 
+        {#if item.files.length}
         <div class="files">
           <div class="label">Files</div>
           {#each item.files as file (file.id)}
@@ -208,9 +239,10 @@
             </div>
           {/each}
           <button class="file add-file" onclick={() => attach("file")} disabled={busy}>
-            <Icon name="plus" />Add receipt, manual or other file
+            <Icon name="plus" />Add another file
           </button>
         </div>
+        {/if}
       </section>
 
       <div class="side">
@@ -233,11 +265,10 @@
           </div>
         </section>
 
+        {#if status.state !== "none"}
         <section class="card warranty" aria-label="Warranty">
           <div class="label">Warranty</div>
-          {#if status.state === "none"}
-            <p class="sub">No warranty date. Add one to see it here.</p>
-          {:else if status.state === "expired"}
+          {#if status.state === "expired"}
             <div class="big mono dim">Ended</div>
             <div class="sub mono">on {shortDate(item.warrantyUntil!)}</div>
           {:else}
@@ -248,6 +279,7 @@
             </div>
           {/if}
         </section>
+        {/if}
       </div>
     </div>
   </div>
@@ -607,6 +639,23 @@
     margin-top: 2px;
     font-size: 13px;
     color: var(--faint);
+  }
+
+  .field-link {
+    max-width: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-decoration: underline;
+    text-decoration-color: var(--surface-5);
+    text-underline-offset: 3px;
+  }
+
+  .field-link:hover {
+    text-decoration-color: var(--text);
   }
 
   .link {

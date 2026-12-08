@@ -123,6 +123,19 @@ pub async fn open_attachment(app: AppHandle, state: State<'_, AppState>, id: Str
         .map_err(|e| Error::Invalid(format!("Couldn't open {}: {e}", attachment.file_name)))
 }
 
+/// Opens a web address from an item's link field in the browser. Only web
+/// addresses are opened, whatever the field says.
+#[tauri::command]
+pub async fn open_link(app: AppHandle, url: String) -> Result<()> {
+    let lower = url.to_ascii_lowercase();
+    if !(lower.starts_with("https://") || lower.starts_with("http://")) {
+        return Err(Error::Invalid("Only web addresses can be opened.".into()));
+    }
+    app.opener()
+        .open_url(&url, None::<&str>)
+        .map_err(|e| Error::Invalid(format!("Couldn't open {url}: {e}")))
+}
+
 #[tauri::command]
 pub async fn search(state: State<'_, AppState>, query: String) -> Result<SearchResults> {
     with(&state, |s| s.search(&query))
