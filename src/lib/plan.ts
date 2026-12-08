@@ -28,9 +28,29 @@ export const NEW_ROOM = { w: 160, h: 140 };
 
 const DEG = Math.PI / 180;
 
+/** Which way the house is turned (around its middle) and tipped towards you, in degrees. */
+export interface Orbit {
+  spin: number;
+  tilt: number;
+}
+
+/** The view from the mockups: turned 45° and tipped 55°. */
+export const DEFAULT_ORBIT: Orbit = { spin: -45, tilt: 55 };
+/** How far the house can be tipped: from nearly overhead to nearly side-on. */
+export const TILT_RANGE: [number, number] = [12, 78];
+
+/** An angle in degrees, brought into (-180, 180]. */
+export function wrapAngle(degrees: number): number {
+  const a = (((degrees + 180) % 360) + 360) % 360 - 180;
+  return a === -180 ? 180 : a;
+}
+
 export interface Projector {
   /** 0 is the isometric house, 1 the flat plan seen from above. */
   flat: number;
+  /** The turn and tip in use, in radians, already eased towards the flat plan. */
+  spin: number;
+  tilt: number;
   /** Plan point at height z to screen coordinates. */
   project(x: number, y: number, z?: number): [number, number];
   /** Screen coordinates back to the plan, at height z. */
@@ -42,19 +62,22 @@ export interface Projector {
 }
 
 /**
- * The camera's angle. The house is turned 45° and tilted 55°, as in the
- * mockups (rotateZ(-45deg) rotateX(55deg)); as `flat` goes to 1 it turns and
- * lies down into a plan seen straight from above.
+ * The camera's angle. By default the house is turned 45° and tilted 55°, as
+ * in the mockups (rotateZ(-45deg) rotateX(55deg)), and it can be orbited to
+ * other angles; as `flat` goes to 1 it turns and lies down into a plan seen
+ * straight from above.
  */
-export function projector(flat = 0): Projector {
-  const spin = -45 * (1 - flat) * DEG;
-  const tilt = 55 * (1 - flat) * DEG;
+export function projector(flat = 0, orbit: Orbit = DEFAULT_ORBIT): Projector {
+  const spin = wrapAngle(orbit.spin) * (1 - flat) * DEG;
+  const tilt = orbit.tilt * (1 - flat) * DEG;
   const cs = Math.cos(spin);
   const ss = Math.sin(spin);
   const ct = Math.cos(tilt);
   const st = Math.sin(tilt);
   return {
     flat,
+    spin,
+    tilt,
     project: (x, y, z = 0) => [x * cs - y * ss, ct * (x * ss + y * cs) - st * z],
     unproject(sx, sy, z = 0) {
       const v = (sy + st * z) / ct;
@@ -223,6 +246,45 @@ export function screenBox(area: Rect, view: Projector, lift = 0, below = 0): Vie
     }
   }
   return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
+}
+
+/**
+ * The screen box the camera keeps in view for an area. In the house view it
+ * fits the circle around the area rather than its corners, so the house
+ * stays the same size while it's orbited, like a model on a turntable; the
+ * flat plan fits the area itself.
+ */
+export function cameraBox(area: Rect, view: Projector, lift = 0, below = 0): ViewBox {
+  const fit = screenBox(area, view, lift, below);
+  if (view.flat >= 1) return fit;
+  const [cx, cy] = view.project(area.x + area.w / 2, area.y + area.h / 2, 0);
+  const r = Math.hypot(area.w, area.h) / 2;
+  const ct = Math.cos(view.tilt);
+  const st = Math.sin(view.tilt);
+  const turn = { x: cx - r, y: cy - r * ct - st * lift, w: 2 * r, h: 2 * r * ct + st * (lift + below) };
+  const mix = (a: number, b: number) => a + (b - a) * view.flat;
+  return { x: mix(turn.x, fit.x), y: mix(turn.y, fit.y), w: mix(turn.w, fit.w), h: mix(turn.h, fit.h) };
+}
+
+/** A side of a room's floor slab. */
+export type Side = "north" | "south" | "east" | "west";
+
+/**
+ * The sides of a floor slab the camera can see, with the one facing left of
+ * screen in shadow. At the default angle those are the south (lit) and west
+ * (shaded) sides.
+ */
+export function visibleSides(view: Projector): { side: Side; shaded: boolean }[] {
+  const cs = Math.cos(view.spin);
+  const ss = Math.sin(view.spin);
+  const sides: { side: Side; shaded: boolean }[] = [];
+  // A side shows when moving out through it comes towards the camera; its
+  // normal's sideways direction on screen decides the light.
+  if (cs > 1e-3) sides.push({ side: "south", shaded: -ss < 0 });
+  if (cs < -1e-3) sides.push({ side: "north", shaded: ss < 0 });
+  if (ss > 1e-3) sides.push({ side: "east", shaded: cs < 0 });
+  if (ss < -1e-3) sides.push({ side: "west", shaded: -cs < 0 });
+  return sides;
 }
 
 /** A view box with the stage's proportions that shows `box` with `pad` pixels around it. */

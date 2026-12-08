@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  DEFAULT_ORBIT,
+  cameraBox,
   clampPoint,
   collides,
   contains,
@@ -20,6 +22,8 @@ import {
   resizeRect,
   union,
   viewBox,
+  visibleSides,
+  wrapAngle,
 } from "./plan";
 import type { Place } from "./api/types";
 
@@ -92,6 +96,48 @@ describe("camera", () => {
       expect(back.x).toBeCloseTo(37);
       expect(back.y).toBeCloseTo(81);
     }
+  });
+
+  it("can be orbited to any turn and tip, and still finds points back", () => {
+    expect(projector(0, DEFAULT_ORBIT).project(140, -60)).toEqual(projector(0).project(140, -60));
+    for (const orbit of [
+      { spin: 30, tilt: 20 },
+      { spin: 200, tilt: 70 },
+      { spin: -400, tilt: 40 },
+    ]) {
+      const view = projector(0.3, orbit);
+      const [sx, sy] = view.project(-12, 64, 8);
+      const back = view.unproject(sx, sy, 8);
+      expect(back.x).toBeCloseTo(-12);
+      expect(back.y).toBeCloseTo(64);
+    }
+    // Turning a full circle changes nothing; lying flat undoes any turn.
+    expect(projector(0, { spin: 315, tilt: 55 }).project(10, 20)[0]).toBeCloseTo(projector(0).project(10, 20)[0]);
+    expect(projector(1, { spin: 120, tilt: 30 }).project(10, 20)).toEqual([10, 20]);
+    expect(wrapAngle(-45)).toBe(-45);
+    expect(wrapAngle(315)).toBe(-45);
+    expect(wrapAngle(-180)).toBe(180);
+  });
+
+  it("shows the slab sides that face the camera, lit or shaded", () => {
+    expect(visibleSides(projector(0))).toEqual([
+      { side: "south", shaded: false },
+      { side: "west", shaded: true },
+    ]);
+    const behind = visibleSides(projector(0, { spin: 135, tilt: 55 })).map((s) => s.side);
+    expect(behind.sort()).toEqual(["east", "north"]);
+    expect(visibleSides(projector(1))).toEqual([{ side: "south", shaded: false }]);
+  });
+
+  it("keeps the house the same size while it turns", () => {
+    const area = { x: 0, y: 0, w: 400, h: 100 };
+    const sizes = [-45, 0, 30, 90, 170].map((spin) => cameraBox(area, projector(0, { spin, tilt: 55 }), 20, 6));
+    for (const box of sizes) {
+      expect(box.w).toBeCloseTo(sizes[0].w);
+      expect(box.h).toBeCloseTo(sizes[0].h);
+    }
+    // The flat plan fits the area itself.
+    expect(cameraBox(area, projector(1))).toEqual({ x: 0, y: 0, w: 400, h: 100 });
   });
 
   it("frames a box in the stage's proportions", () => {
