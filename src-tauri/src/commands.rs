@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use chrono::{Local, NaiveDate};
 use mathom_core::{
     AttachmentKind, Error, Item, ItemFilter, ItemInput, ItemSummary, NewPlace, Overview, Place,
-    PlaceChanges, SearchResults, Store,
+    PlaceChanges, PlanInput, SearchResults, Store,
 };
 use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
@@ -48,6 +48,15 @@ pub async fn update_place(
     changes: PlaceChanges,
 ) -> Result<Place> {
     with(&state, |s| s.update_place(&id, changes))
+}
+
+#[tauri::command]
+pub async fn set_place_plan(
+    state: State<'_, AppState>,
+    id: String,
+    plan: PlanInput,
+) -> Result<Place> {
+    with(&state, |s| s.set_place_plan(&id, plan))
 }
 
 #[tauri::command]

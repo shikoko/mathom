@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use rusqlite::{Connection, params};
 
-use crate::model::{NewPlace, Place, PlaceChanges, PlaceKind};
+use crate::model::{NewPlace, Place, PlaceChanges, PlaceKind, PlanInput};
 use crate::search;
 use crate::store::{PlaceIndex, new_id, now};
 use crate::{Error, Result, Store};
@@ -29,24 +29,103 @@ impl Store {
         Ok(build_place(&index, &counts, id))
     }
 
+    /// Adds a place. A position puts it there among its siblings and moves
+    /// the ones from that position on up by one; without one it goes last.
+    /// The first level added to a home that has rooms gets a "Ground floor"
+    /// level beside it, holding the rooms that were there.
     pub fn create_place(&mut self, input: NewPlace) -> Result<Place> {
         let name = place_name(&input.name)?;
         let index = self.place_index()?;
-        let parent_kind = match input.parent_id.as_deref() {
-            Some(parent_id) => Some(index.get(parent_id).ok_or(Error::NotFound("place"))?.kind),
-            None => None,
+        check_parent(&index, input.kind, input.parent_id.as_deref())?;
+        let tx = self.conn.transaction()?;
+        let mut moved_rooms = false;
+        if input.kind == PlaceKind::Level
+            && let Some(home_id) = input.parent_id.as_deref()
+            && !index.has_levels(home_id)
+            && index
+                .children_of(Some(home_id))
+                .iter()
+                .any(|id| index.get(id).is_some_and(|r| r.kind == PlaceKind::Room))
+        {
+            let ground = insert_place(
+                &tx,
+                Some(home_id),
+                PlaceKind::Level,
+                "Ground floor",
+                0,
+                [None; 4],
+            )?;
+            tx.execute(
+                "UPDATE places SET parent_id = ?2, updated_at = ?3
+                 WHERE parent_id = ?1 AND kind = 'room'",
+                params![home_id, ground, now()],
+            )?;
+            moved_rooms = true;
+        }
+        let position = match input.position {
+            Some(position) => {
+                tx.execute(
+                    "UPDATE places SET position = position + 1
+                     WHERE parent_id IS ?1 AND position >= ?2",
+                    params![input.parent_id, position],
+                )?;
+                position
+            }
+            None => next_position(&tx, input.parent_id.as_deref())?,
         };
-        check_fits(input.kind, parent_kind)?;
-        let position = next_position(&self.conn, input.parent_id.as_deref())?;
         let id = insert_place(
-            &self.conn,
+            &tx,
             input.parent_id.as_deref(),
             input.kind,
             &name,
             position,
             [None; 4],
         )?;
+        if moved_rooms && let Some(home_id) = input.parent_id.as_deref() {
+            let index = PlaceIndex::load(&tx)?;
+            search::reindex_items_in(&tx, &index, &index.subtree(home_id))?;
+        }
+        tx.commit()?;
         self.place(&id)
+    }
+
+    /// Puts a room on its level's floor plan, or a piece of furniture in its room.
+    pub fn set_place_plan(&mut self, id: &str, plan: PlanInput) -> Result<Place> {
+        let index = self.place_index()?;
+        let row = index.get(id).ok_or(Error::NotFound("place"))?;
+        let finite = |values: &[f64]| values.iter().all(|v| v.is_finite() && v.abs() < 1e6);
+        let values = match (row.kind, plan.rect, plan.pin) {
+            (PlaceKind::Room, Some(r), _) => {
+                if !finite(&[r.x, r.y, r.w, r.h]) || r.w < 10.0 || r.h < 10.0 {
+                    return Err(Error::invalid("That room is too small to draw."));
+                }
+                [Some(r.x), Some(r.y), Some(r.w), Some(r.h)]
+            }
+            (PlaceKind::Furniture, _, Some(p)) => {
+                if !finite(&[p.x, p.y]) {
+                    return Err(Error::invalid("That spot isn't on the plan."));
+                }
+                [Some(p.x), Some(p.y), None, None]
+            }
+            (PlaceKind::Room, None, _) => {
+                return Err(Error::invalid("A room needs a rectangle on the plan."));
+            }
+            (PlaceKind::Furniture, _, None) => {
+                return Err(Error::invalid("Furniture needs a spot on the plan."));
+            }
+            (kind, _, _) => {
+                return Err(Error::invalid(format!(
+                    "A {} has no place on the plan.",
+                    kind.label()
+                )));
+            }
+        };
+        self.conn.execute(
+            "UPDATE places SET plan_x = ?2, plan_y = ?3, plan_w = ?4, plan_h = ?5, updated_at = ?6
+             WHERE id = ?1",
+            params![id, values[0], values[1], values[2], values[3], now()],
+        )?;
+        self.place(id)
     }
 
     /// Renames a place or moves it somewhere else. Items inside move with it.
@@ -64,11 +143,13 @@ impl Store {
         if let Some(parent_id) = changes.parent_id
             && row.parent_id.as_deref() != Some(parent_id.as_str())
         {
-            let parent = index.get(&parent_id).ok_or(Error::NotFound("place"))?;
+            if index.get(&parent_id).is_none() {
+                return Err(Error::NotFound("place"));
+            }
             if index.subtree(id).contains(&parent_id) {
                 return Err(Error::invalid("A place can't go inside itself."));
             }
-            check_fits(row.kind, Some(parent.kind))?;
+            check_parent(&index, row.kind, Some(&parent_id))?;
             let position = next_position(&tx, Some(&parent_id))?;
             tx.execute(
                 "UPDATE places SET parent_id = ?2, position = ?3, updated_at = ?4 WHERE id = ?1",
@@ -130,6 +211,24 @@ fn place_name(name: &str) -> Result<String> {
         return Err(Error::invalid("That name is too long."));
     }
     Ok(name.to_string())
+}
+
+/// Whether a place of `kind` may go inside `parent_id`.
+fn check_parent(index: &PlaceIndex, kind: PlaceKind, parent_id: Option<&str>) -> Result<()> {
+    let parent = match parent_id {
+        Some(id) => Some(index.get(id).ok_or(Error::NotFound("place"))?),
+        None => None,
+    };
+    check_fits(kind, parent.map(|p| p.kind))?;
+    if kind == PlaceKind::Room
+        && let Some(home) = parent.filter(|p| p.kind == PlaceKind::Home)
+        && index.has_levels(&home.id)
+    {
+        return Err(Error::invalid(
+            "This home has levels. Put the room on one of them.",
+        ));
+    }
+    Ok(())
 }
 
 fn check_fits(kind: PlaceKind, parent: Option<PlaceKind>) -> Result<()> {
@@ -199,6 +298,7 @@ pub(crate) fn build_place(index: &PlaceIndex, counts: &HashMap<String, i64>, id:
         rect: row.rect(),
         pin: row.pin(),
         room_id: index.room_of(id),
+        level_id: index.level_of(id),
         ancestors,
         item_count: counts.get(id).copied().unwrap_or(0),
         total_count,

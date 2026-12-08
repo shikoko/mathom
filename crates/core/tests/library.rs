@@ -198,6 +198,7 @@ fn places_nest_in_order() {
             parent_id: Some(home.clone()),
             kind: PlaceKind::Room,
             name: " Attic ".into(),
+            position: None,
         })
         .unwrap();
     assert_eq!(attic.name, "Attic");
@@ -208,22 +209,26 @@ fn places_nest_in_order() {
     assert!(refused(store.create_place(NewPlace {
         parent_id: Some(wall_rack.clone()),
         kind: PlaceKind::Room,
-        name: "Nope".into()
+        name: "Nope".into(),
+        position: None,
     })));
     assert!(refused(store.create_place(NewPlace {
         parent_id: Some(home.clone()),
         kind: PlaceKind::Furniture,
-        name: "Nope".into()
+        name: "Nope".into(),
+        position: None,
     })));
     assert!(refused(store.create_place(NewPlace {
         parent_id: None,
         kind: PlaceKind::Container,
-        name: "Nope".into()
+        name: "Nope".into(),
+        position: None,
     })));
     assert!(refused(store.create_place(NewPlace {
         parent_id: Some(garage.clone()),
         kind: PlaceKind::Container,
-        name: "  ".into()
+        name: "  ".into(),
+        position: None,
     })));
 
     let crate_box = store
@@ -231,6 +236,7 @@ fn places_nest_in_order() {
             parent_id: Some(garage.clone()),
             kind: PlaceKind::Container,
             name: "Crate".into(),
+            position: None,
         })
         .unwrap();
     let inner = store
@@ -238,6 +244,7 @@ fn places_nest_in_order() {
             parent_id: Some(crate_box.id.clone()),
             kind: PlaceKind::Container,
             name: "Pouch".into(),
+            position: None,
         })
         .unwrap();
     // A place can't move inside itself.
