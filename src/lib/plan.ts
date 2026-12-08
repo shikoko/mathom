@@ -110,6 +110,46 @@ export function levelsOf(places: Place[]): Place[] {
 }
 
 /**
+ * Which of a home's levels (lowest first) is the ground floor: the one named
+ * for it, or else the lowest one that isn't below ground.
+ */
+export function groundIndex(levels: Pick<Place, "name">[]): number {
+  const named = levels.findIndex((l) => /ground/i.test(l.name));
+  if (named >= 0) return named;
+  const above = levels.findIndex((l) => !/basement|cellar|underground/i.test(l.name));
+  return Math.max(above, 0);
+}
+
+/** A level's number from the ground floor, the way a lift shows it: "00", "+01", "−01". */
+export function levelCode(index: number, ground: number): string {
+  const n = index - ground;
+  return n === 0 ? "00" : `${n < 0 ? "\u2212" : "+"}${String(Math.abs(n)).padStart(2, "0")}`;
+}
+
+/**
+ * A level's rooms drawn into a square of `size` around the origin, every
+ * level at the same size. A floor much longer than it is deep (or the other
+ * way round) is squeezed to at most `maxRatio` to 1, so it can't stretch the
+ * drawing.
+ */
+export function fitLevel(rooms: RoomShape[], size: number, maxRatio = 2.5): RoomShape[] {
+  const all = bounds(rooms);
+  if (!all) return [];
+  const ratio = Math.min(Math.max(all.w / all.h, 1 / maxRatio), maxRatio);
+  const w = ratio >= 1 ? size : size * ratio;
+  const h = ratio >= 1 ? size / ratio : size;
+  return rooms.map((r) => ({
+    ...r,
+    rect: {
+      x: -w / 2 + ((r.rect.x - all.x) / all.w) * w,
+      y: -h / 2 + ((r.rect.y - all.y) / all.h) * h,
+      w: (r.rect.w / all.w) * w,
+      h: (r.rect.h / all.h) * h,
+    },
+  }));
+}
+
+/**
  * Rooms on the plan. Rooms someone placed keep their spot; the rest are
  * lined up below them. With `levelId`, only the rooms on that level (null:
  * rooms of a home without levels).
