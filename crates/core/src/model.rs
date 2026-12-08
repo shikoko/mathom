@@ -1,0 +1,227 @@
+//! Types shared with the UI. They serialize to camelCase JSON, and the
+//! TypeScript mirrors live in `src/lib/api/types.ts`.
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PlaceKind {
+    Home,
+    Room,
+    Furniture,
+    Container,
+}
+
+impl PlaceKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            PlaceKind::Home => "home",
+            PlaceKind::Room => "room",
+            PlaceKind::Furniture => "furniture",
+            PlaceKind::Container => "container",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "home" => Some(PlaceKind::Home),
+            "room" => Some(PlaceKind::Room),
+            "furniture" => Some(PlaceKind::Furniture),
+            "container" => Some(PlaceKind::Container),
+            _ => None,
+        }
+    }
+
+    /// Whether a place of this kind can sit directly inside `parent`.
+    pub fn fits_in(self, parent: Option<PlaceKind>) -> bool {
+        use PlaceKind::*;
+        matches!(
+            (self, parent),
+            (Home, None)
+                | (Room, Some(Home))
+                | (Furniture, Some(Room))
+                | (Container, Some(Room | Furniture | Container))
+        )
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            PlaceKind::Home => "home",
+            PlaceKind::Room => "room",
+            PlaceKind::Furniture => "piece of furniture",
+            PlaceKind::Container => "container",
+        }
+    }
+}
+
+/// A rectangle on the home's floor plan, in plan units.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Rect {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+/// A point on the home's floor plan, in plan units.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Point {
+    pub x: f64,
+    pub y: f64,
+}
+
+/// One step of a place's path, used for breadcrumbs.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Crumb {
+    pub id: String,
+    pub name: String,
+    pub kind: PlaceKind,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Place {
+    pub id: String,
+    pub parent_id: Option<String>,
+    pub kind: PlaceKind,
+    pub name: String,
+    pub position: i64,
+    /// Rooms: where the room sits on the floor plan.
+    pub rect: Option<Rect>,
+    /// Furniture: where it stands on the floor plan.
+    pub pin: Option<Point>,
+    /// The room this place is in, or its own id if it is a room.
+    pub room_id: Option<String>,
+    /// From the home down to the parent.
+    pub ancestors: Vec<Crumb>,
+    /// Items stored directly here.
+    pub item_count: i64,
+    /// Items stored here or anywhere inside.
+    pub total_count: i64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewPlace {
+    pub parent_id: Option<String>,
+    pub kind: PlaceKind,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaceChanges {
+    pub name: Option<String>,
+    /// Move the place under another parent.
+    pub parent_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ItemSummary {
+    pub id: String,
+    pub name: String,
+    pub place_id: Option<String>,
+    pub room_id: Option<String>,
+    /// From the home down to the item's place.
+    pub place_path: Vec<Crumb>,
+    pub price_cents: Option<i64>,
+    pub currency: Option<String>,
+    pub purchased_on: Option<String>,
+    pub warranty_until: Option<String>,
+    pub tags: Vec<String>,
+    /// Absolute path of the first photo.
+    pub cover: Option<String>,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Item {
+    #[serde(flatten)]
+    pub summary: ItemSummary,
+    pub purchased_from: Option<String>,
+    pub serial: Option<String>,
+    pub notes: Option<String>,
+    pub updated_at: String,
+    pub photos: Vec<Attachment>,
+    pub files: Vec<Attachment>,
+}
+
+/// What the UI sends to create or update an item. Updates replace every field.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ItemInput {
+    pub name: String,
+    pub place_id: Option<String>,
+    pub price_cents: Option<i64>,
+    pub currency: Option<String>,
+    pub purchased_on: Option<String>,
+    pub purchased_from: Option<String>,
+    pub serial: Option<String>,
+    pub warranty_until: Option<String>,
+    pub notes: Option<String>,
+    #[serde(default)]
+    pub tags: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ItemFilter {
+    /// Only items in this place or anywhere inside it.
+    pub place_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AttachmentKind {
+    Photo,
+    File,
+}
+
+impl AttachmentKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            AttachmentKind::Photo => "photo",
+            AttachmentKind::File => "file",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Attachment {
+    pub id: String,
+    pub item_id: String,
+    pub kind: AttachmentKind,
+    /// What the file is, like "Receipt" or "Manual".
+    pub label: Option<String>,
+    pub file_name: String,
+    /// Absolute path on this computer.
+    pub path: String,
+    pub mime: Option<String>,
+    pub size: i64,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Overview {
+    pub item_count: i64,
+    pub room_count: i64,
+    /// Sum of the prices recorded in the default currency.
+    pub total_value_cents: i64,
+    pub currency: String,
+    /// Warranties that end within the next 90 days, soonest first.
+    pub ending_soon: Vec<ItemSummary>,
+    pub recent: Vec<ItemSummary>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchResults {
+    pub query: String,
+    pub items: Vec<ItemSummary>,
+    pub places: Vec<Place>,
+}

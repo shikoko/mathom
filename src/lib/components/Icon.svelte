@@ -1,0 +1,73 @@
+<script lang="ts" module>
+  // Line icons, drawn to match the mockups (24-unit grid, round joins).
+  export type IconName =
+    | "home"
+    | "list"
+    | "search"
+    | "bell"
+    | "plus"
+    | "back"
+    | "more"
+    | "close"
+    | "file"
+    | "photo"
+    | "trash"
+    | "pin"
+    | "chevron";
+</script>
+
+<script lang="ts">
+  let { name, size = 16, stroke = 1.8 }: { name: IconName; size?: number; stroke?: number } = $props();
+</script>
+
+<svg
+  aria-hidden="true"
+  width={size}
+  height={size}
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width={stroke}
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  {#if name === "home"}
+    <path d="M12 2l9 5v10l-9 5-9-5V7z" /><path d="M3 7l9 5 9-5" /><path d="M12 12v10" />
+  {:else if name === "list"}
+    <path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" />
+  {:else if name === "search"}
+    <circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" />
+  {:else if name === "bell"}
+    <path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z" /><path d="M10 21h4" />
+  {:else if name === "plus"}
+    <path d="M12 5v14M5 12h14" />
+  {:else if name === "back"}
+    <path d="M15 6l-6 6 6 6" />
+  {:else if name === "chevron"}
+    <path d="M9 6l6 6-6 6" />
+  {:else if name === "more"}
+    <circle cx="5" cy="12" r="1" fill="currentColor" /><circle cx="12" cy="12" r="1" fill="currentColor" /><circle
+      cx="19"
+      cy="12"
+      r="1"
+      fill="currentColor"
+    />
+  {:else if name === "close"}
+    <path d="M6 6l12 12M18 6L6 18" />
+  {:else if name === "file"}
+    <path d="M14 3H6v18h12V7z" /><path d="M14 3v4h4" />
+  {:else if name === "photo"}
+    <rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="9" cy="10" r="2" /><path d="M21 16l-5-5-9 9" />
+  {:else if name === "trash"}
+    <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />
+  {:else if name === "pin"}
+    <path d="M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11z" /><circle cx="12" cy="10" r="2" />
+  {/if}
+</svg>
+
+<style>
+  svg {
+    display: block;
+    flex: none;
+  }
+</style>

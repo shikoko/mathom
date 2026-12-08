@@ -1,0 +1,185 @@
+{
+  "currency": "EUR",
+  "rooms": [
+    {
+      "name": "Living room",
+      "rect": [0, 0, 280, 220],
+      "places": [{ "name": "TV cabinet", "kind": "furniture", "pin": [150, 50] }]
+    },
+    {
+      "name": "Kitchen",
+      "rect": [280, 0, 180, 140],
+      "places": [
+        { "name": "Counter", "kind": "furniture", "pin": [320, 40] },
+        { "name": "Pantry", "kind": "furniture", "pin": [425, 105] }
+      ]
+    },
+    { "name": "Bathroom", "rect": [460, 0, 160, 140] },
+    {
+      "name": "Hallway",
+      "rect": [280, 140, 180, 80],
+      "places": [{ "name": "Closet", "kind": "furniture", "pin": [430, 165] }]
+    },
+    {
+      "name": "Office",
+      "rect": [460, 140, 160, 260],
+      "places": [
+        { "name": "Desk", "kind": "furniture", "pin": [520, 350] },
+        {
+          "name": "Bookshelf",
+          "kind": "furniture",
+          "pin": [595, 200],
+          "places": [
+            { "name": "Camera bag", "kind": "container" },
+            { "name": "Cables box", "kind": "container" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Bedroom",
+      "rect": [0, 220, 280, 180],
+      "places": [{ "name": "Wardrobe", "kind": "furniture", "pin": [245, 350] }]
+    },
+    {
+      "name": "Garage",
+      "rect": [280, 220, 180, 180],
+      "places": [
+        {
+          "name": "Shelf unit",
+          "kind": "furniture",
+          "pin": [310, 250],
+          "places": [{ "name": "Tools box", "kind": "container" }]
+        },
+        { "name": "Wall rack", "kind": "furniture", "pin": [430, 370] }
+      ]
+    }
+  ],
+  "items": [
+    {
+      "name": "Laptop",
+      "place": "Office/Desk",
+      "price": 1499,
+      "bought": "2024-02-12",
+      "from": "Online store",
+      "serial": "SN-4821-XK",
+      "warrantyInDays": 63,
+      "tags": ["Electronics", "Work"],
+      "notes": "Charger and sleeve are in the top desk drawer.",
+      "addedDaysAgo": 41
+    },
+    {
+      "name": "27-inch monitor",
+      "place": "Office/Desk",
+      "price": 329,
+      "bought": "2024-02-12",
+      "from": "Online store",
+      "serial": "MN27-0093-1145",
+      "warrantyInDays": 430,
+      "tags": ["Electronics", "Work"],
+      "addedDaysAgo": 40
+    },
+    {
+      "name": "Mirrorless camera",
+      "place": "Office/Bookshelf/Camera bag",
+      "price": 1150,
+      "bought": "2023-08-20",
+      "from": "Camera shop",
+      "serial": "CM-77310482",
+      "warrantyInDays": -110,
+      "tags": ["Electronics", "Photo"],
+      "notes": "Spare battery and two SD cards in the side pocket.",
+      "addedDaysAgo": 39
+    },
+    {
+      "name": "HDMI cables (4)",
+      "place": "Office/Bookshelf/Cables box",
+      "price": 24,
+      "bought": "2024-01-10",
+      "tags": ["Electronics", "Cables"],
+      "addedDaysAgo": 38
+    },
+    {
+      "name": "Espresso machine",
+      "place": "Kitchen/Counter",
+      "price": 349,
+      "bought": "2025-11-28",
+      "from": "Appliance store",
+      "serial": "EM-2205-K",
+      "warrantyInDays": 720,
+      "tags": ["Appliance", "Coffee"],
+      "notes": "Descale every two months.",
+      "addedDaysAgo": 6
+    },
+    {
+      "name": "Stand mixer",
+      "place": "Kitchen/Pantry",
+      "price": 279,
+      "bought": "2022-04-03",
+      "warrantyInDays": -250,
+      "tags": ["Appliance", "Baking"],
+      "addedDaysAgo": 37
+    },
+    {
+      "name": "Projector",
+      "place": "Living room/TV cabinet",
+      "price": 599,
+      "bought": "2024-12-01",
+      "from": "Online store",
+      "serial": "PJ-1080-55A",
+      "warrantyInDays": 360,
+      "tags": ["Electronics"],
+      "addedDaysAgo": 36
+    },
+    {
+      "name": "Sofa",
+      "place": "Living room",
+      "price": 1200,
+      "bought": "2021-06-15",
+      "from": "Furniture store",
+      "tags": ["Furniture"],
+      "addedDaysAgo": 35
+    },
+    {
+      "name": "Winter jacket",
+      "place": "Bedroom/Wardrobe",
+      "price": 220,
+      "bought": "2025-10-20",
+      "tags": ["Clothing"],
+      "addedDaysAgo": 0
+    },
+    {
+      "name": "Cordless drill",
+      "place": "Garage/Shelf unit/Tools box",
+      "price": 129,
+      "bought": "2025-01-18",
+      "from": "Hardware store",
+      "serial": "DR-18V-30021",
+      "warrantyInDays": 42,
+      "tags": ["Tools"],
+      "notes": "Two batteries, charger in the same box.",
+      "addedDaysAgo": 30
+    },
+    {
+      "name": "Road bike",
+      "place": "Garage/Wall rack",
+      "price": 890,
+      "bought": "2023-05-06",
+      "from": "Bike shop",
+      "serial": "WTU-338-R1042",
+      "warrantyInDays": 520,
+      "tags": ["Sport"],
+      "addedDaysAgo": 10
+    },
+    {
+      "name": "Vacuum cleaner",
+      "place": "Hallway/Closet",
+      "price": 399,
+      "bought": "2024-09-14",
+      "from": "Appliance store",
+      "warrantyInDays": 280,
+      "tags": ["Appliance", "Cleaning"],
+      "addedDaysAgo": 33
+    }
+  ]
+}
