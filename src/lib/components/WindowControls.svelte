@@ -1,9 +1,15 @@
 <script lang="ts">
+  import { invoke } from "@tauri-apps/api/core";
+  import { listen } from "@tauri-apps/api/event";
   import { getCurrentWindow } from "@tauri-apps/api/window";
 
   const win = getCurrentWindow();
 
   let maximised = $state(false);
+  // The pointer is over the maximise button. A native stand-in sits on top of
+  // it for Snap Layouts, so the button never sees the pointer itself.
+  let hovered = $state(false);
+  let maximise: HTMLButtonElement;
 
   $effect(() => {
     const sync = async () => {
@@ -11,8 +17,36 @@
     };
     void sync();
 
-    const stop = win.onResized(sync);
-    return () => void stop.then((unlisten) => unlisten());
+    // Keep the stand-in over the button whenever the layout moves.
+    let placed = "";
+    const place = () => {
+      const box = maximise.getBoundingClientRect();
+      const area = {
+        right: window.innerWidth - box.right,
+        top: box.top,
+        width: box.width,
+        height: box.height,
+      };
+      const key = JSON.stringify(area);
+      if (key === placed) return;
+      placed = key;
+      invoke("place_maximise", { area }).catch(() => {});
+    };
+    const observer = new ResizeObserver(place);
+    observer.observe(document.documentElement);
+    observer.observe(maximise);
+    place();
+
+    const stops = [
+      win.onResized(sync),
+      listen<boolean>("maximise-hover", (event) => (hovered = event.payload)),
+      listen("maximise-click", () => win.toggleMaximize()),
+    ];
+    return () => {
+      observer.disconnect();
+      for (const stop of stops) void stop.then((unlisten) => unlisten());
+      invoke("place_maximise", { area: null }).catch(() => {});
+    };
   });
 </script>
 
@@ -21,6 +55,8 @@
     <svg aria-hidden="true" viewBox="0 0 10 10"><path d="M0 5.5h10" /></svg>
   </button>
   <button
+    bind:this={maximise}
+    class:hovered
     aria-label={maximised ? "Restore" : "Maximise"}
     title={maximised ? "Restore" : "Maximise"}
     onclick={() => win.toggleMaximize()}
@@ -59,7 +95,8 @@
     cursor: default;
   }
 
-  button:hover {
+  button:hover,
+  button.hovered {
     background: var(--surface-2);
     color: var(--text);
   }
