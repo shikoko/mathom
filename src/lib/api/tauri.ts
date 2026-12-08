@@ -11,6 +11,7 @@ export const tauriApi: Api = {
   places: () => invoke("places"),
   createPlace: (input) => invoke("create_place", { input }),
   updatePlace: (id, changes) => invoke("update_place", { id, changes }),
+  setPlan: (id, plan) => invoke("set_place_plan", { id, plan }),
   deletePlace: (id) => invoke("delete_place", { id }),
   items: (filter = {}) => invoke("items", { filter }),
   item: (id) => invoke("item", { id }),

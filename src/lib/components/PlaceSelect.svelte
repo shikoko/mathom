@@ -2,7 +2,7 @@
   // Picks where something is, and can add a new place on the spot.
   import { api, type Place, type PlaceKind } from "../api";
   import { app } from "../app.svelte";
-  import { placeLabel } from "../format";
+  import { levelName, placeLabel } from "../format";
 
   interface Props {
     id: string;
@@ -22,21 +22,33 @@
   let busy = $state(false);
 
   const home = $derived(places.find((p) => p.kind === "home") ?? null);
-  const choices = $derived(places.filter((p) => p.kind !== "home"));
+  const hasLevels = $derived(places.some((p) => p.kind === "level"));
+  const choices = $derived(places.filter((p) => p.kind !== "home" && p.kind !== "level"));
+  // Things are kept in rooms and what's in them; new places go inside one of
+  // those, or in a level (or the home, when it has no levels) for a new room.
+  const parents = $derived(places.filter((p) => (p.kind === "home" ? !hasLevels : true)));
   const parentKind = $derived(places.find((p) => p.id === parentId)?.kind ?? "home");
   const kinds = $derived<PlaceKind[]>(
-    parentKind === "home" ? ["room"] : parentKind === "room" ? ["furniture", "container"] : ["container"],
+    parentKind === "home" || parentKind === "level"
+      ? ["room"]
+      : parentKind === "room"
+        ? ["furniture", "container"]
+        : ["container"],
   );
 
+  const manyLevels = $derived(places.filter((p) => p.kind === "level").length > 1);
+
   function label(place: Place) {
-    return placeLabel([...place.ancestors, { id: place.id, name: place.name, kind: place.kind }], place.name);
+    const path = [...place.ancestors, { id: place.id, name: place.name, kind: place.kind }];
+    const level = manyLevels && place.kind !== "level" ? levelName(path) : null;
+    return placeLabel(path, place.name) + (level ? ` · ${level}` : "");
   }
 
   function onchange(event: Event) {
     const selected = (event.currentTarget as HTMLSelectElement).value;
     if (selected === NEW) {
       adding = true;
-      parentId = value ?? home?.id ?? null;
+      parentId = value ?? (hasLevels ? parents[0]?.id : home?.id) ?? null;
       (event.currentTarget as HTMLSelectElement).value = value ?? "";
       return;
     }
@@ -78,7 +90,7 @@
     <label>
       <span class="label">Inside</span>
       <select bind:value={parentId}>
-        {#each places as place (place.id)}
+        {#each parents as place (place.id)}
           <option value={place.id}>{place.kind === "home" ? place.name : label(place)}</option>
         {/each}
       </select>

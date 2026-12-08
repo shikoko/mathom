@@ -13,7 +13,9 @@
     | "photo"
     | "trash"
     | "pin"
-    | "chevron";
+    | "chevron"
+    | "plan"
+    | "expand";
 </script>
 
 <script lang="ts">
@@ -60,6 +62,10 @@
     <rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="9" cy="10" r="2" /><path d="M21 16l-5-5-9 9" />
   {:else if name === "trash"}
     <path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" />
+  {:else if name === "plan"}
+    <path d="M4 4h16v16H4z" /><path d="M4 12h7v8M11 4v4M15 12h5" />
+  {:else if name === "expand"}
+    <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
   {:else if name === "pin"}
     <path d="M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11z" /><circle cx="12" cy="10" r="2" />
   {/if}

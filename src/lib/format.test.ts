@@ -79,6 +79,9 @@ describe("places", () => {
   it("reads from the room down", () => {
     expect(placeLabel(path)).toBe("Office › Bookshelf › Camera bag");
     expect(placeLabel([])).toBe("No place yet");
+    const upstairs = { id: "l", name: "Upstairs", kind: "level" as const };
+    expect(placeLabel([path[0], upstairs, ...path.slice(1)])).toBe("Office › Bookshelf › Camera bag");
+    expect(placeLabel([path[0], upstairs])).toBe("Upstairs");
     expect(withinRoom(path)).toBe("Bookshelf › Camera bag");
     expect(withinRoom(path.slice(0, 2))).toBe("");
   });

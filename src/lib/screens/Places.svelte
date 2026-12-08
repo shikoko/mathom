@@ -19,15 +19,18 @@
   });
 
   const home = $derived(places.find((p) => p.kind === "home") ?? null);
+  const hasLevels = $derived(places.some((p) => p.kind === "level"));
 
   function kindsInside(kind: PlaceKind): PlaceKind[] {
-    if (kind === "home") return ["room"];
+    if (kind === "home") return hasLevels ? ["level"] : ["room", "level"];
+    if (kind === "level") return ["room"];
     if (kind === "room") return ["furniture", "container"];
     return ["container"];
   }
 
   const KIND_LABEL: Record<PlaceKind, string> = {
     home: "Home",
+    level: "Level",
     room: "Room",
     furniture: "Furniture",
     container: "Box or bag",
@@ -89,17 +92,23 @@
     <div>
       <a class="back" href={paths.home()}><Icon name="back" />Home</a>
       <h1>Places</h1>
-      <p class="muted">Rooms, the furniture in them, and the boxes and bags that hold things.</p>
+      <p class="muted">Levels and rooms, the furniture in them, and the boxes and bags that hold things.</p>
     </div>
     {#if home}
-      <button class="btn" onclick={() => startAdd(home)}><Icon name="plus" />Add room</button>
+      <button class="btn" onclick={() => startAdd(home)}><Icon name="plus" />{hasLevels ? "Add level" : "Add room"}</button>
     {/if}
   </div>
 
   <div class="tree" role="list">
     {#each places.filter((p) => p.kind !== "home") as place (place.id)}
       {@const depth = place.ancestors.length - 1}
-      <div class="row" role="listitem" style:--depth={depth} class:room={place.kind === "room"}>
+      <div
+        class="row"
+        role="listitem"
+        style:--depth={depth}
+        class:room={place.kind === "room"}
+        class:level={place.kind === "level"}
+      >
         {#if renaming === place.id}
           <!-- svelte-ignore a11y_autofocus -->
           <input
@@ -161,7 +170,13 @@
       bind:value={newName}
       autofocus
       aria-label="Name of the new {KIND_LABEL[newKind].toLowerCase()}"
-      placeholder={newKind === "room" ? "Room name, like Garage" : newKind === "furniture" ? "Like Shelf unit" : "Like Tools box"}
+      placeholder={newKind === "room"
+        ? "Room name, like Garage"
+        : newKind === "level"
+          ? "Level name, like First floor"
+          : newKind === "furniture"
+            ? "Like Shelf unit"
+            : "Like Tools box"}
       onkeydown={(e) => keys(e, () => add(parent), () => (addingTo = null))}
     />
     <button class="btn" onclick={() => (addingTo = null)}>Done</button>
@@ -225,6 +240,16 @@
   .row.room {
     margin-top: 8px;
     background: var(--surface-2);
+  }
+
+  .row.level {
+    margin-top: 20px;
+    background: transparent;
+  }
+
+  .row.level .name {
+    font-size: 15px;
+    font-weight: 600;
   }
 
   .row:first-child {

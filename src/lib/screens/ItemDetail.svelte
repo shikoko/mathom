@@ -3,7 +3,7 @@
   import { app } from "../app.svelte";
   import House from "../components/House.svelte";
   import Icon from "../components/Icon.svelte";
-  import { countdown, daysUntil, fileSize, money, placeLabel, shortDate, warranty } from "../format";
+  import { countdown, daysUntil, fileSize, levelName, money, placeLabel, shortDate, warranty } from "../format";
   import { furnitureOf, layoutPins, layoutRooms } from "../plan";
   import { go, paths } from "../router.svelte";
 
@@ -33,7 +33,7 @@
 
   const photo = $derived(item?.photos[Math.min(photoIndex, (item?.photos.length ?? 1) - 1)] ?? null);
   const status = $derived(warranty(item?.warrantyUntil ?? null));
-  const rooms = $derived(layoutRooms(places));
+  const rooms = $derived(layoutRooms(places, item?.levelId ?? null));
   const place = $derived(places.find((p) => p.id === item?.placeId) ?? null);
   const pins = $derived.by(() => {
     const furniture = place ? furnitureOf(place) : null;
@@ -99,7 +99,10 @@
   }
 
   function showInHouse() {
-    if (item?.roomId) app.homeRoom = item.roomId;
+    if (item?.roomId) {
+      app.homeRoom = item.roomId;
+      app.homeLevel = item.levelId;
+    }
     go(paths.home());
   }
 </script>
@@ -221,6 +224,7 @@
           <div class="where-foot">
             <div>
               <div class="path">{placeLabel(item.placePath)}</div>
+              {#if levelName(item.placePath)}<div class="sub">{levelName(item.placePath)}</div>{/if}
               {#if !place}<div class="sub">Edit the item to say where it is.</div>{/if}
             </div>
             {#if item.roomId}
