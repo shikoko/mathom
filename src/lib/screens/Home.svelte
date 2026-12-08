@@ -23,6 +23,12 @@
   /** Which way the last change of level went: 1 up, -1 down. */
   let climb = $state(1);
 
+  // The top bar steps back while the plan is being edited.
+  $effect(() => {
+    app.editingPlan = editing;
+    return () => (app.editingPlan = false);
+  });
+
   $effect(() => {
     void app.version;
     Promise.all([api.overview(), api.places()]).then(([o, p]) => {
