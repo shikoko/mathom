@@ -20,13 +20,16 @@
   import { cubicInOut, cubicOut } from "svelte/easing";
   import { Tween } from "svelte/motion";
   import type { Point, Rect } from "../api";
+  import { app } from "../app.svelte";
   import { roomHue } from "../colours";
   import { nameList } from "../format";
   import {
     HANDLES,
     SNAP,
+    TILT_RANGE,
     atLeast,
     bounds,
+    cameraBox,
     clampPoint,
     collides,
     contains,
@@ -39,9 +42,10 @@
     points,
     projector,
     resizeRect,
-    screenBox,
     type Handle,
+    type Orbit,
     union,
+    visibleSides,
     type RoomShape,
   } from "../plan";
 
@@ -162,8 +166,9 @@
     else camera.target = next;
   });
 
-  const view = $derived(projector(camera.current.flat));
-  const box = $derived(frame(screenBox(camera.current, view, LIFT, THICK), { w: width, h: height }, PAD));
+  const view = $derived(projector(camera.current.flat, app.orbit.current));
+  const sides = $derived(visibleSides(view));
+  const box = $derived(frame(cameraBox(camera.current, view, LIFT, THICK), { w: width, h: height }, PAD));
   /** Plan-space units per screen pixel, for things that keep their size. */
   const unit = $derived(box.w / Math.max(width, 1));
   const settled = $derived(editing && camera.current.flat > 0.995);
@@ -229,6 +234,13 @@
     const y = rect.y + INSET;
     const w = Math.max(rect.w - 2 * INSET, 1);
     const h = Math.max(rect.h - 2 * INSET, 1);
+    // The edge of the floor along each side, from one corner to the other.
+    const edges = {
+      north: [x + w, y, x, y],
+      south: [x, y + h, x + w, y + h],
+      east: [x + w, y + h, x + w, y],
+      west: [x, y, x, y + h],
+    };
     return {
       x,
       y,
@@ -243,24 +255,23 @@
         ],
         view,
       ),
-      south: points(
-        [
-          [x, y + h, 0],
-          [x + w, y + h, 0],
-          [x + w, y + h, -THICK],
-          [x, y + h, -THICK],
-        ],
-        view,
-      ),
-      west: points(
-        [
-          [x, y, 0],
-          [x, y + h, 0],
-          [x, y + h, -THICK],
-          [x, y, -THICK],
-        ],
-        view,
-      ),
+      // The sides of the slab facing the camera.
+      sides: sides.map(({ side, shaded }) => {
+        const [x1, y1, x2, y2] = edges[side];
+        return {
+          side,
+          shaded,
+          points: points(
+            [
+              [x1, y1, 0],
+              [x2, y2, 0],
+              [x2, y2, -THICK],
+              [x1, y1, -THICK],
+            ],
+            view,
+          ),
+        };
+      }),
     };
   }
 
@@ -283,7 +294,39 @@
     placedPins.filter((pin) => pin.name && pin.roomId === (editing ? selected : focus)),
   );
 
+  // Outside the editor, dragging turns the house round (sideways) and tips
+  // it towards you or away (up and down). A tap still picks a room.
+  let turning = $state<{ x: number; y: number; from: Orbit; moved: boolean } | null>(null);
+  let turned = false;
+
+  function startTurn(event: PointerEvent) {
+    if (event.button !== 0 || !svg) return;
+    turning = { x: event.clientX, y: event.clientY, from: { ...app.orbit.current }, moved: false };
+    svg.setPointerCapture(event.pointerId);
+  }
+
+  function turn(event: PointerEvent) {
+    if (!turning) return;
+    const dx = event.clientX - turning.x;
+    const dy = event.clientY - turning.y;
+    if (!turning.moved && Math.hypot(dx, dy) < 4) return;
+    turning.moved = true;
+    const [low, high] = TILT_RANGE;
+    const tilt = Math.min(Math.max(turning.from.tilt - dy * 0.3, low), high);
+    void app.orbit.set({ spin: turning.from.spin - dx * 0.4, tilt }, { duration: 0 });
+  }
+
+  function endTurn() {
+    turned = !!turning?.moved;
+    turning = null;
+  }
+
   function pick(event: MouseEvent) {
+    // The click that ends a turn isn't a tap on a room.
+    if (turned) {
+      turned = false;
+      return;
+    }
     if (editing) return;
     const id = (event.target as Element).closest("[data-room]")?.getAttribute("data-room");
     if (id && onpick) onpick(id);
@@ -299,7 +342,8 @@
   }
 
   function grab(event: PointerEvent) {
-    if (!editing || event.button !== 0 || !svg) return;
+    if (!editing) return startTurn(event);
+    if (event.button !== 0 || !svg) return;
     const target = event.target as Element;
     const start = toPlan(event);
     const pinId = target.closest("[data-pin]")?.getAttribute("data-pin");
@@ -338,6 +382,7 @@
   }
 
   function pull(event: PointerEvent) {
+    if (turning) return turn(event);
     if (!drag) return;
     const at = toPlan(event);
     const dx = at.x - drag.start.x;
@@ -355,6 +400,7 @@
   }
 
   function drop() {
+    if (turning) return endTurn();
     const done = drag;
     drag = null;
     if (!done?.moved) return;
@@ -419,11 +465,15 @@
       aria-hidden="true"
       class:interactive={!!onpick || editing}
       class:dragging={!!drag?.moved}
+      class:turning={!!turning?.moved}
       onclick={pick}
       onpointerdown={grab}
       onpointermove={pull}
       onpointerup={drop}
       onpointercancel={drop}
+      ondblclick={(event) => {
+        if (!editing && !(event.target as Element).closest("[data-room]")) app.resetOrbit();
+      }}
     >
       <defs>
         <pattern id="dots-{uid}" width="9" height="9" patternUnits="userSpaceOnUse">
@@ -480,8 +530,9 @@
           <polygon class="shadow" points={t.shadow} />
           <g transform="translate(0 {view.project(0, 0, lift(room.id))[1]})">
             {#if camera.current.flat < 0.99}
-              <polygon class="south" points={t.south} />
-              <polygon class="west" points={t.west} />
+              {#each t.sides as face (face.side)}
+                <polygon class={face.shaded ? "west" : "south"} points={face.points} />
+              {/each}
             {/if}
             <g transform={view.matrix(0)}>
               <rect class="top" x={t.x} y={t.y} width={t.w} height={t.h} rx="2" />
@@ -552,6 +603,12 @@
         ></div>
       {/each}
     {/if}
+
+    {#if !editing && app.orbited}
+      <button class="reset" title="Back to the usual view" aria-label="Back to the usual view" onclick={() => app.resetOrbit()}>
+        <svg aria-hidden="true" viewBox="0 0 16 16"><path d="M3 8a5 5 0 1 0 1.6-3.7M3 2.5v2.8h2.8" /></svg>
+      </button>
+    {/if}
   {/if}
 </div>
 
@@ -593,6 +650,47 @@
   .editing svg.dragging,
   .editing svg.dragging .room {
     cursor: grabbing;
+  }
+
+  /* Outside the editor the house can be turned by dragging. */
+  .house:not(.editing) svg {
+    cursor: grab;
+  }
+
+  .house:not(.editing) svg.turning,
+  .house:not(.editing) svg.turning .room {
+    cursor: grabbing;
+  }
+
+  .reset {
+    position: absolute;
+    right: 8px;
+    bottom: 8px;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius);
+    background: var(--surface-2);
+    color: var(--muted);
+  }
+
+  .reset:hover {
+    background: var(--surface-3);
+    color: var(--text);
+  }
+
+  .reset svg {
+    position: static;
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
 
   .editing [data-pin] {
