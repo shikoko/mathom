@@ -8,7 +8,7 @@ use rusqlite::{Connection, params};
 use serde::Deserialize;
 
 use crate::items::{insert_item, validate};
-use crate::model::{ItemInput, PlaceKind};
+use crate::model::{ItemField, ItemInput, PlaceKind};
 use crate::places::insert_place;
 use crate::store::{PlaceIndex, new_id};
 use crate::{Error, Result, Store};
@@ -54,6 +54,8 @@ struct SampleItem {
     #[serde(default)]
     tags: Vec<String>,
     notes: Option<String>,
+    #[serde(default)]
+    fields: Vec<ItemField>,
     added_days_ago: i64,
 }
 
@@ -118,6 +120,7 @@ impl Store {
                 warranty_until,
                 notes: item.notes,
                 tags: item.tags,
+                fields: item.fields,
             };
             let clean = validate(input, &index)?;
             let created_at =
