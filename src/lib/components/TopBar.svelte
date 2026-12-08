@@ -4,6 +4,7 @@
   import { paths, router } from "../router.svelte";
   import Icon from "./Icon.svelte";
   import Logo from "./Logo.svelte";
+  import ThemeMenu from "./ThemeMenu.svelte";
 
   let { onAdd }: { onAdd: () => void } = $props();
   const today = longToday();
@@ -19,6 +20,7 @@
     {/if}
   </div>
   <div class="right">
+    <ThemeMenu />
     {#if router.current.name !== "search"}
       <a href={paths.search()} class="find" aria-keyshortcuts="/ {mac ? 'Meta+K' : 'Control+K'}">
         <Icon name="search" size={15} stroke={2} />
@@ -101,7 +103,7 @@
   kbd {
     padding: 1px 6px;
     border-radius: var(--radius-s);
-    background: #262626;
+    background: var(--surface-4);
     color: var(--muted);
     font-size: 11px;
   }

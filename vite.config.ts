@@ -21,5 +21,7 @@ export default defineConfig({
   },
   test: {
     include: ["src/**/*.test.ts"],
+    // Let tests read the theme tokens; other stylesheets stay out of tests.
+    css: { include: [/themes\.css/] },
   },
 });

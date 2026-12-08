@@ -12,7 +12,7 @@
 </script>
 
 <script lang="ts">
-  // The house: rooms as dotted floor tiles, raised and orange when selected
+  // The house: rooms as dotted floor tiles, raised and lit in the accent when selected
   // or matched, with pins where furniture stands. Tapping a room can slide
   // the camera onto it; in editing mode the house lies flat into a plan
   // where rooms and furniture can be dragged around.
@@ -348,13 +348,13 @@
     >
       <defs>
         <pattern id="dots-{uid}" width="9" height="9" patternUnits="userSpaceOnUse">
-          <circle cx="4.5" cy="4.5" r="1.7" fill="#353535" />
+          <circle class="tile-dot" cx="4.5" cy="4.5" r="1.7" />
         </pattern>
         <pattern id="dots-on-{uid}" width="9" height="9" patternUnits="userSpaceOnUse">
-          <circle cx="4.5" cy="4.5" r="1.7" fill="#ff7a1a" />
+          <circle class="tile-dot on" cx="4.5" cy="4.5" r="1.7" />
         </pattern>
         <pattern id="grid-{uid}" width={SNAP * 2} height={SNAP * 2} patternUnits="userSpaceOnUse">
-          <circle cx="0" cy="0" r="1.3" fill="#2a2a2a" />
+          <circle class="grid-dot" cx="0" cy="0" r="1.3" />
         </pattern>
       </defs>
 
@@ -496,21 +496,33 @@
     opacity: 0.4;
   }
 
+  .tile-dot {
+    fill: var(--tile-dot);
+  }
+
+  .tile-dot.on {
+    fill: var(--accent);
+  }
+
+  .grid-dot {
+    fill: var(--grid-dot);
+  }
+
   .top {
-    fill: #222222;
+    fill: var(--tile);
     transition: fill 0.2s ease;
   }
 
   svg.interactive .room:not(.lit):hover .top {
-    fill: #292929;
+    fill: var(--tile-hover);
   }
 
   .south {
-    fill: #1b1b1b;
+    fill: var(--tile-wall);
   }
 
   .west {
-    fill: #171717;
+    fill: var(--tile-wall-dark);
   }
 
   .lit .top {
@@ -518,11 +530,11 @@
   }
 
   .lit .south {
-    fill: #45280f;
+    fill: var(--accent-wall);
   }
 
   .lit .west {
-    fill: #36200c;
+    fill: var(--accent-wall-dark);
   }
 
   .shadow {
@@ -535,19 +547,19 @@
   }
 
   .pin {
-    fill: #575757;
+    fill: var(--pin);
   }
 
   .halo {
-    fill: rgba(87, 87, 87, 0.15);
+    fill: color-mix(in srgb, var(--pin) 15%, transparent);
   }
 
   .on .pin {
-    fill: #ffffff;
+    fill: var(--text-strong);
   }
 
   .on .halo {
-    fill: rgba(255, 255, 255, 0.16);
+    fill: color-mix(in srgb, var(--text-strong) 16%, transparent);
   }
 
   .name,
@@ -564,7 +576,7 @@
     height: 24px;
     padding: 0 8px;
     border-radius: var(--radius-s);
-    background: rgba(26, 26, 26, 0.92);
+    background: color-mix(in srgb, var(--surface-2) 92%, transparent);
     color: var(--text-2);
     font-size: 12px;
     font-weight: 500;
@@ -597,7 +609,7 @@
     height: 20px;
     padding: 0 6px;
     border-radius: var(--radius-s);
-    background: rgba(17, 17, 17, 0.85);
+    background: color-mix(in srgb, var(--bg) 85%, transparent);
     color: var(--text);
     font-size: 11px;
   }

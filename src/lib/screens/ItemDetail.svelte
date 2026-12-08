@@ -351,7 +351,7 @@
     aspect-ratio: 4 / 3;
     overflow: hidden;
     border-radius: var(--radius-l);
-    background: #1c1c1c;
+    background: var(--surface-2);
   }
 
   .main-photo img {
@@ -390,7 +390,7 @@
     padding: 8px;
     border: 0;
     border-radius: var(--radius);
-    background: rgba(17, 17, 17, 0.75);
+    background: color-mix(in srgb, var(--bg) 75%, transparent);
     color: var(--text);
     opacity: 0;
     transition: opacity 0.15s ease;
@@ -407,7 +407,7 @@
     bottom: 10px;
     padding: 2px 6px;
     border-radius: var(--radius-s);
-    background: rgba(17, 17, 17, 0.75);
+    background: color-mix(in srgb, var(--bg) 75%, transparent);
     color: var(--text-2);
     font-size: 11px;
   }

@@ -260,7 +260,7 @@
   }
 
   .box input::placeholder {
-    color: #6b6b6b;
+    color: var(--faint);
   }
 
   .box input::-webkit-search-cancel-button {
@@ -268,7 +268,7 @@
   }
 
   .box:focus-within {
-    background: #1d1d1d;
+    background: var(--surface-3);
   }
 
   .clear {
