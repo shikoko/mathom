@@ -5,8 +5,8 @@
   --radius: 6px;
   --radius-l: 8px;
 
-  --font: "Geist Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --mono: "Geist Mono Variable", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --font: "Google Sans Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono Variable", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
   color-scheme: dark;
   background: var(--bg);
@@ -108,8 +108,14 @@ p {
   background: var(--surface-2);
 }
 
+/* Small labels over cards and fields: mono capitals, the "instrument" look. */
 .label {
-  font-size: 13px;
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  line-height: 14px;
+  text-transform: uppercase;
   color: var(--muted);
 }
 
