@@ -9,7 +9,6 @@
   import ItemForm from "./lib/screens/ItemForm.svelte";
   import Items from "./lib/screens/Items.svelte";
   import Places from "./lib/screens/Places.svelte";
-  import Renewals from "./lib/screens/Renewals.svelte";
   import Search from "./lib/screens/Search.svelte";
 
   let main: HTMLElement;
@@ -65,10 +64,8 @@
         <ItemForm id={route.id} />
       {:else if route.name === "search"}
         <Search query={route.query} />
-      {:else if route.name === "places"}
-        <Places />
       {:else}
-        <Renewals />
+        <Places />
       {/if}
     {/key}
   </main>
