@@ -22,6 +22,8 @@
 
 <style>
   nav {
+    /* Stays put while the screen above it changes (see app.css). */
+    view-transition-name: dock;
     align-self: center;
     display: flex;
     gap: 4px;

@@ -94,6 +94,8 @@
 
 <style>
   .theme-menu {
+    /* Slides over when the search pill beside it comes and goes (see app.css). */
+    view-transition-name: theme-menu;
     position: relative;
   }
 
