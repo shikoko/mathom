@@ -1,111 +1,204 @@
-# Mathom
+<p align="center">
+  <img src="docs/images/home.png" alt="MATHOM's home screen: a dot-matrix isometric house with its rooms labelled, the number of items and their total value on the left, warranties ending soon and recently added items on the right, and a dock at the bottom.">
+</p>
 
-**My Assets, Titles, Household & Official Matters.** A desktop app for the
-admin side of life: what you own and where it is, with the photos, receipts
-and warranty dates that go with it. Documents and renewals come next.
+<p align="center">
+  <b>My Assets, Titles, Household &amp; Official Matters.</b><br>
+  A desktop app for the admin side of life: what you own and where it is,<br>
+  with the receipts, warranties and papers that go with it.
+</p>
 
-Mathom is local-first. Your library is an SQLite database and a folder of
-files on your computer; backup and sync to places like Google Drive come
-later.
+<p align="center">
+  <a href="#what-it-does"><b>What it does</b></a> ·
+  <a href="#see-it"><b>Screenshots</b></a> ·
+  <a href="#build-from-source"><b>Build from source</b></a> ·
+  <a href="#roadmap"><b>Roadmap</b></a> ·
+  <a href="CONTRIBUTING.md"><b>Contributing</b></a>
+</p>
 
-> Early days: this is the first version, covering the inventory and search.
+> **Early days.** MATHOM is new: the inventory and search work, documents and
+> renewals are next, and there are no installers yet. To try it,
+> [build it from source](#build-from-source).
+
+## What MATHOM is
+
+A mathom is something you have no immediate use for but don't want to throw
+away. Most homes are full of them, along with the things you use every day,
+and the paperwork for all of it: receipts, manuals, warranties, insurance,
+passports, contracts.
+
+MATHOM keeps track of that in one place. You draw your home as a simple floor
+plan, put your things in its rooms, furniture and boxes, and find them again
+by searching or by looking at the house.
+
+It's **local-first**. Your library is a database and a folder of files on your
+own computer, and it works with no account and no internet connection.
+Backup and sync to places like Google Drive are on the roadmap, and will be
+something you choose to turn on.
 
 ## What it does
 
-- **Places.** Your home, its levels and rooms, the furniture in them and the
-  boxes and bags that hold things. Rooms are drawn as an isometric house:
-  tap one to fly in on it, or switch to the flat plan to drag, resize, add
-  and rename rooms, place furniture and add levels above or below.
+- **Your home, drawn.** Levels, rooms, the furniture in them, and the boxes
+  and bags that hold things, shown as an isometric house. Tap a room to fly
+  in on it. Edit the plan flat: drag and resize rooms, give them colours, place
+  furniture, and add levels above or below.
 - **Items.** A name, photos and a place, picked by tapping the house. Every
   other field is added only when you want it: price, purchase date and shop,
   serial number, warranty end, tags, notes, files like receipts and manuals,
-  and fields of your own (text, number, date or link). The item page shows
-  only what you added. Photos and files are copied into the library, so
-  moving the originals breaks nothing.
-- **Search.** Live search across names, tags, places, notes, serial numbers
-  and shops. The rooms with matches light up on the house.
+  and fields of your own (text, number, date or link). Photos and files are
+  copied into the library, so moving the originals breaks nothing.
+- **Search.** Live search across names, tags, places, notes, serial numbers,
+  shops and your own fields. The rooms with matches light up on the house.
 - **Home.** What you have and what it's worth, warranties ending in the next
   90 days, and what you added lately.
+- **Themes.** Four dark colour themes: Ion, Ember, Sodium and Phosphor.
 
 Keyboard: <kbd>/</kbd> or <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>K</kbd> searches,
 <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>N</kbd> adds an item, <kbd>Esc</kbd> clears
 or closes.
 
-## How it's built
+## See it
 
-- **Shell:** [Tauri 2](https://v2.tauri.app/) (`src-tauri/`), a thin layer of
-  commands between the UI and the core.
-- **Core:** Rust (`crates/core/`), with no desktop dependencies so it can be
-  tested on its own. It owns the database, the files and search.
-- **UI:** [Svelte 5](https://svelte.dev/) with TypeScript (`src/`), built by
-  Vite. Svelte compiles to plain DOM updates with no runtime framework, which
-  keeps the app small (about 40 kB of script, gzipped) and makes live search
-  and the animated house cheap. With no component library to lean on, its
-  low-boilerplate components suit a hand-made design like this one.
-- **Storage:** SQLite (bundled, WAL mode) with an FTS5 index for search.
-  Records have UUIDv7 ids so they can be synced between devices later.
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/search.png" alt="Searching for 'camera': a camera bag and a mirrorless camera are found, and the office lights up on a small house beside the results."></td>
+    <td width="50%"><img src="docs/images/item.png" alt="An item page for a mirrorless camera: its tags, purchase date, price, shop, serial number and a custom shutter count field, with where it is in the house and when its warranty ended."></td>
+  </tr>
+  <tr>
+    <td>Search finds things and the places that hold them, and shows which room they're in.</td>
+    <td>An item shows only the fields you added, where it is, and its warranty.</td>
+  </tr>
+  <tr>
+    <td colspan="2"><img src="docs/images/plan.png" alt="The floor plan editor: seven rooms drawn flat on a dotted grid, with levels listed on the left and Add room and Done buttons below."></td>
+  </tr>
+  <tr>
+    <td colspan="2">The floor plan editor: drag rooms and their edges, add rooms and levels.</td>
+  </tr>
+</table>
 
-### Where your data lives
+The screenshots show the sample home that development builds start with.
+
+## Where your data lives
 
 One folder holds `mathom.db` and a `files/` folder with every photo and file:
 
-| System  | Folder                                                    |
-| ------- | --------------------------------------------------------- |
-| Linux   | `~/.local/share/io.github.shikoko.mathom`                 |
-| macOS   | `~/Library/Application Support/io.github.shikoko.mathom`  |
-| Windows | `%APPDATA%\io.github.shikoko.mathom`                      |
+| System  | Folder                                                   |
+| ------- | -------------------------------------------------------- |
+| Windows | `%APPDATA%\io.github.shikoko.mathom`                     |
+| macOS   | `~/Library/Application Support/io.github.shikoko.mathom` |
+| Linux   | `~/.local/share/io.github.shikoko.mathom`                |
 
-Debug builds use a `dev` folder inside it and fill an empty library with a
-sample home, so development never touches real data. `MATHOM_DATA_DIR`
-points the app at another folder, and `MATHOM_SAMPLE_DATA=1` fills an empty
-library with the sample home in a release build too.
+To back it up today, copy that folder while MATHOM is closed. The library isn't
+encrypted yet, so keep it somewhere only you can read; encryption comes with
+backup and sync.
 
-## Development
+## Build from source
 
-You need Rust (stable), Node.js 22, pnpm 10 and
-[Tauri's system dependencies](https://v2.tauri.app/start/prerequisites/).
+You need:
+
+- [Rust](https://rustup.rs) (stable)
+- [Node.js](https://nodejs.org) 22 and [pnpm](https://pnpm.io/installation) 10
+- Tauri's system dependencies for your system:
+
+<details>
+<summary><b>Windows</b></summary>
+
+- [Microsoft C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/),
+  with **Desktop development with C++** checked in the installer.
+- WebView2, which Windows 10 (1803 and later) and Windows 11 already have.
+
+In PowerShell, if running `pnpm` is blocked by the execution policy, use
+`pnpm.cmd` instead, like `pnpm.cmd tauri dev`.
+
+</details>
+
+<details>
+<summary><b>macOS</b></summary>
+
+The Xcode Command Line Tools:
+
+```sh
+xcode-select --install
+```
+
+</details>
+
+<details>
+<summary><b>Linux</b></summary>
+
+On Debian and Ubuntu:
+
+```sh
+sudo apt update
+sudo apt install libwebkit2gtk-4.1-dev build-essential curl wget file \
+  libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+```
+
+Fedora, Arch and others are covered in
+[Tauri's prerequisites](https://v2.tauri.app/start/prerequisites/#linux).
+
+</details>
+
+Then, from the repository's folder:
 
 ```sh
 pnpm install
-pnpm tauri dev       # the desktop app, with the sample home
-pnpm dev             # just the UI in a browser, on in-memory sample data
+pnpm tauri dev
 ```
 
-The browser preview (`pnpm dev`, then open http://localhost:1420) runs on a
-stand-in for the core in `src/lib/api/mock.ts`, which is handy for working on
-the design. Changes there are gone on reload. Both read the sample home from
-`seed/sample.json`.
+That runs the app with a sample home. Development builds keep their library in
+a `dev` folder inside the data folder above, so they never touch your real
+one.
 
-Checks, as CI runs them:
+To make an installer for the system you're on:
 
 ```sh
-pnpm check                                   # Svelte and TypeScript
-pnpm test                                    # UI logic (Vitest)
-cargo fmt --all --check
-cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace                       # the core, against real SQLite
+pnpm tauri build
 ```
 
-`pnpm tauri build` makes installers for the system you're on.
+It ends up in `target/release/bundle/`.
 
-### Layout
+To work on the interface without building the app, `pnpm dev` serves it at
+http://localhost:1420 in a browser, on in-memory sample data.
+[CONTRIBUTING.md](CONTRIBUTING.md) has the checks to run and how the code is
+laid out.
 
-```
-crates/core/         Rust core: database, migrations, search, files
-  migrations/        schema changes, applied in order
-  tests/             tests against a real library in a temp folder
-src-tauri/           Tauri shell: window, commands, permissions, icons
-src/                 Svelte UI
-  lib/api/           typed calls into the core, and the browser stand-in
-  lib/screens/       Home, Items, Item, Search, Places, Renewals
-  lib/components/    the house, the dock, the item editor and friends
-  lib/plan.ts        floor-plan layout and the isometric projection
-seed/sample.json     the sample home
-```
+## How it's built
 
-## Next
+- **Shell:** [Tauri 2](https://v2.tauri.app/) (`src-tauri/`), a thin layer of
+  commands between the interface and the core.
+- **Core:** Rust (`crates/core/`), with no desktop dependencies so it can be
+  tested on its own. It owns the database, the files and search.
+- **Interface:** [Svelte 5](https://svelte.dev/) and TypeScript (`src/`),
+  built with Vite. The house is SVG, drawn from the floor plan.
+- **Storage:** SQLite (bundled, WAL mode) with an FTS5 index for search.
+  Records have time-ordered UUIDs so they can be synced between devices later.
 
-- Documents, then renewals and reminders.
-- Encrypted backup and sync.
+## Roadmap
 
-Branch and commit conventions are in [the project guide](CLAUDE.md).
+- **Documents:** passports, contracts, policies and other papers, with their
+  scans and the dates that matter.
+- **Renewals and reminders:** insurance, passports, subscriptions and
+  warranties, with a reminder before each one runs out.
+- **A house in 3D:** first turning the isometric house around, then a 3D view
+  that raises the floor plan into walls and rooms.
+- **Backup and sync:** encrypted, to a folder you choose or a service like
+  Google Drive, so the library can be on more than one computer.
+- **Releases:** installers for Windows, macOS and Linux, with updates.
+
+Ideas and bug reports are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Licence
+
+[MIT](LICENSE).
+
+**No warranty.** MATHOM is provided as is, without any warranty, as the
+licence says. It's early software, so keep a backup of your library folder
+(see [Where your data lives](#where-your-data-lives)), especially before
+updating.
+
+The interface uses [Google Sans](https://fonts.google.com/specimen/Google+Sans)
+and [JetBrains Mono](https://www.jetbrains.com/lp/mono/), both under the
+[SIL Open Font License 1.1](https://openfontlicense.org).
+
+[Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
