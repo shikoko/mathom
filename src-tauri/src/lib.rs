@@ -1,4 +1,5 @@
 mod commands;
+mod frame;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -23,6 +24,7 @@ pub fn run() {
             app.asset_protocol_scope()
                 .allow_directory(store.files_dir(), true)?;
             app.manage(AppState(Mutex::new(store)));
+            frame::open_main(app)?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

@@ -69,7 +69,7 @@
 
   {#if open}
     <!-- svelte-ignore a11y_interactive_supports_focus -->
-    <div class="menu" role="menu" aria-label="Theme" tabindex="-1" {onkeydown}>
+    <div class="menu" role="menu" aria-label="Theme" tabindex="-1" data-tauri-drag-region="false" {onkeydown}>
       <div class="label">Theme</div>
       {#each THEMES as t, n (t.id)}
         <button
