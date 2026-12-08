@@ -14,6 +14,9 @@ on:
     types: [created, edited]
   pull_request_review_comment:
     types: [created, edited]
+  # Run by hand to tidy everything written before this workflow existed, or
+  # anything it missed: closed pull requests don't send it edit events.
+  workflow_dispatch:
 
 permissions:
   # Reading the script needs this in a private repository.
@@ -52,3 +55,40 @@ jobs:
             gh api -X PATCH "$url" -F body=@tidy.md --silent
             echo "Removed the footer."
           fi
+
+  sweep:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - name: Remove the footer everywhere
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          # The owner's own writing that mentions Claude Code, as API paths.
+          mine='.[] | select(.user.login == env.OWNER and ((.body // "") | contains("Claude Code")))'
+          {
+            # Issues and pull requests share these numbers and descriptions.
+            gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=all&per_page=100" \
+              --jq "$mine | \"repos/$GITHUB_REPOSITORY/issues/\(.number)\""
+            gh api --paginate "repos/$GITHUB_REPOSITORY/issues/comments?per_page=100" \
+              --jq "$mine | \"repos/$GITHUB_REPOSITORY/issues/comments/\(.id)\""
+            gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/comments?per_page=100" \
+              --jq "$mine | \"repos/$GITHUB_REPOSITORY/pulls/comments/\(.id)\""
+          } > found.txt
+          tidied=0
+          while read -r url; do
+            gh api "$url" --jq .body > body.md
+            rm -f tidy.md
+            node .github/scripts/tidy-footers.mjs body.md tidy.md
+            if [ -f tidy.md ]; then
+              gh api -X PATCH "$url" -F body=@tidy.md --silent
+              echo "Removed the footer from $url"
+              tidied=$((tidied + 1))
+            fi
+          done < found.txt
+          echo "Removed $tidied footers."
