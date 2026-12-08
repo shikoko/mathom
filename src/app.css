@@ -5,6 +5,15 @@
   --radius: 6px;
   --radius-l: 8px;
 
+  /* Room colours on the plan. The plan mixes them into each theme's tiles,
+     so they show as quiet tints; see src/lib/colours.ts. */
+  --swatch-rose: #f2708d;
+  --swatch-amber: #f2b43c;
+  --swatch-lime: #a5d35c;
+  --swatch-teal: #31c5ae;
+  --swatch-blue: #5d8dff;
+  --swatch-violet: #a47cf4;
+
   --font: "Google Sans Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: "JetBrains Mono Variable", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 

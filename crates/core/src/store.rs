@@ -110,6 +110,7 @@ pub(crate) struct PlaceRow {
     pub name: String,
     pub position: i64,
     pub plan: [Option<f64>; 4],
+    pub color: Option<String>,
 }
 
 impl PlaceRow {
@@ -146,7 +147,7 @@ pub(crate) struct PlaceIndex {
 impl PlaceIndex {
     pub fn load(conn: &Connection) -> Result<Self> {
         let mut stmt = conn.prepare(
-            "SELECT id, parent_id, kind, name, position, plan_x, plan_y, plan_w, plan_h
+            "SELECT id, parent_id, kind, name, position, plan_x, plan_y, plan_w, plan_h, color
              FROM places ORDER BY position, name COLLATE NOCASE",
         )?;
         let rows = stmt
@@ -159,6 +160,7 @@ impl PlaceIndex {
                     name: row.get(3)?,
                     position: row.get(4)?,
                     plan: [row.get(5)?, row.get(6)?, row.get(7)?, row.get(8)?],
+                    color: row.get(9)?,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;

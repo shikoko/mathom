@@ -7,6 +7,8 @@ export interface RoomShape {
   id: string;
   name: string;
   rect: Rect;
+  /** A swatch name or "#rrggbb"; none for the theme's own colour. */
+  color?: string | null;
 }
 
 export interface Pin {
@@ -91,7 +93,7 @@ export function levelsOf(places: Place[]): Place[] {
  */
 export function layoutRooms(places: Place[], levelId?: string | null): RoomShape[] {
   const rooms = places.filter((p) => p.kind === "room" && (levelId === undefined || p.levelId === levelId));
-  const placed = rooms.filter((r) => r.rect).map((r) => ({ id: r.id, name: r.name, rect: r.rect! }));
+  const placed = rooms.filter((r) => r.rect).map((r) => ({ id: r.id, name: r.name, rect: r.rect!, color: r.color }));
   const loose = rooms.filter((r) => !r.rect);
   if (loose.length === 0) return placed;
 
@@ -104,7 +106,7 @@ export function layoutRooms(places: Place[], levelId?: string | null): RoomShape
       x = 0;
       y += NEW_ROOM.h;
     }
-    out.push({ id: room.id, name: room.name, rect: { x, y, ...NEW_ROOM } });
+    out.push({ id: room.id, name: room.name, rect: { x, y, ...NEW_ROOM }, color: room.color });
     x += NEW_ROOM.w;
   }
   return out;

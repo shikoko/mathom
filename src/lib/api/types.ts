@@ -30,6 +30,8 @@ export interface Place {
   rect: Rect | null;
   /** Furniture: where it stands on the floor plan. */
   pin: Point | null;
+  /** Rooms: a swatch name like "teal", or a custom "#rrggbb". Null is the theme's own colour. */
+  color: string | null;
   /** The room this place is in, or its own id for a room. */
   roomId: string | null;
   /** The level this place is on, or its own id for a level. */
@@ -173,6 +175,8 @@ export interface Api {
   updatePlace(id: string, changes: PlaceChanges): Promise<Place>;
   /** Moves a room or a piece of furniture on the floor plan. */
   setPlan(id: string, plan: PlanInput): Promise<Place>;
+  /** Colours a room on the plan; null takes the colour off. */
+  setColor(id: string, color: string | null): Promise<Place>;
   deletePlace(id: string): Promise<void>;
   items(filter?: ItemFilter): Promise<ItemSummary[]>;
   item(id: string): Promise<Item>;

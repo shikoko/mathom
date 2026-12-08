@@ -97,6 +97,9 @@ pub struct Place {
     pub rect: Option<Rect>,
     /// Furniture: where it stands on the floor plan.
     pub pin: Option<Point>,
+    /// Rooms: their colour on the plan, a swatch name from [`SWATCHES`] or
+    /// a custom `#rrggbb`. None is the theme's own colour.
+    pub color: Option<String>,
     /// The room this place is in, or its own id if it is a room.
     pub room_id: Option<String>,
     /// The level this place is on, or its own id if it is a level.
@@ -120,6 +123,10 @@ pub struct NewPlace {
     #[serde(default)]
     pub position: Option<i64>,
 }
+
+/// The named colours a room can take. The app turns each into a tint that
+/// suits the theme, so they are stored by name, not as colours.
+pub const SWATCHES: &[&str] = &["rose", "amber", "lime", "teal", "blue", "violet"];
 
 /// Where a place sits on the floor plan: a rectangle for a room, a point for
 /// a piece of furniture.

@@ -20,6 +20,7 @@
   import { cubicInOut, cubicOut } from "svelte/easing";
   import { Tween } from "svelte/motion";
   import type { Point, Rect } from "../api";
+  import { roomHue } from "../colours";
   import {
     HANDLES,
     SNAP,
@@ -403,6 +404,8 @@
   }
 
   const handleRoom = $derived(settled ? shown.find((r) => r.id === selected) : undefined);
+
+  const tinted = $derived(rooms.flatMap((room) => (roomHue(room.color) ? [{ id: room.id, hue: roomHue(room.color)! }] : [])));
 </script>
 
 <svelte:window onkeydown={nudge} />
@@ -433,6 +436,15 @@
         <pattern id="dots-bad-{uid}" width="9" height="9" patternUnits="userSpaceOnUse">
           <circle class="tile-dot bad" cx="4.5" cy="4.5" r="1.7" />
         </pattern>
+        <!-- Coloured rooms get dots of their own colour, mixed into the theme's. -->
+        {#each tinted as room (room.id)}
+          <pattern id="dots-{room.id}-{uid}" width="9" height="9" patternUnits="userSpaceOnUse">
+            <circle cx="4.5" cy="4.5" r="1.7" style:fill="color-mix(in oklab, {room.hue} 45%, var(--tile))" />
+          </pattern>
+          <pattern id="dots-on-{room.id}-{uid}" width="9" height="9" patternUnits="userSpaceOnUse">
+            <circle cx="4.5" cy="4.5" r="1.7" style:fill={room.hue} />
+          </pattern>
+        {/each}
         <pattern id="grid-{uid}" width={SNAP * 2} height={SNAP * 2} patternUnits="userSpaceOnUse">
           <circle class="grid-dot" cx="0" cy="0" r="1.3" />
         </pattern>
@@ -450,7 +462,17 @@
         {@const up = isUp(room.id)}
         {@const lit = up || (editing && room.id === selected)}
         {@const bad = drag?.kind === "room" && drag.id === room.id && !!drag.blockedBy}
-        <g class="room" class:up class:lit class:bad class:dim={!editing && !!focus && focus !== room.id} data-room={room.id}>
+        {@const hue = roomHue(room.color)}
+        <g
+          class="room"
+          class:up
+          class:lit
+          class:bad
+          class:tinted={!!hue}
+          class:dim={!editing && !!focus && focus !== room.id}
+          style:--room={hue}
+          data-room={room.id}
+        >
           <polygon class="shadow" points={t.shadow} />
           <g transform="translate(0 {view.project(0, 0, lift(room.id))[1]})">
             {#if camera.current.flat < 0.99}
@@ -459,7 +481,8 @@
             {/if}
             <g transform={view.matrix(0)}>
               <rect class="top" x={t.x} y={t.y} width={t.w} height={t.h} rx="2" />
-              <rect x={t.x} y={t.y} width={t.w} height={t.h} rx="2" fill="url(#{bad ? 'dots-bad' : lit ? 'dots-on' : 'dots'}-{uid})" />
+              <rect x={t.x} y={t.y} width={t.w} height={t.h} rx="2" fill="url(#{bad ? 'dots-bad' : lit ? 'dots-on' : 'dots'}{hue ? `-${room.id}` : ''}-{uid})"
+              />
             </g>
             {#each placedPins.filter((p) => p.roomId === room.id) as pin (pin.id)}
               {@const [px, py] = view.project(pin.x, pin.y, 0)}
@@ -625,8 +648,38 @@
     fill: var(--accent-wall-dark);
   }
 
+  /* A coloured room: its colour mixed into the theme's tile, faint at
+     rest and stronger when lit. */
+  .tinted .top {
+    fill: color-mix(in oklab, var(--room) 12%, var(--tile));
+  }
+
+  svg.interactive .room.tinted:not(.lit):hover .top {
+    fill: color-mix(in oklab, var(--room) 18%, var(--tile-hover));
+  }
+
+  .tinted .south {
+    fill: color-mix(in oklab, var(--room) 12%, var(--tile-wall));
+  }
+
+  .tinted .west {
+    fill: color-mix(in oklab, var(--room) 12%, var(--tile-wall-dark));
+  }
+
+  .tinted.lit .top {
+    fill: color-mix(in oklab, var(--room) 22%, var(--bg));
+  }
+
+  .tinted.lit .south {
+    fill: color-mix(in oklab, var(--room) 34%, var(--bg));
+  }
+
+  .tinted.lit .west {
+    fill: color-mix(in oklab, var(--room) 26%, var(--bg));
+  }
+
   /* A room dragged onto another one, which it can't be dropped on. */
-  .bad .top {
+  .room.bad .top {
     fill: color-mix(in srgb, var(--danger) 16%, var(--bg));
   }
 

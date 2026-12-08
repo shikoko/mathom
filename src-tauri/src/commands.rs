@@ -60,6 +60,15 @@ pub async fn set_place_plan(
 }
 
 #[tauri::command]
+pub async fn set_place_color(
+    state: State<'_, AppState>,
+    id: String,
+    color: Option<String>,
+) -> Result<Place> {
+    with(&state, |s| s.set_place_color(&id, color))
+}
+
+#[tauri::command]
 pub async fn delete_place(state: State<'_, AppState>, id: String) -> Result<()> {
     with(&state, |s| s.delete_place(&id))
 }
