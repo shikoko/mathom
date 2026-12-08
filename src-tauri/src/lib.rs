@@ -1,4 +1,7 @@
 mod commands;
+mod frame;
+#[cfg(windows)]
+mod snap;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -23,6 +26,7 @@ pub fn run() {
             app.asset_protocol_scope()
                 .allow_directory(store.files_dir(), true)?;
             app.manage(AppState(Mutex::new(store)));
+            frame::open_main(app)?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -43,6 +47,7 @@ pub fn run() {
             commands::open_attachment,
             commands::open_link,
             commands::search,
+            frame::place_maximise,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Mathom");

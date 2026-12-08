@@ -1,17 +1,21 @@
 <script lang="ts">
   import { app } from "../app.svelte";
   import { longToday } from "../format";
+  import { frame } from "../frame";
   import { paths, router } from "../router.svelte";
   import Icon from "./Icon.svelte";
   import Logo from "./Logo.svelte";
   import ThemeMenu from "./ThemeMenu.svelte";
+  import WindowControls from "./WindowControls.svelte";
 
   let { onAdd }: { onAdd: () => void } = $props();
   const today = longToday();
   const mac = navigator.platform.toLowerCase().includes("mac");
 </script>
 
-<header>
+<!-- Without a system title bar, the top bar is where the window is dragged
+     from: anywhere on it except its buttons and links. -->
+<header class:overlay={frame === "overlay"} data-tauri-drag-region={frame === "system" ? undefined : "deep"}>
   <div class="left">
     <a href={paths.home()} class="logo"><Logo /></a>
     <span class="date">{today}</span>
@@ -31,6 +35,9 @@
     {#if router.current.name !== "add" && router.current.name !== "edit" && !app.editingPlan}
       <button class="btn primary" onclick={onAdd} aria-keyshortcuts={mac ? "Meta+N" : "Control+N"}>Add item</button>
     {/if}
+    {#if frame === "drawn"}
+      <WindowControls />
+    {/if}
   </div>
 </header>
 
@@ -43,6 +50,11 @@
     align-items: center;
     min-height: 44px;
     padding: 20px 24px 0;
+  }
+
+  /* Room for the traffic lights, which sit in line with the logo. */
+  header.overlay {
+    padding-left: 96px;
   }
 
   .left,
