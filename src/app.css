@@ -1,24 +1,6 @@
-/* Design tokens and base styles. Surfaces are told apart by shade, never by
-   borders; orange is only for what's selected or needs attention. */
+/* Base styles and the tokens every theme shares. Colours live in themes.css. */
 
 :root {
-  --bg: #111111;
-  --surface-1: #161616;
-  --surface-2: #1a1a1a;
-  --surface-3: #222222;
-  --surface-4: #2a2a2a;
-  --surface-5: #333333;
-  --text: #ededed;
-  --text-strong: #ffffff;
-  --text-2: #c9c9c9;
-  --muted: #a1a1a1;
-  --faint: #8a8a8a;
-  --ghost: #3a3a3a;
-  --accent: #ff7a1a;
-  --accent-ink: #1a0d00;
-  --accent-floor: #2a1f17;
-  --danger: #ff6b5e;
-
   --radius-s: 4px;
   --radius: 6px;
   --radius-l: 8px;
@@ -88,7 +70,7 @@ p {
 }
 
 ::selection {
-  background: rgba(255, 122, 26, 0.35);
+  background: var(--selection);
 }
 
 ::-webkit-scrollbar {
@@ -160,7 +142,7 @@ p {
 }
 
 .btn.primary:hover:not(:disabled) {
-  background: #ff8a33;
+  background: var(--accent-hover);
 }
 
 .btn.danger {

@@ -202,13 +202,13 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    background: #202020;
+    background: var(--surface-3);
     color: var(--ghost);
     transition: background 0.15s ease;
   }
 
   .tile:hover .photo {
-    background: #262626;
+    background: var(--surface-4);
   }
 
   .photo img {

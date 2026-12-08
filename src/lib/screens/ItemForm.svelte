@@ -641,7 +641,7 @@
     height: 22px;
     border: 0;
     border-radius: var(--radius-s);
-    background: rgba(17, 17, 17, 0.8);
+    background: color-mix(in srgb, var(--bg) 80%, transparent);
     opacity: 0;
   }
 

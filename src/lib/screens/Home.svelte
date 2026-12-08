@@ -553,7 +553,7 @@
   .editing .stage {
     height: max(360px, calc(100vh - 300px));
     border-radius: var(--radius-l);
-    background: #141414;
+    background: var(--surface-1);
   }
 
   .level-view {
@@ -757,7 +757,7 @@
   }
 
   .pill:hover {
-    background: #262626;
+    background: var(--surface-3);
   }
 
   .pill.more {

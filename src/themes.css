@@ -1,0 +1,134 @@
+/* Colour themes. Each sets the same tokens; Ion is the default. Surfaces are
+   told apart by shade, never by borders, and the accent is only for what's
+   selected or needs attention. Any element can carry data-theme, so a
+   swatch can show another theme's colours. */
+
+/* Ion: blue-black and electric cyan. */
+:root,
+[data-theme="ion"] {
+  --bg: #0a0c11;
+  --surface-1: #0e1016;
+  --surface-2: #12151c;
+  --surface-3: #191d26;
+  --surface-4: #212631;
+  --surface-5: #2f343f;
+  --text: #e5e9f2;
+  --text-strong: #f7f9ff;
+  --text-2: #c4cad7;
+  --muted: #9ba2b3;
+  --faint: #838a9c;
+  --ghost: #393d48;
+  --accent: #38d9ff;
+  --accent-hover: #5ce0ff;
+  --accent-ink: #00202b;
+  --accent-floor: #0e2533;
+  --accent-wall: #153d4a;
+  --accent-wall-dark: #122f39;
+  --selection: rgb(56 217 255 / 0.32);
+  --danger: #ff6b7a;
+  --tile: #181c25;
+  --tile-hover: #1f232c;
+  --tile-wall: #12161d;
+  --tile-wall-dark: #0f1219;
+  --tile-dot: #2c3242;
+  --grid-dot: #1e232d;
+  --pin: #4f5562;
+  --logo-off: #1e232d;
+}
+
+/* Ember: neutral graphite and orange. */
+[data-theme="ember"] {
+  --bg: #0f0f10;
+  --surface-1: #141416;
+  --surface-2: #19191b;
+  --surface-3: #212124;
+  --surface-4: #2a2a2e;
+  --surface-5: #38383c;
+  --text: #ededef;
+  --text-strong: #ffffff;
+  --text-2: #c9c9ce;
+  --muted: #a3a3aa;
+  --faint: #8c8c93;
+  --ghost: #414145;
+  --accent: #ff6a1a;
+  --accent-hover: #ff8543;
+  --accent-ink: #1c0b00;
+  --accent-floor: #2e1c11;
+  --accent-wall: #492512;
+  --accent-wall-dark: #381e12;
+  --selection: rgb(255 106 26 / 0.32);
+  --danger: #ff5f5f;
+  --tile: #1f1f22;
+  --tile-hover: #262629;
+  --tile-wall: #19191b;
+  --tile-wall-dark: #151517;
+  --tile-dot: #36363b;
+  --grid-dot: #2a2a2e;
+  --pin: #58585d;
+  --logo-off: #2a2a2e;
+}
+
+/* Sodium: warm black and departures-board amber. */
+[data-theme="sodium"] {
+  --bg: #100e0b;
+  --surface-1: #161310;
+  --surface-2: #1b1814;
+  --surface-3: #24201b;
+  --surface-4: #2e2922;
+  --surface-5: #3c372f;
+  --text: #f1eadf;
+  --text-strong: #fff9f0;
+  --text-2: #d3cabc;
+  --muted: #aea496;
+  --faint: #968b7e;
+  --ghost: #454039;
+  --accent: #ffb21e;
+  --accent-hover: #ffc046;
+  --accent-ink: #1f1400;
+  --accent-floor: #30240f;
+  --accent-wall: #493510;
+  --accent-wall-dark: #392a0e;
+  --selection: rgb(255 178 30 / 0.32);
+  --danger: #ff6a55;
+  --tile: #221e19;
+  --tile-hover: #292520;
+  --tile-wall: #1b1813;
+  --tile-wall-dark: #171410;
+  --tile-dot: #3d362c;
+  --grid-dot: #2d2821;
+  --pin: #5f584e;
+  --logo-off: #2d2821;
+}
+
+/* Phosphor: green-black and terminal green. */
+[data-theme="phosphor"] {
+  --bg: #0a0f0c;
+  --surface-1: #0e1410;
+  --surface-2: #121915;
+  --surface-3: #19221c;
+  --surface-4: #212c25;
+  --surface-5: #2f3a33;
+  --text: #e3efe7;
+  --text-strong: #f5fff8;
+  --text-2: #c3d2c8;
+  --muted: #9aaaa0;
+  --faint: #829289;
+  --ghost: #38433c;
+  --accent: #3df58e;
+  --accent-hover: #60f7a2;
+  --accent-ink: #00210e;
+  --accent-floor: #0f2a1b;
+  --accent-wall: #16462b;
+  --accent-wall-dark: #133622;
+  --selection: rgb(61 245 142 / 0.32);
+  --danger: #ff6b6b;
+  --tile: #17201a;
+  --tile-hover: #1e2721;
+  --tile-wall: #121914;
+  --tile-wall-dark: #0f1511;
+  --tile-dot: #2c3a31;
+  --grid-dot: #1f2b24;
+  --pin: #4f5c54;
+  --logo-off: #1f2b24;
+}
+

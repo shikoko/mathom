@@ -36,7 +36,7 @@
   viewBox="0 0 {width} {7 * pitch}"
 >
   {#each dots as dot}
-    <circle cx={dot.x} cy={dot.y} r={pitch / 3} fill={dot.on ? "#ffffff" : "#2c2c2c"} />
+    <circle cx={dot.x} cy={dot.y} r={pitch / 3} class:on={dot.on} />
   {/each}
 </svg>
 
@@ -44,5 +44,13 @@
   svg {
     display: block;
     flex: none;
+  }
+
+  circle {
+    fill: var(--logo-off);
+  }
+
+  circle.on {
+    fill: var(--text-strong);
   }
 </style>
