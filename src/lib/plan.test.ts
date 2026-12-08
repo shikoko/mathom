@@ -28,6 +28,7 @@ function place(over: Partial<Place> & Pick<Place, "id" | "kind" | "name">): Plac
     position: 0,
     rect: null,
     pin: null,
+    color: null,
     roomId: null,
     levelId: null,
     ancestors: [],

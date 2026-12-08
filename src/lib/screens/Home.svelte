@@ -4,6 +4,7 @@
   import { app } from "../app.svelte";
   import House, { type HousePin } from "../components/House.svelte";
   import Icon from "../components/Icon.svelte";
+  import RoomColour from "../components/RoomColour.svelte";
   import Thumb from "../components/Thumb.svelte";
   import { addedLabel, countdown, daysUntil, money, plural, roomName, withinRoom } from "../format";
   import { clampPoint, collides, freeSpot, layoutPins, layoutRooms, levelsOf } from "../plan";
@@ -194,6 +195,12 @@
     addingRoom = false;
     selected = added.id;
     app.changed();
+  }
+
+  async function recolor(place: Place, color: string | null) {
+    const before = place.color;
+    place.color = color;
+    if ((await attempt(() => api.setColor(place.id, color))) === undefined) place.color = before;
   }
 
   function cancelRoom() {
@@ -421,6 +428,7 @@
                       },
                     )}
                 />
+                <RoomColour color={picked.color} onchange={(color) => recolor(picked, color)} />
                 {#if levels.length > 1}
                   <select
                     class="field"

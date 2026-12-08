@@ -3,6 +3,7 @@
 // live in memory and are gone on reload. The desktop app never loads it.
 
 import sample from "../../../seed/sample.json";
+import { isCustom, isSwatch } from "../colours";
 import { words } from "../search-words";
 import type {
   Api,
@@ -32,6 +33,7 @@ interface PlaceRow {
   name: string;
   position: number;
   plan: (number | null)[];
+  color?: string | null;
 }
 
 interface ItemRow extends ItemInput {
@@ -177,6 +179,7 @@ class Library {
       position: row.position,
       rect: row.kind === "room" && x != null && y != null && w != null && h != null ? { x, y, w, h } : null,
       pin: row.kind === "furniture" && x != null && y != null ? { x, y } : null,
+      color: row.kind === "room" ? (row.color ?? null) : null,
       roomId: path.find((c) => c.kind === "room")?.id ?? null,
       levelId: path.find((c) => c.kind === "level")?.id ?? null,
       ancestors: path.slice(0, -1),
@@ -367,6 +370,15 @@ export const mockApi: Api = {
     } else {
       throw `A ${row.kind} has no place on the plan.`;
     }
+    return lib.place(id);
+  },
+
+  async setColor(id, color) {
+    const row = lib.row(id);
+    if (row.kind !== "room") throw "Only rooms have a colour on the plan.";
+    const value = color?.trim().toLowerCase() || null;
+    if (value && !isSwatch(value) && !isCustom(value)) throw "That isn't a colour a room can have.";
+    row.color = value;
     return lib.place(id);
   },
 
