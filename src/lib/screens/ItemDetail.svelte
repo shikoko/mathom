@@ -1,0 +1,649 @@
+<script lang="ts">
+  import { api, type Attachment, type Item, type Place } from "../api";
+  import { app } from "../app.svelte";
+  import House from "../components/House.svelte";
+  import Icon from "../components/Icon.svelte";
+  import { countdown, daysUntil, fileSize, money, placeLabel, shortDate, warranty } from "../format";
+  import { furnitureOf, layoutPins, layoutRooms } from "../plan";
+  import { go, paths } from "../router.svelte";
+
+  let { id }: { id: string } = $props();
+
+  let item = $state<Item | null>(null);
+  let places = $state<Place[]>([]);
+  let currency = $state("EUR");
+  let missing = $state(false);
+  let photoIndex = $state(0);
+  let confirming = $state(false);
+  let busy = $state(false);
+
+  $effect(() => {
+    void app.version;
+    const wanted = id;
+    Promise.all([api.item(wanted), api.places(), api.overview()]).then(
+      ([found, p, o]) => {
+        item = found;
+        places = p;
+        currency = o.currency;
+        missing = false;
+      },
+      () => (missing = true),
+    );
+  });
+
+  const photo = $derived(item?.photos[Math.min(photoIndex, (item?.photos.length ?? 1) - 1)] ?? null);
+  const status = $derived(warranty(item?.warrantyUntil ?? null));
+  const rooms = $derived(layoutRooms(places));
+  const place = $derived(places.find((p) => p.id === item?.placeId) ?? null);
+  const pins = $derived.by(() => {
+    const furniture = place ? furnitureOf(place) : null;
+    return layoutPins(places, rooms)
+      .filter((pin) => pin.id === furniture)
+      .map((pin) => ({ ...pin, on: true }));
+  });
+  const details = $derived(
+    item
+      ? [
+          { term: "Bought", value: item.purchasedOn ? shortDate(item.purchasedOn) : null, mono: true },
+          { term: "Price", value: item.priceCents === null ? null : money(item.priceCents, item.currency ?? currency), mono: true },
+          { term: "From", value: item.purchasedFrom, mono: false },
+          { term: "Serial number", value: item.serial, mono: true },
+        ].filter((row) => row.value)
+      : [],
+  );
+
+  async function attach(kind: "photo" | "file") {
+    if (!item || busy) return;
+    busy = true;
+    try {
+      const updated = await api.pickAndAttach(item.id, kind);
+      if (updated) {
+        item = updated;
+        if (kind === "photo") photoIndex = updated.photos.length - 1;
+        app.changed();
+      }
+    } catch (error) {
+      app.fail(error);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function remove(attachment: Attachment) {
+    try {
+      item = await api.removeAttachment(attachment.id);
+      photoIndex = Math.max(0, Math.min(photoIndex, item.photos.length - 1));
+      app.changed();
+    } catch (error) {
+      app.fail(error);
+    }
+  }
+
+  async function open(attachment: Attachment) {
+    try {
+      await api.openAttachment(attachment.id);
+    } catch (error) {
+      app.fail(error);
+    }
+  }
+
+  async function destroy() {
+    if (!item) return;
+    try {
+      await api.deleteItem(item.id);
+      app.changed();
+      go(paths.items());
+    } catch (error) {
+      app.fail(error);
+    }
+  }
+
+  function showInHouse() {
+    if (item?.roomId) app.homeRoom = item.roomId;
+    go(paths.home());
+  }
+</script>
+
+{#if missing}
+  <div class="screen">
+    <a class="back" href={paths.items()}><Icon name="back" />Items</a>
+    <p class="empty">This item isn't here any more.</p>
+  </div>
+{:else if item}
+  <div class="screen">
+    <div class="bar">
+      <a class="back" href={paths.items()}><Icon name="back" />Items</a>
+      {#if confirming}
+        <div class="confirm" role="alert">
+          <span>Delete {item.name} with its photos and files?</span>
+          <button class="btn" onclick={() => (confirming = false)}>Keep it</button>
+          <button class="btn danger" onclick={destroy}>Delete</button>
+        </div>
+      {:else}
+        <div class="actions">
+          <button class="btn" onclick={() => app.edit(item)}>Edit</button>
+          <button class="btn icon" aria-label="Delete item" title="Delete item" onclick={() => (confirming = true)}>
+            <Icon name="trash" />
+          </button>
+        </div>
+      {/if}
+    </div>
+
+    <div class="columns">
+      <section class="photos" aria-label="Photos">
+        <div class="main-photo">
+          {#if photo}
+            <img src={api.fileUrl(photo.path)} alt={item.name} />
+            <button class="remove" aria-label="Remove this photo" onclick={() => remove(photo)}><Icon name="close" size={14} /></button>
+            {#if item.photos.length > 1}
+              <span class="counter mono">{item.photos.indexOf(photo) + 1} / {item.photos.length}</span>
+            {/if}
+          {:else}
+            <button class="add-first" onclick={() => attach("photo")} disabled={busy}>
+              <Icon name="photo" size={36} stroke={1.3} />
+              <span>Add photos</span>
+            </button>
+          {/if}
+        </div>
+        <div class="thumbs">
+          {#each item.photos as p, i (p.id)}
+            <button
+              class="thumb"
+              aria-label="Show photo {i + 1}"
+              aria-pressed={p === photo}
+              onclick={() => (photoIndex = i)}
+            >
+              <img src={api.fileUrl(p.path)} alt="" />
+            </button>
+          {/each}
+          <button class="thumb add" aria-label="Add photos" onclick={() => attach("photo")} disabled={busy}>
+            <Icon name="plus" size={18} stroke={2} />
+          </button>
+        </div>
+      </section>
+
+      <section class="details" aria-label="Details">
+        <div>
+          <h1>{item.name}</h1>
+          {#if item.tags.length}
+            <div class="tags">
+              {#each item.tags as tag}<a class="tag" href={paths.search(tag)}>{tag}</a>{/each}
+            </div>
+          {/if}
+        </div>
+
+        {#if details.length}
+          <dl>
+            {#each details as row}
+              <div>
+                <dt>{row.term}</dt>
+                <dd class:mono={row.mono}>{row.value}</dd>
+              </div>
+            {/each}
+          </dl>
+        {/if}
+
+        {#if item.notes}
+          <div>
+            <div class="label">Notes</div>
+            <p class="notes">{item.notes}</p>
+          </div>
+        {/if}
+
+        <div class="files">
+          <div class="label">Files</div>
+          {#each item.files as file (file.id)}
+            <div class="file">
+              <button class="open" onclick={() => open(file)} title="Open {file.fileName}">
+                <Icon name="file" />
+                <span class="file-name">{file.fileName}</span>
+                <span class="mono kind">{file.label?.toUpperCase() ?? fileSize(file.size)}</span>
+              </button>
+              <button class="remove-file" aria-label="Remove {file.fileName}" onclick={() => remove(file)}>
+                <Icon name="close" size={14} />
+              </button>
+            </div>
+          {/each}
+          <button class="file add-file" onclick={() => attach("file")} disabled={busy}>
+            <Icon name="plus" />Add receipt, manual or other file
+          </button>
+        </div>
+      </section>
+
+      <div class="side">
+        <section class="card where" aria-label="Where it is">
+          <div class="label">Where it is</div>
+          {#if place && item.roomId}
+            <div class="mini">
+              <House {rooms} raised={[item.roomId]} {pins} />
+            </div>
+          {/if}
+          <div class="where-foot">
+            <div>
+              <div class="path">{placeLabel(item.placePath)}</div>
+              {#if !place}<div class="sub">Edit the item to say where it is.</div>{/if}
+            </div>
+            {#if item.roomId}
+              <button class="link" onclick={showInHouse}>Show in house</button>
+            {/if}
+          </div>
+        </section>
+
+        <section class="card warranty" aria-label="Warranty">
+          <div class="label">Warranty</div>
+          {#if status.state === "none"}
+            <p class="sub">No warranty date. Add one to see it here.</p>
+          {:else if status.state === "expired"}
+            <div class="big mono dim">Ended</div>
+            <div class="sub mono">on {shortDate(item.warrantyUntil!)}</div>
+          {:else}
+            {@const left = countdown(daysUntil(item.warrantyUntil!))}
+            <div class="countdown">
+              <span class="big mono" class:soon={status.state === "soon"}>{left.value} {left.unit}</span>
+              <span class="sub mono">until {shortDate(item.warrantyUntil!)}</span>
+            </div>
+          {/if}
+        </section>
+      </div>
+    </div>
+  </div>
+{/if}
+
+<style>
+  .screen {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 16px 24px 8px;
+  }
+
+  .bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    min-height: 40px;
+  }
+
+  .back {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 40px;
+    color: var(--muted);
+    font-size: 14px;
+  }
+
+  .back:hover {
+    color: var(--text);
+  }
+
+  .actions,
+  .confirm {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .confirm span {
+    margin-right: 4px;
+    font-size: 14px;
+  }
+
+  .columns {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 20px;
+    align-items: flex-start;
+  }
+
+  .photos,
+  .details,
+  .side {
+    flex: 1 1 320px;
+    min-width: 0;
+  }
+
+  .photos {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .main-photo {
+    position: relative;
+    aspect-ratio: 4 / 3;
+    overflow: hidden;
+    border-radius: var(--radius-l);
+    background: #1c1c1c;
+  }
+
+  .main-photo img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .add-first {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    border: 0;
+    background: transparent;
+    color: var(--ghost);
+  }
+
+  .add-first span {
+    font-size: 13px;
+    color: var(--faint);
+  }
+
+  .add-first:hover span {
+    color: var(--text);
+  }
+
+  .remove {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    display: flex;
+    padding: 8px;
+    border: 0;
+    border-radius: var(--radius);
+    background: rgba(17, 17, 17, 0.75);
+    color: var(--text);
+    opacity: 0;
+    transition: opacity 0.15s ease;
+  }
+
+  .main-photo:hover .remove,
+  .remove:focus-visible {
+    opacity: 1;
+  }
+
+  .counter {
+    position: absolute;
+    left: 10px;
+    bottom: 10px;
+    padding: 2px 6px;
+    border-radius: var(--radius-s);
+    background: rgba(17, 17, 17, 0.75);
+    color: var(--text-2);
+    font-size: 11px;
+  }
+
+  .thumbs {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .thumb {
+    position: relative;
+    aspect-ratio: 1;
+    overflow: hidden;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius);
+    background: var(--surface-2);
+  }
+
+  .thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    opacity: 0.7;
+  }
+
+  .thumb[aria-pressed="true"] img {
+    opacity: 1;
+  }
+
+  .thumb[aria-pressed="true"]::after {
+    content: "";
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    bottom: 6px;
+    height: 2px;
+    border-radius: 1px;
+    background: var(--accent);
+  }
+
+  .thumb.add {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--surface-1);
+    color: var(--faint);
+  }
+
+  .thumb.add:hover {
+    background: var(--surface-3);
+    color: var(--text);
+  }
+
+  .details {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+
+  h1 {
+    font-size: 30px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+  }
+
+  .tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 10px;
+  }
+
+  a.tag:hover {
+    background: var(--surface-3);
+  }
+
+  dl {
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  dl div {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    min-height: 40px;
+    padding: 0 12px;
+    border-radius: var(--radius);
+    background: var(--surface-1);
+  }
+
+  dt {
+    font-size: 13px;
+    color: var(--muted);
+  }
+
+  dd {
+    margin: 0;
+    font-size: 13px;
+    text-align: right;
+  }
+
+  .notes {
+    margin-top: 6px;
+    font-size: 14px;
+    line-height: 1.5;
+    white-space: pre-line;
+  }
+
+  .files {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .files .label {
+    margin-bottom: 4px;
+  }
+
+  .file {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    border-radius: var(--radius);
+    background: var(--surface-1);
+  }
+
+  .file:hover {
+    background: var(--surface-3);
+  }
+
+  .open {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    padding: 0 4px 0 12px;
+    border: 0;
+    background: transparent;
+    font-size: 14px;
+    text-align: left;
+  }
+
+  .open :global(svg) {
+    color: var(--muted);
+  }
+
+  .file-name {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .kind {
+    font-size: 11px;
+    color: var(--faint);
+  }
+
+  .remove-file {
+    display: flex;
+    margin-right: 6px;
+    padding: 8px;
+    border: 0;
+    border-radius: var(--radius);
+    background: transparent;
+    color: var(--faint);
+    opacity: 0;
+  }
+
+  .file:hover .remove-file,
+  .remove-file:focus-visible {
+    opacity: 1;
+  }
+
+  .remove-file:hover {
+    background: var(--surface-4);
+    color: var(--text);
+  }
+
+  .add-file {
+    gap: 10px;
+    padding: 0 12px;
+    border: 0;
+    color: var(--faint);
+    font-size: 13px;
+  }
+
+  .add-file:hover {
+    color: var(--text);
+  }
+
+  .side {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .where,
+  .warranty {
+    padding: 16px;
+  }
+
+  .mini {
+    height: 190px;
+  }
+
+  .where-foot {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 12px;
+    margin-top: 8px;
+  }
+
+  .path {
+    font-size: 16px;
+    font-weight: 500;
+  }
+
+  .sub {
+    margin-top: 2px;
+    font-size: 13px;
+    color: var(--faint);
+  }
+
+  .link {
+    display: flex;
+    align-items: center;
+    min-height: 40px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--accent);
+    font-size: 13px;
+    white-space: nowrap;
+  }
+
+  .warranty {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .countdown {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .big {
+    font-size: 30px;
+    letter-spacing: -0.03em;
+  }
+
+  .big.soon {
+    color: var(--accent);
+  }
+
+  .big.dim {
+    color: var(--muted);
+  }
+
+  .countdown .sub {
+    font-size: 12px;
+  }
+</style>

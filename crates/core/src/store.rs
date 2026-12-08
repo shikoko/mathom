@@ -1,0 +1,246 @@
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use chrono::{SecondsFormat, Utc};
+use rusqlite::{Connection, OptionalExtension, params};
+
+use crate::model::{Crumb, PlaceKind, Point, Rect};
+use crate::{Result, db};
+
+pub(crate) const DB_FILE: &str = "mathom.db";
+pub(crate) const FILES_DIR: &str = "files";
+pub(crate) const DEFAULT_CURRENCY: &str = "EUR";
+
+/// An open Mathom library: the database plus the folder that holds photos and
+/// files. One per data folder.
+pub struct Store {
+    pub(crate) conn: Connection,
+    data_dir: PathBuf,
+}
+
+impl Store {
+    /// Opens the library in `data_dir`, creating it and bringing the schema up
+    /// to date if needed. A fresh library starts with one empty home.
+    pub fn open(data_dir: impl AsRef<Path>) -> Result<Self> {
+        let data_dir = data_dir.as_ref().to_path_buf();
+        fs::create_dir_all(data_dir.join(FILES_DIR))?;
+        let mut conn = Connection::open(data_dir.join(DB_FILE))?;
+        db::configure(&conn)?;
+        db::migrate(&mut conn)?;
+        let store = Store { conn, data_dir };
+        store.ensure_home()?;
+        Ok(store)
+    }
+
+    pub fn data_dir(&self) -> &Path {
+        &self.data_dir
+    }
+
+    /// Where photos and files are stored.
+    pub fn files_dir(&self) -> PathBuf {
+        self.data_dir.join(FILES_DIR)
+    }
+
+    /// Turns a stored relative path (always with `/`) into a path on disk.
+    pub(crate) fn resolve(&self, relative: &str) -> PathBuf {
+        relative
+            .split('/')
+            .fold(self.data_dir.clone(), |path, part| path.join(part))
+    }
+
+    pub(crate) fn resolve_string(&self, relative: &str) -> String {
+        self.resolve(relative).to_string_lossy().into_owned()
+    }
+
+    pub fn currency(&self) -> Result<String> {
+        let value: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT value FROM settings WHERE key = 'currency'",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(value.unwrap_or_else(|| DEFAULT_CURRENCY.to_string()))
+    }
+
+    fn ensure_home(&self) -> Result<()> {
+        let homes: i64 = self.conn.query_row(
+            "SELECT count(*) FROM places WHERE kind = 'home'",
+            [],
+            |row| row.get(0),
+        )?;
+        if homes == 0 {
+            let now = now();
+            self.conn.execute(
+                "INSERT INTO places (id, parent_id, kind, name, position, created_at, updated_at)
+                 VALUES (?1, NULL, 'home', 'Home', 0, ?2, ?2)",
+                params![new_id(), now],
+            )?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn place_index(&self) -> Result<PlaceIndex> {
+        PlaceIndex::load(&self.conn)
+    }
+}
+
+pub(crate) fn new_id() -> String {
+    uuid::Uuid::now_v7().to_string()
+}
+
+pub(crate) fn now() -> String {
+    Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true)
+}
+
+/// Trims a free-text field and turns blank into `None`.
+pub(crate) fn clean(value: Option<String>) -> Option<String> {
+    value
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct PlaceRow {
+    pub id: String,
+    pub parent_id: Option<String>,
+    pub kind: PlaceKind,
+    pub name: String,
+    pub position: i64,
+    pub plan: [Option<f64>; 4],
+}
+
+impl PlaceRow {
+    pub fn rect(&self) -> Option<Rect> {
+        match (self.kind, self.plan) {
+            (PlaceKind::Room, [Some(x), Some(y), Some(w), Some(h)]) => Some(Rect { x, y, w, h }),
+            _ => None,
+        }
+    }
+
+    pub fn pin(&self) -> Option<Point> {
+        match (self.kind, self.plan) {
+            (PlaceKind::Furniture, [Some(x), Some(y), _, _]) => Some(Point { x, y }),
+            _ => None,
+        }
+    }
+
+    pub fn crumb(&self) -> Crumb {
+        Crumb {
+            id: self.id.clone(),
+            name: self.name.clone(),
+            kind: self.kind,
+        }
+    }
+}
+
+/// Every place, loaded at once. Homes hold dozens or hundreds of places, so
+/// walking the tree in memory is simpler and faster than recursive SQL.
+pub(crate) struct PlaceIndex {
+    pub rows: HashMap<String, PlaceRow>,
+    children: HashMap<Option<String>, Vec<String>>,
+}
+
+impl PlaceIndex {
+    pub fn load(conn: &Connection) -> Result<Self> {
+        let mut stmt = conn.prepare(
+            "SELECT id, parent_id, kind, name, position, plan_x, plan_y, plan_w, plan_h
+             FROM places ORDER BY position, name COLLATE NOCASE",
+        )?;
+        let rows = stmt
+            .query_map([], |row| {
+                let kind: String = row.get(2)?;
+                Ok(PlaceRow {
+                    id: row.get(0)?,
+                    parent_id: row.get(1)?,
+                    kind: PlaceKind::parse(&kind).unwrap_or(PlaceKind::Container),
+                    name: row.get(3)?,
+                    position: row.get(4)?,
+                    plan: [row.get(5)?, row.get(6)?, row.get(7)?, row.get(8)?],
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut children: HashMap<Option<String>, Vec<String>> = HashMap::new();
+        for row in &rows {
+            children
+                .entry(row.parent_id.clone())
+                .or_default()
+                .push(row.id.clone());
+        }
+        let rows = rows.into_iter().map(|row| (row.id.clone(), row)).collect();
+        Ok(PlaceIndex { rows, children })
+    }
+
+    pub fn get(&self, id: &str) -> Option<&PlaceRow> {
+        self.rows.get(id)
+    }
+
+    /// The place and its ancestors, home first. Stops at broken links.
+    pub fn path(&self, id: &str) -> Vec<Crumb> {
+        let mut path = Vec::new();
+        let mut current = self.rows.get(id);
+        while let Some(row) = current {
+            if path.len() > self.rows.len() {
+                break; // a cycle; never written by this code, but don't hang
+            }
+            path.push(row.crumb());
+            current = row.parent_id.as_deref().and_then(|p| self.rows.get(p));
+        }
+        path.reverse();
+        path
+    }
+
+    pub fn room_of(&self, id: &str) -> Option<String> {
+        self.path(id)
+            .into_iter()
+            .find(|crumb| crumb.kind == PlaceKind::Room)
+            .map(|crumb| crumb.id)
+    }
+
+    pub fn children_of(&self, id: Option<&str>) -> &[String] {
+        self.children
+            .get(&id.map(str::to_string))
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
+    }
+
+    /// The place and everything inside it, parents before children.
+    pub fn subtree(&self, id: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut stack = vec![id.to_string()];
+        while let Some(next) = stack.pop() {
+            if out.len() > self.rows.len() {
+                break;
+            }
+            for child in self.children_of(Some(&next)).iter().rev() {
+                stack.push(child.clone());
+            }
+            out.push(next);
+        }
+        out
+    }
+
+    /// All places in tree order: each parent followed by its children.
+    pub fn tree_order(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        for root in self.children_of(None) {
+            out.extend(self.subtree(root));
+        }
+        out
+    }
+
+    /// Names along the path, room first, for the search index.
+    pub fn search_text(&self, id: Option<&str>) -> String {
+        id.map(|id| {
+            self.path(id)
+                .into_iter()
+                .filter(|crumb| crumb.kind != PlaceKind::Home)
+                .map(|crumb| crumb.name)
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .unwrap_or_default()
+    }
+}

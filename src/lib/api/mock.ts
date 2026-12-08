@@ -1,0 +1,404 @@
+// A stand-in for the Rust core so the UI can run in a plain browser
+// (`pnpm dev`) with the same sample home as the app's dev builds. Changes
+// live in memory and are gone on reload. The desktop app never loads it.
+
+import sample from "../../../seed/sample.json";
+import { words } from "../search-words";
+import type {
+  Api,
+  Attachment,
+  AttachmentKind,
+  Crumb,
+  Item,
+  ItemInput,
+  ItemSummary,
+  Place,
+  PlaceKind,
+} from "./types";
+
+interface SamplePlace {
+  name: string;
+  kind: string;
+  pin?: number[];
+  places?: SamplePlace[];
+}
+
+interface PlaceRow {
+  id: string;
+  parentId: string | null;
+  kind: PlaceKind;
+  name: string;
+  position: number;
+  plan: (number | null)[];
+}
+
+interface ItemRow extends ItemInput {
+  id: string;
+  createdAt: string;
+  updatedAt: string;
+  photos: Attachment[];
+  files: Attachment[];
+}
+
+const ENDING_SOON_DAYS = 90;
+let sequence = 0;
+const newId = () => `preview-${Date.now().toString(36)}-${(sequence++).toString(36)}`;
+const now = () => new Date().toISOString();
+
+function isoDate(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+function fits(kind: PlaceKind, parent: PlaceKind | null): boolean {
+  if (kind === "home") return parent === null;
+  if (kind === "room") return parent === "home";
+  if (kind === "furniture") return parent === "room";
+  return parent === "room" || parent === "furniture" || parent === "container";
+}
+
+class Library {
+  places: PlaceRow[] = [];
+  items: ItemRow[] = [];
+  currency = sample.currency;
+
+  constructor() {
+    const home = this.addPlace(null, "home", "Home", [null, null, null, null]);
+    const ids = new Map<string, string>();
+    const addChildren = (parentId: string, parentPath: string, places: SamplePlace[] = []) => {
+      for (const place of places) {
+        const plan = place.pin ? [place.pin[0], place.pin[1], null, null] : [null, null, null, null];
+        const id = this.addPlace(parentId, place.kind as PlaceKind, place.name, plan);
+        const path = `${parentPath}/${place.name}`;
+        ids.set(path, id);
+        addChildren(id, path, place.places);
+      }
+    };
+    for (const room of sample.rooms) {
+      const id = this.addPlace(home, "room", room.name, room.rect);
+      ids.set(room.name, id);
+      addChildren(id, room.name, (room as { places?: SamplePlace[] }).places);
+    }
+    const today = new Date();
+    sample.items.forEach((s, n) => {
+      const item = s as typeof s & Partial<Record<"from" | "serial" | "notes", string>> & {
+        warrantyInDays?: number;
+      };
+      const warranty = item.warrantyInDays;
+      const created = new Date(Date.now() - item.addedDaysAgo * 86_400_000 - n * 60_000).toISOString();
+      this.items.push({
+        id: newId(),
+        name: item.name,
+        placeId: ids.get(item.place) ?? null,
+        priceCents: item.price == null ? null : Math.round(item.price * 100),
+        currency: null,
+        purchasedOn: item.bought ?? null,
+        purchasedFrom: item.from ?? null,
+        serial: item.serial ?? null,
+        warrantyUntil:
+          warranty == null
+            ? null
+            : isoDate(new Date(today.getFullYear(), today.getMonth(), today.getDate() + warranty)),
+        notes: item.notes ?? null,
+        tags: item.tags ?? [],
+        createdAt: created,
+        updatedAt: created,
+        photos: [],
+        files: [],
+      });
+    });
+  }
+
+  addPlace(parentId: string | null, kind: PlaceKind, name: string, plan: (number | null)[]): string {
+    const id = newId();
+    const position = this.places.filter((p) => p.parentId === parentId).length;
+    this.places.push({ id, parentId, kind, name, position, plan });
+    return id;
+  }
+
+  row(id: string): PlaceRow {
+    const row = this.places.find((p) => p.id === id);
+    if (!row) throw "That place doesn't exist any more.";
+    return row;
+  }
+
+  path(id: string | null): Crumb[] {
+    const out: Crumb[] = [];
+    let row = id ? this.places.find((p) => p.id === id) : undefined;
+    while (row) {
+      out.unshift({ id: row.id, name: row.name, kind: row.kind });
+      row = row.parentId ? this.places.find((p) => p.id === row!.parentId) : undefined;
+    }
+    return out;
+  }
+
+  children(id: string | null): PlaceRow[] {
+    return this.places
+      .filter((p) => p.parentId === id)
+      .sort((a, b) => a.position - b.position || a.name.localeCompare(b.name));
+  }
+
+  subtree(id: string): string[] {
+    return [id, ...this.children(id).flatMap((c) => this.subtree(c.id))];
+  }
+
+  treeOrder(): string[] {
+    return this.children(null).flatMap((root) => this.subtree(root.id));
+  }
+
+  place(id: string): Place {
+    const row = this.row(id);
+    const path = this.path(id);
+    const inside = new Set(this.subtree(id));
+    const [x, y, w, h] = row.plan;
+    return {
+      id: row.id,
+      parentId: row.parentId,
+      kind: row.kind,
+      name: row.name,
+      position: row.position,
+      rect: row.kind === "room" && x != null && y != null && w != null && h != null ? { x, y, w, h } : null,
+      pin: row.kind === "furniture" && x != null && y != null ? { x, y } : null,
+      roomId: path.find((c) => c.kind === "room")?.id ?? null,
+      ancestors: path.slice(0, -1),
+      itemCount: this.items.filter((i) => i.placeId === id).length,
+      totalCount: this.items.filter((i) => i.placeId && inside.has(i.placeId)).length,
+    };
+  }
+
+  summary(item: ItemRow): ItemSummary {
+    const placePath = this.path(item.placeId);
+    return {
+      id: item.id,
+      name: item.name,
+      placeId: item.placeId,
+      roomId: placePath.find((c) => c.kind === "room")?.id ?? null,
+      placePath,
+      priceCents: item.priceCents,
+      currency: item.currency,
+      purchasedOn: item.purchasedOn,
+      warrantyUntil: item.warrantyUntil,
+      tags: [...item.tags].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase())),
+      cover: item.photos[0]?.path ?? null,
+      createdAt: item.createdAt,
+    };
+  }
+
+  detail(id: string): Item {
+    const item = this.find(id);
+    return {
+      ...this.summary(item),
+      purchasedFrom: item.purchasedFrom,
+      serial: item.serial,
+      notes: item.notes,
+      updatedAt: item.updatedAt,
+      photos: [...item.photos],
+      files: [...item.files],
+    };
+  }
+
+  find(id: string): ItemRow {
+    const item = this.items.find((i) => i.id === id);
+    if (!item) throw "That item doesn't exist any more.";
+    return item;
+  }
+
+  clean(input: ItemInput): ItemInput {
+    const text = (v: string | null) => (v && v.trim() ? v.trim() : null);
+    const name = input.name.trim();
+    if (!name) throw "Give the item a name.";
+    if (input.priceCents != null && input.priceCents < 0) throw "The price can't be negative.";
+    const tags: string[] = [];
+    for (const tag of input.tags.map((t) => t.trim()).filter(Boolean)) {
+      if (!tags.some((t) => t.toLowerCase() === tag.toLowerCase())) tags.push(tag);
+    }
+    return {
+      name,
+      placeId: input.placeId || null,
+      priceCents: input.priceCents,
+      currency: text(input.currency)?.toUpperCase() ?? null,
+      purchasedOn: text(input.purchasedOn),
+      purchasedFrom: text(input.purchasedFrom),
+      serial: text(input.serial),
+      warrantyUntil: text(input.warrantyUntil),
+      notes: text(input.notes),
+      tags,
+    };
+  }
+
+  byName = (a: { name: string }, b: { name: string }) =>
+    a.name.toLowerCase().localeCompare(b.name.toLowerCase());
+}
+
+const lib = new Library();
+
+function pickFiles(kind: AttachmentKind): Promise<File[]> {
+  return new Promise((resolve) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.multiple = true;
+    if (kind === "photo") input.accept = "image/*";
+    input.addEventListener("change", () => resolve([...(input.files ?? [])]));
+    input.addEventListener("cancel", () => resolve([]));
+    input.click();
+  });
+}
+
+export const mockApi: Api = {
+  preview: true,
+
+  async overview() {
+    const today = isoDate(new Date());
+    const until = new Date();
+    until.setDate(until.getDate() + ENDING_SOON_DAYS);
+    const soon = lib.items
+      .filter((i) => i.warrantyUntil && i.warrantyUntil >= today && i.warrantyUntil <= isoDate(until))
+      .sort((a, b) => a.warrantyUntil!.localeCompare(b.warrantyUntil!) || lib.byName(a, b));
+    return {
+      itemCount: lib.items.length,
+      roomCount: lib.places.filter((p) => p.kind === "room").length,
+      totalValueCents: lib.items
+        .filter((i) => !i.currency || i.currency === lib.currency)
+        .reduce((sum, i) => sum + (i.priceCents ?? 0), 0),
+      currency: lib.currency,
+      endingSoon: soon.slice(0, 5).map((i) => lib.summary(i)),
+      recent: [...lib.items]
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .slice(0, 5)
+        .map((i) => lib.summary(i)),
+    };
+  },
+
+  async places() {
+    return lib.treeOrder().map((id) => lib.place(id));
+  },
+
+  async createPlace(input) {
+    const name = input.name.trim();
+    if (!name) throw "Give the place a name.";
+    const parent = input.parentId ? lib.row(input.parentId).kind : null;
+    if (!fits(input.kind, parent)) throw `A ${input.kind} can't go there.`;
+    return lib.place(lib.addPlace(input.parentId, input.kind, name, [null, null, null, null]));
+  },
+
+  async updatePlace(id, changes) {
+    const row = lib.row(id);
+    if (changes.name !== undefined) {
+      if (!changes.name.trim()) throw "Give the place a name.";
+      row.name = changes.name.trim();
+    }
+    if (changes.parentId && changes.parentId !== row.parentId) {
+      if (lib.subtree(id).includes(changes.parentId)) throw "A place can't go inside itself.";
+      if (!fits(row.kind, lib.row(changes.parentId).kind)) throw `A ${row.kind} can't go there.`;
+      row.parentId = changes.parentId;
+      row.position = lib.children(changes.parentId).length;
+    }
+    return lib.place(id);
+  },
+
+  async deletePlace(id) {
+    const row = lib.row(id);
+    if (row.kind === "home") throw "Mathom needs at least one home.";
+    if (lib.children(id).length) throw `${row.name} still has places inside. Move or delete those first.`;
+    if (lib.items.some((i) => i.placeId === id)) throw `${row.name} still has items in it. Move them first.`;
+    lib.places = lib.places.filter((p) => p.id !== id);
+  },
+
+  async items(filter = {}) {
+    const inside = filter.placeId ? new Set(lib.subtree(filter.placeId)) : null;
+    return lib.items
+      .filter((i) => !inside || (i.placeId !== null && inside.has(i.placeId)))
+      .sort(lib.byName)
+      .map((i) => lib.summary(i));
+  },
+
+  async item(id) {
+    return lib.detail(id);
+  },
+
+  async createItem(input) {
+    const created = now();
+    const item: ItemRow = { ...lib.clean(input), id: newId(), createdAt: created, updatedAt: created, photos: [], files: [] };
+    lib.items.push(item);
+    return lib.detail(item.id);
+  },
+
+  async updateItem(id, input) {
+    const item = lib.find(id);
+    Object.assign(item, lib.clean(input), { updatedAt: now() });
+    return lib.detail(id);
+  },
+
+  async deleteItem(id) {
+    lib.find(id);
+    lib.items = lib.items.filter((i) => i.id !== id);
+  },
+
+  async pickAndAttach(itemId, kind) {
+    const item = lib.find(itemId);
+    const files = await pickFiles(kind);
+    if (files.length === 0) return null;
+    for (const file of files) {
+      const attachment: Attachment = {
+        id: newId(),
+        itemId,
+        kind,
+        label: kind === "file" && /receipt|invoice/i.test(file.name) ? "Receipt" : null,
+        fileName: file.name,
+        path: URL.createObjectURL(file),
+        mime: file.type || null,
+        size: file.size,
+        createdAt: now(),
+      };
+      (kind === "photo" ? item.photos : item.files).push(attachment);
+    }
+    return lib.detail(itemId);
+  },
+
+  async removeAttachment(id) {
+    const item = lib.items.find((i) => [...i.photos, ...i.files].some((a) => a.id === id));
+    if (!item) throw "That file doesn't exist any more.";
+    item.photos = item.photos.filter((a) => a.id !== id);
+    item.files = item.files.filter((a) => a.id !== id);
+    return lib.detail(item.id);
+  },
+
+  async openAttachment(id) {
+    const file = lib.items.flatMap((i) => [...i.photos, ...i.files]).find((a) => a.id === id);
+    if (file) window.open(file.path, "_blank");
+  },
+
+  async search(query) {
+    const terms = words(query);
+    if (terms.length === 0) return { query, items: [], places: [] };
+    const starts = (haystack: string[]) => terms.every((t) => haystack.some((w) => w.startsWith(t)));
+    const scored = lib.items
+      .map((item) => {
+        const path = lib.path(item.placeId).filter((c) => c.kind !== "home");
+        const all = words(
+          [item.name, ...item.tags, ...path.map((c) => c.name), item.notes, item.serial, item.purchasedFrom, item.warrantyUntil ? "warranty" : ""]
+            .filter(Boolean)
+            .join(" "),
+        );
+        if (!starts(all)) return null;
+        const nameHits = words(item.name).filter((w) => terms.some((t) => w.startsWith(t))).length;
+        return { item, score: nameHits };
+      })
+      .filter((hit) => hit !== null)
+      .sort((a, b) => b.score - a.score || lib.byName(a.item, b.item));
+    const places = lib
+      .treeOrder()
+      .map((id) => lib.row(id))
+      .filter((row) => row.kind !== "home")
+      .filter((row) => {
+        const path = words(lib.path(row.id).filter((c) => c.kind !== "home").map((c) => c.name).join(" "));
+        const own = words(row.name);
+        return starts(path) && terms.some((t) => own.some((w) => w.startsWith(t)));
+      })
+      .slice(0, 20)
+      .map((row) => lib.place(row.id));
+    return { query, items: scored.slice(0, 50).map((hit) => lib.summary(hit.item)), places };
+  },
+
+  fileUrl: (path) => path,
+};

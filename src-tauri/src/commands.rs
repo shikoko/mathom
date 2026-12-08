@@ -1,0 +1,120 @@
+//! The bridge between the UI and the core. Each command locks the library,
+//! does one thing and returns JSON; errors arrive in the UI as messages.
+
+use std::path::PathBuf;
+
+use chrono::{Local, NaiveDate};
+use mathom_core::{
+    AttachmentKind, Error, Item, ItemFilter, ItemInput, ItemSummary, NewPlace, Overview, Place,
+    PlaceChanges, SearchResults, Store,
+};
+use tauri::{AppHandle, State};
+use tauri_plugin_opener::OpenerExt;
+
+use crate::AppState;
+
+type Result<T> = std::result::Result<T, Error>;
+
+pub fn today() -> NaiveDate {
+    Local::now().date_naive()
+}
+
+fn with<T>(state: &State<'_, AppState>, f: impl FnOnce(&mut Store) -> Result<T>) -> Result<T> {
+    let mut store = state.0.lock().map_err(|_| {
+        Error::Invalid("The library is busy after an error. Restart Mathom.".into())
+    })?;
+    f(&mut store)
+}
+
+#[tauri::command]
+pub async fn overview(state: State<'_, AppState>) -> Result<Overview> {
+    with(&state, |s| s.overview(today()))
+}
+
+#[tauri::command]
+pub async fn places(state: State<'_, AppState>) -> Result<Vec<Place>> {
+    with(&state, |s| s.places())
+}
+
+#[tauri::command]
+pub async fn create_place(state: State<'_, AppState>, input: NewPlace) -> Result<Place> {
+    with(&state, |s| s.create_place(input))
+}
+
+#[tauri::command]
+pub async fn update_place(
+    state: State<'_, AppState>,
+    id: String,
+    changes: PlaceChanges,
+) -> Result<Place> {
+    with(&state, |s| s.update_place(&id, changes))
+}
+
+#[tauri::command]
+pub async fn delete_place(state: State<'_, AppState>, id: String) -> Result<()> {
+    with(&state, |s| s.delete_place(&id))
+}
+
+#[tauri::command]
+pub async fn items(state: State<'_, AppState>, filter: ItemFilter) -> Result<Vec<ItemSummary>> {
+    with(&state, |s| s.items(&filter))
+}
+
+#[tauri::command]
+pub async fn item(state: State<'_, AppState>, id: String) -> Result<Item> {
+    with(&state, |s| s.item(&id))
+}
+
+#[tauri::command]
+pub async fn create_item(state: State<'_, AppState>, input: ItemInput) -> Result<Item> {
+    with(&state, |s| s.create_item(input))
+}
+
+#[tauri::command]
+pub async fn update_item(state: State<'_, AppState>, id: String, input: ItemInput) -> Result<Item> {
+    with(&state, |s| s.update_item(&id, input))
+}
+
+#[tauri::command]
+pub async fn delete_item(state: State<'_, AppState>, id: String) -> Result<()> {
+    with(&state, |s| s.delete_item(&id))
+}
+
+/// Copies files the user picked into the library. Returns the updated item.
+#[tauri::command]
+pub async fn add_attachments(
+    state: State<'_, AppState>,
+    item_id: String,
+    kind: AttachmentKind,
+    paths: Vec<PathBuf>,
+) -> Result<Item> {
+    with(&state, |s| {
+        for path in &paths {
+            s.add_attachment(&item_id, kind, path)?;
+        }
+        s.item(&item_id)
+    })
+}
+
+/// Returns the updated item.
+#[tauri::command]
+pub async fn remove_attachment(state: State<'_, AppState>, id: String) -> Result<Item> {
+    with(&state, |s| {
+        let item_id = s.remove_attachment(&id)?;
+        s.item(&item_id)
+    })
+}
+
+/// Opens a file with the app the system uses for it.
+#[tauri::command]
+pub async fn open_attachment(app: AppHandle, state: State<'_, AppState>, id: String) -> Result<()> {
+    let attachment = with(&state, |s| s.attachment(&id))?;
+    app.opener()
+        .open_path(&attachment.path, None::<&str>)
+        .map_err(|e| Error::Invalid(format!("Couldn't open {}: {e}", attachment.file_name)))
+}
+
+#[tauri::command]
+pub async fn search(state: State<'_, AppState>, query: String) -> Result<SearchResults> {
+    with(&state, |s| s.search(&query))
+}
