@@ -1,0 +1,47 @@
+# Working on MATHOM
+
+MATHOM ("My Assets, Titles, Household & Official Matters") is an open-source
+desktop app for personal life admin: an inventory of things you own, important
+documents, and renewals and reminders.
+
+- Stack: Tauri 2 desktop app, TypeScript web UI, Rust core.
+- Storage: local-first. SQLite for metadata, files on disk. Optional sync and
+  backup come later.
+- First focus: inventory, then search. Documents and reminders come after.
+
+## Branches
+
+- `main` is what's released. It only changes through a pull request from
+  `develop`.
+- `develop` is where work comes together. Make a branch from it for each change
+  and open the pull request into `develop`.
+- `updates` holds the app's update manifests (like `beta/latest.json` for the
+  beta channel), written by the release workflow. It shares no history with the
+  other branches. Don't commit to it by hand.
+- Name each branch for the kind of work, then what it's about: `feature/…`,
+  `fix/…`, `docs/…`, like `feature/inventory-list`. Never with "claude" in it.
+
+## Keeping history clean
+
+- Before opening a pull request, and again before merging it, rebase its branch
+  onto the latest `develop` and push it with `--force-with-lease`. Pull requests
+  from `develop` into `main` aren't rebased.
+- Bring `develop` into a branch by rebasing, never by merging it in. Fold
+  fix-up commits into the commit they fix before the pull request is merged.
+- Merge every pull request with a merge commit, never "Squash and merge" or
+  "Rebase and merge".
+
+## Commits and pull requests
+
+- **No attribution lines, anywhere.** No "Co-Authored-By: Claude",
+  "Claude-Session:", Claude session links, or "Generated with/by Claude Code" in
+  commit messages, pull request titles or descriptions, or comments.
+  `.claude/settings.json` turns off the ones Claude Code adds by itself; remove
+  any footer a cloud session still adds.
+- **Never put "claude" in a commit message**, not even as a file name: call this
+  file "the project guide".
+- **Commits are the maintainer's.** Author and committer are the repository's
+  owner, never Claude, and commits from a cloud session aren't signed with the
+  session's key.
+- **Subject:** imperative, specific, under 72 characters. **Body:** what changed
+  and why, wrapped at 72 columns.
