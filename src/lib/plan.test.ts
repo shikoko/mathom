@@ -9,16 +9,22 @@ import {
   frame,
   freeSpot,
   furnitureOf,
+  guidesFor,
   layoutPins,
   layoutRooms,
   lerpRect,
+  linedUp,
+  magnet,
+  mergeGuides,
   levelsOf,
   moveRect,
+  movingEdges,
   overlapping,
   overlaps,
   pinPoint,
   project,
   projector,
+  pullToEdges,
   resizeRect,
   union,
   viewBox,
@@ -290,5 +296,71 @@ describe("layout", () => {
     });
     expect(furnitureOf(box)).toBe("s");
     expect(furnitureOf({ ...box, ancestors: box.ancestors.slice(0, 2) })).toBeNull();
+  });
+});
+
+describe("snapping", () => {
+  // Kitchen at 0..100, and a hall below it whose right wall sits off the grid.
+  const kitchen = { id: "k", name: "Kitchen", rect: { x: 0, y: 0, w: 100, h: 80 } };
+  const hall = { id: "h", name: "Hall", rect: { x: 0, y: 120, w: 133, h: 60 } };
+  const rooms = [kitchen, hall];
+
+  it("knows which edges a drag moves", () => {
+    expect(movingEdges(null)).toEqual({ left: true, right: true, top: true, bottom: true });
+    expect(movingEdges("se")).toEqual({ left: false, right: true, top: false, bottom: true });
+  });
+
+  it("tells when an edge already lines up with another room", () => {
+    expect(linedUp({ x: 100, y: 10, w: 60, h: 60 }, rooms, "x", "x")).toBe(true);
+    expect(linedUp({ x: 110, y: 10, w: 60, h: 60 }, rooms, "x", "x")).toBe(false);
+    // A resize only counts the edges it moves.
+    expect(linedUp({ x: 100, y: 10, w: 60, h: 60 }, rooms, "x", "x", movingEdges("e"))).toBe(false);
+  });
+
+  it("pulls the nearest edge within reach, and nothing beyond it", () => {
+    expect(pullToEdges({ x: 103, y: 10, w: 60, h: 60 }, rooms, "x", 6)).toEqual({ dx: -3, dy: null });
+    expect(pullToEdges({ x: 110, y: 10, w: 60, h: 60 }, rooms, "x", 6)).toEqual({ dx: null, dy: null });
+  });
+
+  it("leaves a room the grid already lines up", () => {
+    // Let go at 103: the grid puts it at 100, right against the kitchen, so the magnet stays out of it.
+    const raw = { x: 133 - 2, y: 10, w: 60, h: 60 };
+    expect(magnet({ ...raw, x: 103 }, { ...raw, x: 100 }, rooms, "x", 6).dx).toBeNull();
+    // Let go two short of the hall's off-grid wall: the grid would miss it, the magnet doesn't.
+    expect(magnet(raw, { ...raw, x: 130 }, rooms, "x", 6).dx).toBeCloseTo(2);
+    // Well clear of every edge, the grid decides.
+    expect(magnet({ ...raw, x: 150 }, { ...raw, x: 150 }, rooms, "x", 6).dx).toBeNull();
+  });
+
+  it("draws shared walls and lined-up edges", () => {
+    const guides = guidesFor({ x: 100, y: 0, w: 60, h: 80 }, rooms, "x");
+    expect(guides).toContainEqual({ axis: "x", at: 100, from: 0, to: 80, kind: "wall", side: "mixed" });
+    expect(guides).toContainEqual({ axis: "y", at: 0, from: -16, to: 176, kind: "edge", side: "low" });
+    expect(guides).toContainEqual({ axis: "y", at: 80, from: -16, to: 176, kind: "edge", side: "high" });
+  });
+
+  it("only guides the edges a resize moves", () => {
+    // Pulling the bottom edge: the left edge lining up with the kitchen doesn't count.
+    expect(guidesFor({ x: 0, y: 100, w: 60, h: 50 }, rooms, "x", movingEdges("s"))).toEqual([]);
+    expect(guidesFor({ x: 0, y: 100, w: 60, h: 50 }, rooms, "x").length).toBeGreaterThan(0);
+  });
+
+  it("runs an edge through a shared wall on the same line", () => {
+    // Next to the kitchen with an office below: its bottom is a wall shared with the
+    // office and also lines up with the kitchen's bottom, on the same line.
+    const office = { id: "o", name: "Office", rect: { x: 100, y: 80, w: 60, h: 60 } };
+    const guides = guidesFor({ x: 100, y: 0, w: 60, h: 80 }, [...rooms, office], "x").filter((g) => g.axis === "y" && g.at === 80);
+    expect(guides.map((g) => [g.kind, g.side])).toEqual([
+      ["edge", "mixed"],
+      ["wall", "mixed"],
+    ]);
+  });
+
+  it("joins guides along the same line", () => {
+    const g = { axis: "y" as const, at: 0, kind: "edge" as const, side: "low" as const };
+    expect(mergeGuides([{ ...g, from: 50, to: 120 }, { ...g, from: 0, to: 60 }, { ...g, from: 200, to: 220 }])).toEqual([
+      { ...g, from: 0, to: 120 },
+      { ...g, from: 200, to: 220 },
+    ]);
   });
 });

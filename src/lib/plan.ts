@@ -366,3 +366,159 @@ export function freeSpot(rooms: RoomShape[], size = NEW_ROOM): Rect {
   if (!area) return { x: 0, y: 0, ...size };
   return { x: snap(area.x + area.w), y: snap(area.y), ...size };
 }
+
+// Snapping: a dropped room goes on the grid, and a gentle magnet lines it up
+// with a wall or edge it lands just short of. Dotted guide lines show what it
+// will line up with before it is let go.
+
+/** Which edges of a room a drag moves: all four for a move, one or two for a resize. */
+export interface Edges {
+  left: boolean;
+  right: boolean;
+  top: boolean;
+  bottom: boolean;
+}
+
+export function movingEdges(handle: Handle | null): Edges {
+  if (!handle) return { left: true, right: true, top: true, bottom: true };
+  return { left: handle.includes("w"), right: handle.includes("e"), top: handle.includes("n"), bottom: handle.includes("s") };
+}
+
+type Axis = "x" | "y";
+
+/** Span of a rectangle on one axis. */
+const span = (r: Rect, axis: Axis): [number, number] => (axis === "x" ? [r.x, r.x + r.w] : [r.y, r.y + r.h]);
+const across = (axis: Axis): Axis => (axis === "x" ? "y" : "x");
+const same = (a: number, b: number) => Math.abs(a - b) < 0.01;
+
+/** The moving edges on one axis: the low one (left or top) and the high one, or false where it stays. */
+function moving(rect: Rect, axis: Axis, edges: Edges): [number | false, number | false] {
+  const [lo, hi] = span(rect, axis);
+  return axis === "x" ? [edges.left && lo, edges.right && hi] : [edges.top && lo, edges.bottom && hi];
+}
+
+/** Whether a moving edge of `rect` already lines up with an edge of another room on this axis. */
+export function linedUp(rect: Rect, rooms: RoomShape[], except: string, axis: Axis, edges = movingEdges(null)): boolean {
+  const [lo, hi] = moving(rect, axis, edges);
+  return rooms.some((room) => {
+    if (room.id === except) return false;
+    const [olo, ohi] = span(room.rect, axis);
+    return [lo, hi].some((edge) => edge !== false && (same(edge, olo) || same(edge, ohi)));
+  });
+}
+
+/**
+ * How far to shift the moving edges on each axis so the nearest one lands on
+ * another room's edge, if one is within `reach`; null on an axis where none is.
+ * A wall the two rooms would share wins a tie.
+ */
+export function pullToEdges(rect: Rect, rooms: RoomShape[], except: string, reach: number, edges = movingEdges(null)) {
+  const best = (axis: Axis) => {
+    const [edgeLo, edgeHi] = moving(rect, axis, edges);
+    const [plo, phi] = span(rect, across(axis));
+    let pick: { delta: number; wall: boolean } | null = null;
+    for (const room of rooms) {
+      if (room.id === except) continue;
+      const [olo, ohi] = span(room.rect, axis);
+      const [oplo, ophi] = span(room.rect, across(axis));
+      const facing = Math.min(phi, ophi) > Math.max(plo, oplo);
+      const tries: [number | false, number, boolean][] = [
+        [edgeLo, ohi, facing],
+        [edgeHi, olo, facing],
+        [edgeLo, olo, false],
+        [edgeHi, ohi, false],
+      ];
+      for (const [edge, target, wall] of tries) {
+        if (edge === false) continue;
+        const delta = target - edge;
+        if (Math.abs(delta) > reach) continue;
+        const closer = !pick || Math.abs(delta) < Math.abs(pick.delta) - 1e-6;
+        const tie = pick && Math.abs(Math.abs(delta) - Math.abs(pick.delta)) <= 1e-6 && wall && !pick.wall;
+        if (closer || tie) pick = { delta, wall };
+      }
+    }
+    return pick ? pick.delta : null;
+  };
+  return { dx: best("x"), dy: best("y") };
+}
+
+/**
+ * The gentle magnet: on each axis where the grid alone doesn't line the room
+ * up with anything, how far to shift it from where it was let go so it does,
+ * if an edge is within `reach`. Where the grid already lines it up, the
+ * person put it there, so the magnet leaves that axis alone (null).
+ */
+export function magnet(raw: Rect, grid: Rect, rooms: RoomShape[], except: string, reach: number, edges = movingEdges(null)) {
+  const pull = pullToEdges(raw, rooms, except, reach, edges);
+  return {
+    dx: linedUp(grid, rooms, except, "x", edges) ? null : pull.dx,
+    dy: linedUp(grid, rooms, except, "y", edges) ? null : pull.dy,
+  };
+}
+
+/** A dotted line to draw while dragging: a wall the room will share, or an edge it will line up with. */
+export interface Guide {
+  /** "x" is a vertical line at x = at; "y" a horizontal one at y = at. */
+  axis: Axis;
+  at: number;
+  from: number;
+  to: number;
+  kind: "wall" | "edge";
+  /** For an edge: whether the rooms line up on their low sides (left or top), high sides, or one's low with the other's high. */
+  side: "low" | "high" | "mixed";
+}
+
+/**
+ * The walls `rect` shares with other rooms, and the edges it lines up with,
+ * each reaching `margin` past both rooms. Only the edges a drag moves count.
+ */
+export function guidesFor(rect: Rect, rooms: RoomShape[], except: string, edges = movingEdges(null), margin = 16): Guide[] {
+  const guides: Guide[] = [];
+  for (const room of rooms) {
+    if (room.id === except) continue;
+    for (const axis of ["x", "y"] as const) {
+      const [lo, hi] = moving(rect, axis, edges);
+      const [olo, ohi] = span(room.rect, axis);
+      const [plo, phi] = span(rect, across(axis));
+      const [oplo, ophi] = span(room.rect, across(axis));
+      const facing = Math.min(phi, ophi) > Math.max(plo, oplo);
+      const pairs: [number | false, number, Guide["side"], boolean][] = [
+        [lo, ohi, "mixed", true],
+        [hi, olo, "mixed", true],
+        [lo, olo, "low", false],
+        [hi, ohi, "high", false],
+      ];
+      for (const [edge, target, side, meets] of pairs) {
+        if (edge === false || !same(edge, target)) continue;
+        if (meets && facing) {
+          guides.push({ axis, at: target, from: Math.max(plo, oplo), to: Math.min(phi, ophi), kind: "wall", side });
+        } else {
+          guides.push({ axis, at: target, from: Math.min(plo, oplo) - margin, to: Math.max(phi, ophi) + margin, kind: "edge", side });
+        }
+      }
+    }
+  }
+  // An edge on the same line as a shared wall runs through the wall's gap,
+  // so the two read as one line rather than two side by side.
+  const walls = guides.filter((g) => g.kind === "wall");
+  for (const g of guides) {
+    if (g.kind === "edge" && walls.some((w) => w.axis === g.axis && same(w.at, g.at))) g.side = "mixed";
+  }
+  return mergeGuides(guides);
+}
+
+/**
+ * Joins guides of the same kind that run along the same line into one, so
+ * overlapping guides draw as one line instead of several out of step.
+ */
+export function mergeGuides(guides: Guide[]): Guide[] {
+  const merged: Guide[] = [];
+  for (const g of [...guides].sort((a, b) => a.from - b.from)) {
+    const into = merged.find(
+      (m) => m.kind === g.kind && m.axis === g.axis && m.side === g.side && same(m.at, g.at) && g.from <= m.to + 0.01,
+    );
+    if (into) into.to = Math.max(into.to, g.to);
+    else merged.push({ ...g });
+  }
+  return merged;
+}

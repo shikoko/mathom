@@ -36,12 +36,16 @@
     focusArea,
     frame,
     grow,
+    guidesFor,
     lerpRect,
+    magnet,
     moveRect,
+    movingEdges,
     overlapping,
     points,
     projector,
     resizeRect,
+    type Guide,
     type Handle,
     type Orbit,
     union,
@@ -88,6 +92,8 @@
   const LIFT = 20;
   const THICK = 6;
   const INSET = 4;
+  /** Let go this many pixels short of another room's edge, a room is pulled onto it. */
+  const MAGNET = 6;
   const PAD = 24;
   const EMPTY: Rect = { x: 0, y: 0, w: 620, h: 400 };
   const uid = Math.random().toString(36).slice(2, 8);
@@ -109,6 +115,8 @@
     moved: boolean;
     /** The rooms it would overlap if dropped now. */
     blocked: RoomShape[];
+    /** How far the magnet would shift it on each axis, if at all, when let go. */
+    pull: { dx: number | null; dy: number | null };
   }
   type Drag = RoomDrag | { kind: "pin"; id: string; room: Rect; from: Point; point: Point; start: Point; moved: boolean };
   let drag = $state<Drag | null>(null);
@@ -365,12 +373,21 @@
 
   function roomDrag(id: string, handle: Handle | null, from: Rect, start: Point): RoomDrag {
     settling = null;
-    return { kind: "room", id, handle, from, rect: from, start, dx: 0, dy: 0, moved: false, blocked: [] };
+    return { kind: "room", id, handle, from, rect: from, start, dx: 0, dy: 0, moved: false, blocked: [], pull: { dx: null, dy: null } };
   }
 
-  /** Where a dragged room lands: on the grid. */
+  /** The room dragged by (dx, dy), on the grid, or off it with a step of 0. */
+  const dragged = (d: RoomDrag, dx: number, dy: number, step?: number) =>
+    d.handle ? resizeRect(d.from, d.handle, dx, dy, step) : moveRect(d.from, dx, dy, step);
+
+  /** Where a dragged room lands: on the grid, or on the edge the magnet pulls it to. */
   function landing(d: RoomDrag): Rect {
-    return d.handle ? resizeRect(d.from, d.handle, d.dx, d.dy) : moveRect(d.from, d.dx, d.dy);
+    const grid = dragged(d, d.dx, d.dy);
+    if (d.pull.dx === null && d.pull.dy === null) return grid;
+    const pulled = dragged(d, d.dx + (d.pull.dx ?? 0), d.dy + (d.pull.dy ?? 0), 0);
+    const x = d.pull.dx !== null ? pulled : grid;
+    const y = d.pull.dy !== null ? pulled : grid;
+    return { x: x.x, w: x.w, y: y.y, h: y.h };
   }
 
   function grabHandle(event: PointerEvent, handle: Handle) {
@@ -392,7 +409,8 @@
     if (drag.kind === "room") {
       drag.dx = dx;
       drag.dy = dy;
-      drag.rect = drag.handle ? resizeRect(drag.from, drag.handle, dx, dy, 0) : moveRect(drag.from, dx, dy, 0);
+      drag.rect = dragged(drag, dx, dy, 0);
+      drag.pull = magnet(drag.rect, dragged(drag, dx, dy), rooms, drag.id, MAGNET * unit, movingEdges(drag.handle));
       drag.blocked = overlapping(landing(drag), rooms, drag.id);
     } else {
       drag.point = clampPoint({ x: drag.from.x + dx, y: drag.from.y + dy }, drag.room);
@@ -449,6 +467,24 @@
   }
 
   const handleRoom = $derived(settled ? shown.find((r) => r.id === selected) : undefined);
+
+  /** While a room is dragged, what it will line up with where it lands; nothing while it can't land. */
+  const guides = $derived.by(() => {
+    if (drag?.kind !== "room" || !drag.moved || drag.blocked.length > 0) return [];
+    return guidesFor(landing(drag), rooms, drag.id, movingEdges(drag.handle));
+  });
+  /** A guide's line, moved onto the tiles' drawn edges when both rooms line up on the same side. */
+  function guideLine(g: Guide) {
+    const at = g.at + (g.kind === "wall" ? 0 : g.side === "low" ? INSET : g.side === "high" ? -INSET : 0);
+    const [from, to] = g.kind === "wall" ? [g.from + INSET, g.to - INSET] : [g.from, g.to];
+    return g.axis === "x" ? { x1: at, y1: from, x2: at, y2: to } : { x1: from, y1: at, x2: to, y2: at };
+  }
+  /** Dots every few pixels, all on one grid, so lines that meet or cross keep their dots in step. */
+  function dotted(g: Guide) {
+    const step = 6 * unit;
+    const from = g.kind === "wall" ? g.from + INSET : g.from;
+    return { "stroke-dasharray": `0 ${step}`, "stroke-dashoffset": ((from % step) + step) % step };
+  }
 
   const tinted = $derived(rooms.flatMap((room) => (roomHue(room.color) ? [{ id: room.id, hue: roomHue(room.color)! }] : [])));
 </script>
@@ -549,6 +585,14 @@
           </g>
         </g>
       {/each}
+
+      {#if guides.length > 0}
+        <g class="guides" transform={view.matrix(0)}>
+          {#each guides as g, n (n)}
+            <line class={g.kind} {...guideLine(g)} {...dotted(g)} stroke-width={(g.kind === "wall" ? 3.2 : 2) * unit} />
+          {/each}
+        </g>
+      {/if}
     </svg>
 
     {#each visibleLabels as room (room.id)}
@@ -970,5 +1014,20 @@
   .handle.ne,
   .handle.sw {
     cursor: nesw-resize;
+  }
+
+  /* Dotted guides: round dots, never dashes, so every line reads as dots end to end. */
+  .guides line {
+    fill: none;
+    stroke-linecap: round;
+    pointer-events: none;
+  }
+
+  .guides .wall {
+    stroke: var(--accent);
+  }
+
+  .guides .edge {
+    stroke: color-mix(in oklab, var(--accent) 75%, transparent);
   }
 </style>
