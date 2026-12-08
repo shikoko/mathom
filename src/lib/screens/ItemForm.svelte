@@ -65,6 +65,10 @@
   /** Photos and files to take off the item when it's saved. */
   let dropped = $state<string[]>([]);
   let menu = $state(false);
+  /** The menu opens upwards when there's more room above the button than below it. */
+  let menuUp = $state(false);
+  let menuMax = $state<number>();
+  let menuEl = $state<HTMLDivElement>();
   let error = $state("");
   let saving = $state(false);
   let nameInput = $state<HTMLInputElement>();
@@ -296,6 +300,28 @@
     }
   }
 
+  async function toggleMenu(event: MouseEvent) {
+    if (menu) {
+      menu = false;
+      return;
+    }
+    const trigger = event.currentTarget as HTMLElement;
+    menuUp = false;
+    menuMax = undefined;
+    menu = true;
+    await tick();
+    if (!menuEl) return;
+    // Room between the button and the edges of the scrolling page.
+    const button = trigger.getBoundingClientRect();
+    const page = (menuEl.closest("main") ?? document.documentElement).getBoundingClientRect();
+    const gap = 6 + 12;
+    const below = page.bottom - button.bottom - gap;
+    const above = button.top - page.top - gap;
+    const height = menuEl.offsetHeight;
+    menuUp = height > below && above > below;
+    if (height > Math.max(above, below)) menuMax = Math.max(above, below);
+  }
+
   function closeMenu(event: MouseEvent) {
     if (menu && !(event.target as Element).closest(".add-field")) menu = false;
   }
@@ -427,11 +453,11 @@
         </div>
 
         <div class="add-field">
-          <button type="button" class="btn" aria-expanded={menu} onclick={() => (menu = !menu)}>
+          <button type="button" class="btn" aria-expanded={menu} onclick={toggleMenu}>
             <Icon name="plus" />Add field
           </button>
           {#if menu}
-            <div class="menu" role="menu">
+            <div class="menu" class:up={menuUp} role="menu" bind:this={menuEl} style:max-height={menuMax ? `${menuMax}px` : null}>
               {#if shown.length < BUILTINS.length}
                 <div class="menu-label">Details</div>
                 <div class="choices">
@@ -852,6 +878,12 @@
     border-radius: var(--radius-l);
     background: var(--surface-3);
     box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+    overflow-y: auto;
+  }
+
+  .menu.up {
+    top: auto;
+    bottom: calc(100% + 6px);
   }
 
   .menu-label {
