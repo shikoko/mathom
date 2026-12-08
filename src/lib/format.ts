@@ -12,6 +12,13 @@ export function plural(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
+/** "A", "A and B", "A, B and C", or "A, B and 2 more" past `max` names. */
+export function nameList(names: string[], max = 3): string {
+  const shown = names.length > max ? [...names.slice(0, max - 1), `${names.length - max + 1} more`] : names;
+  if (shown.length < 2) return shown.join("");
+  return `${shown.slice(0, -1).join(", ")} and ${shown[shown.length - 1]}`;
+}
+
 export function money(cents: number | null, currency: string, locale?: string): string {
   if (cents === null) return "";
   const whole = cents % 100 === 0;

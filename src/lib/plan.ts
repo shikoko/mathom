@@ -278,6 +278,11 @@ export function collides(rect: Rect, rooms: RoomShape[], except?: string): boole
   return rooms.some((room) => room.id !== except && overlaps(rect, room.rect));
 }
 
+/** The rooms `rect` would overlap, other than the one with id `except`. */
+export function overlapping(rect: Rect, rooms: RoomShape[], except?: string): RoomShape[] {
+  return rooms.filter((room) => room.id !== except && overlaps(rect, room.rect));
+}
+
 /** A step of the way from one rectangle to another, for easing a room into place. */
 export function lerpRect(from: Rect, to: Rect, t: number): Rect {
   const mix = (a: number, b: number) => a + (b - a) * t;
