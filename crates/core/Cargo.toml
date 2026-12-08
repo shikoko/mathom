@@ -2,6 +2,7 @@
 name = "mathom-core"
 description = "Storage, search and domain logic for Mathom, independent of the desktop shell."
 version.workspace = true
+license.workspace = true
 edition.workspace = true
 publish = false
 
