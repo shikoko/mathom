@@ -4,7 +4,6 @@
     | "home"
     | "list"
     | "search"
-    | "bell"
     | "plus"
     | "back"
     | "more"
@@ -42,8 +41,6 @@
     <circle cx="12" cy="12" r="8" /><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor" />
   {:else if name === "search"}
     <circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" />
-  {:else if name === "bell"}
-    <path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z" /><path d="M10 21h4" />
   {:else if name === "plus"}
     <path d="M12 5v14M5 12h14" />
   {:else if name === "back"}
