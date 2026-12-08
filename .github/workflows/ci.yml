@@ -2,8 +2,10 @@ name: CI
 
 on:
   push:
-    branches: [main, develop]
+    branches: [main]
   pull_request:
+  # develop calls this from develop.yml when its caches need refreshing.
+  workflow_call:
 
 concurrency:
   group: ci-${{ github.ref }}
