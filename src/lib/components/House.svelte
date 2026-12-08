@@ -48,6 +48,8 @@
     /** The room the camera moves in on. */
     focus?: string | null;
     onpick?: (roomId: string) => void;
+    /** Makes the furniture names in the room in focus buttons. */
+    onpinpick?: (pinId: string) => void;
     /** The flat floor-plan editor. */
     editing?: boolean;
     /** The room being edited. */
@@ -64,6 +66,7 @@
     labels = "none",
     focus = null,
     onpick,
+    onpinpick,
     editing = false,
     selected = null,
     onselect,
@@ -220,7 +223,7 @@
 
   /** Furniture names shown beside their pins. */
   const pinLabels = $derived(
-    placedPins.filter((pin) => pin.name && (editing ? pin.roomId === selected : pin.roomId === focus && pin.on)),
+    placedPins.filter((pin) => pin.name && pin.roomId === (editing ? selected : focus)),
   );
 
   function pick(event: MouseEvent) {
@@ -407,7 +410,16 @@
 
     {#each pinLabels as pin (pin.id)}
       {@const at = screen(pin.x, pin.y, lift(pin.roomId))}
-      {#if pin.href && !editing}
+      {#if onpinpick && !editing}
+        <button
+          class="pin-name"
+          class:on={pin.on}
+          aria-pressed={!!pin.on}
+          style:left="{at.left}px"
+          style:top="{at.top}px"
+          onclick={() => onpinpick(pin.id)}>{pin.name}</button
+        >
+      {:else if pin.href && !editing}
         <a class="pin-name" href={pin.href} style:left="{at.left}px" style:top="{at.top}px">{pin.name}</a>
       {:else}
         <span class="pin-name still" style:left="{at.left}px" style:top="{at.top}px">{pin.name}</span>
@@ -587,8 +599,15 @@
     font-size: 11px;
   }
 
-  a.pin-name:hover {
+  a.pin-name:hover,
+  button.pin-name:hover {
     background: var(--surface-4);
+  }
+
+  .pin-name.on,
+  button.pin-name.on:hover {
+    background: var(--accent);
+    color: var(--accent-ink);
   }
 
   .handle {

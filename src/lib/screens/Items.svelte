@@ -94,7 +94,7 @@
       {#if placeId}
         Nothing stored here yet.
       {:else}
-        No items yet. <button class="link" onclick={() => app.edit()}>Add the first one</button>.
+        No items yet. <a class="link" href={paths.add()}>Add the first one</a>.
       {/if}
     </div>
   {:else if items && view === "gallery"}

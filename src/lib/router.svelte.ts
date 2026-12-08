@@ -5,19 +5,24 @@ export type Route =
   | { name: "home" }
   | { name: "items"; placeId: string | null }
   | { name: "item"; id: string }
+  | { name: "add"; placeId: string | null }
+  | { name: "edit"; id: string }
   | { name: "search"; query: string }
   | { name: "places" }
   | { name: "renewals" };
 
 export function parse(hash: string): Route {
   const [path, query = ""] = hash.replace(/^#\/?/, "").split("?");
-  const [screen, id] = path.split("/");
+  const [screen, id, action] = path.split("/");
   const params = new URLSearchParams(query);
   switch (screen) {
     case "items":
       return { name: "items", placeId: params.get("place") };
     case "item":
-      return id ? { name: "item", id: decodeURIComponent(id) } : { name: "items", placeId: null };
+      if (!id) return { name: "items", placeId: null };
+      return action === "edit" ? { name: "edit", id: decodeURIComponent(id) } : { name: "item", id: decodeURIComponent(id) };
+    case "add":
+      return { name: "add", placeId: params.get("place") };
     case "search":
       return { name: "search", query: params.get("q") ?? "" };
     case "places":
@@ -45,6 +50,8 @@ export const paths = {
   home: () => "#/",
   items: (placeId?: string | null) => (placeId ? `#/items?place=${encodeURIComponent(placeId)}` : "#/items"),
   item: (id: string) => `#/item/${encodeURIComponent(id)}`,
+  add: (placeId?: string | null) => (placeId ? `#/add?place=${encodeURIComponent(placeId)}` : "#/add"),
+  edit: (id: string) => `#/item/${encodeURIComponent(id)}/edit`,
   search: (query = "") => (query ? `#/search?q=${encodeURIComponent(query)}` : "#/search"),
   places: () => "#/places",
   renewals: () => "#/renewals",
@@ -52,6 +59,11 @@ export const paths = {
 
 export function go(href: string) {
   location.hash = href.replace(/^#/, "");
+}
+
+/** Goes to `href` in place of the current screen, so Back skips it. */
+export function swap(href: string) {
+  location.replace(href);
 }
 
 /** Updates the address bar without a new history step or a re-render. */

@@ -26,7 +26,9 @@
         <kbd class="mono">/</kbd>
       </a>
     {/if}
-    <button class="btn primary" onclick={onAdd} aria-keyshortcuts={mac ? "Meta+N" : "Control+N"}>Add item</button>
+    {#if router.current.name !== "add" && router.current.name !== "edit"}
+      <button class="btn primary" onclick={onAdd} aria-keyshortcuts={mac ? "Meta+N" : "Control+N"}>Add item</button>
+    {/if}
   </div>
 </header>
 

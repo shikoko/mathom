@@ -10,8 +10,10 @@ import type {
   AttachmentKind,
   Crumb,
   Item,
+  ItemField,
   ItemInput,
   ItemSummary,
+  PickedFile,
   Place,
   PlaceKind,
 } from "./types";
@@ -84,6 +86,7 @@ class Library {
     sample.items.forEach((s, n) => {
       const item = s as typeof s & Partial<Record<"from" | "serial" | "notes", string>> & {
         warrantyInDays?: number;
+        fields?: ItemField[];
       };
       const warranty = item.warrantyInDays;
       const created = new Date(Date.now() - item.addedDaysAgo * 86_400_000 - n * 60_000).toISOString();
@@ -102,6 +105,7 @@ class Library {
             : isoDate(new Date(today.getFullYear(), today.getMonth(), today.getDate() + warranty)),
         notes: item.notes ?? null,
         tags: item.tags ?? [],
+        fields: item.fields ?? [],
         createdAt: created,
         updatedAt: created,
         photos: [],
@@ -208,6 +212,7 @@ class Library {
       serial: item.serial,
       notes: item.notes,
       updatedAt: item.updatedAt,
+      fields: item.fields.map((f) => ({ ...f })),
       photos: [...item.photos],
       files: [...item.files],
     };
@@ -239,6 +244,23 @@ class Library {
       warrantyUntil: text(input.warrantyUntil),
       notes: text(input.notes),
       tags,
+      fields: (input.fields ?? []).flatMap((field) => {
+        const label = field.label.trim();
+        let value = field.value.trim();
+        if (!value) return [];
+        if (!label) throw "Give each field a name.";
+        if (field.kind === "number") {
+          value = value.replace(/\s/g, "");
+          value = value.includes(".") ? value.replace(/,/g, "") : value.replace(",", ".");
+          if (!Number.isFinite(Number(value))) throw `${label} should be a number.`;
+        }
+        if (field.kind === "date" && !/^\d{4}-\d{2}-\d{2}$/.test(value)) throw `${label} should be a date like 2024-02-12.`;
+        if (field.kind === "link") {
+          if (!value.includes("://")) value = `https://${value}`;
+          if (!/^https?:\/\/\S+$/i.test(value)) throw `${label} should be a web address.`;
+        }
+        return [{ label, kind: field.kind, value }];
+      }),
     };
   }
 
@@ -247,6 +269,9 @@ class Library {
 }
 
 const lib = new Library();
+
+/** Files picked in the preview, by the URL handed out for them. */
+const picked = new Map<string, File>();
 
 function pickFiles(kind: AttachmentKind): Promise<File[]> {
   return new Promise((resolve) => {
@@ -383,18 +408,26 @@ export const mockApi: Api = {
     lib.items = lib.items.filter((i) => i.id !== id);
   },
 
-  async pickAndAttach(itemId, kind) {
+  async pickFiles(kind) {
+    return (await pickFiles(kind)).map((file): PickedFile => {
+      const url = URL.createObjectURL(file);
+      picked.set(url, file);
+      return { path: url, name: file.name, url };
+    });
+  },
+
+  async attach(itemId, kind, files) {
     const item = lib.find(itemId);
-    const files = await pickFiles(kind);
-    if (files.length === 0) return null;
-    for (const file of files) {
+    for (const { path } of files) {
+      const file = picked.get(path);
+      if (!file) continue;
       const attachment: Attachment = {
         id: newId(),
         itemId,
         kind,
         label: kind === "file" && /receipt|invoice/i.test(file.name) ? "Receipt" : null,
         fileName: file.name,
-        path: URL.createObjectURL(file),
+        path,
         mime: file.type || null,
         size: file.size,
         createdAt: now(),
@@ -402,6 +435,10 @@ export const mockApi: Api = {
       (kind === "photo" ? item.photos : item.files).push(attachment);
     }
     return lib.detail(itemId);
+  },
+
+  async openLink(url) {
+    window.open(url, "_blank", "noopener");
   },
 
   async removeAttachment(id) {
@@ -425,7 +462,16 @@ export const mockApi: Api = {
       .map((item) => {
         const path = lib.path(item.placeId).filter((c) => c.kind !== "home");
         const all = words(
-          [item.name, ...item.tags, ...path.map((c) => c.name), item.notes, item.serial, item.purchasedFrom, item.warrantyUntil ? "warranty" : ""]
+          [
+            item.name,
+            ...item.tags,
+            ...path.map((c) => c.name),
+            item.notes,
+            item.serial,
+            item.purchasedFrom,
+            item.warrantyUntil ? "warranty" : "",
+            ...item.fields.map((f) => `${f.label} ${f.value}`),
+          ]
             .filter(Boolean)
             .join(" "),
         );

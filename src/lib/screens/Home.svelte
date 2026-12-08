@@ -237,7 +237,7 @@
   }
 
   function onkeydown(event: KeyboardEvent) {
-    if (event.key !== "Escape" || event.defaultPrevented || app.editor.open) return;
+    if (event.key !== "Escape" || event.defaultPrevented) return;
     if ((event.target as HTMLElement).closest("input, textarea, select")) return;
     if (editing) {
       if (selected) selected = null;
