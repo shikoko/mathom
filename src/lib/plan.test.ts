@@ -21,6 +21,7 @@ import {
   levelCode,
   levelsOf,
   moveRect,
+  nameSpot,
   movingEdges,
   overlapping,
   overlaps,
@@ -231,6 +232,30 @@ describe("plan editor", () => {
     const rooms = layoutRooms([place({ id: "a", kind: "room", name: "A", rect })]);
     expect(freeSpot(rooms)).toEqual({ x: 300, y: 100, w: 160, h: 140 });
     expect(freeSpot([])).toEqual({ x: 0, y: 0, w: 160, h: 140 });
+  });
+});
+
+describe("room names in the editor", () => {
+  const name = { w: 60, h: 24 };
+
+  it("sit in the middle of a room with space around them", () => {
+    expect(nameSpot({ w: 200, h: 120 }, name)).toEqual({ x: 100, y: 60, turned: false, above: false });
+  });
+
+  it("turn to run up a narrow room, clear of its side handles", () => {
+    const spot = nameSpot({ w: 60, h: 200 }, name);
+    expect(spot).toEqual({ x: 30, y: 100, turned: true, above: false });
+  });
+
+  it("move to one side of a long, low room, clear of the handles in the middle", () => {
+    const spot = nameSpot({ w: 240, h: 40 }, name);
+    expect(spot).toEqual({ x: 60, y: 20, turned: false, above: false });
+  });
+
+  it("go above a room too small to hold them", () => {
+    const spot = nameSpot({ w: 45, h: 80 }, name);
+    expect(spot.above).toBe(true);
+    expect(spot.y + name.h / 2).toBeLessThan(-14);
   });
 });
 

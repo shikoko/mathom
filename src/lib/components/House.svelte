@@ -41,6 +41,7 @@
     magnet,
     moveRect,
     movingEdges,
+    nameSpot,
     overlapping,
     points,
     projector,
@@ -291,6 +292,24 @@
 
   function labelAt(room: RoomShape) {
     return screen(room.rect.x + room.rect.w / 2, room.rect.y + room.rect.h / 2, lift(room.id) + 10);
+  }
+
+  /** How wide each room's name is drawn, so the editor can find it a spot. */
+  let nameWidths = $state<Record<string, number>>({});
+
+  /**
+   * Where a room's name goes. In the flat editor it keeps clear of the resize
+   * handles: turned along a narrow room, to one side of a long one, or, for
+   * the selected room when nothing else fits, above it.
+   */
+  function nameAt(room: RoomShape, blocked: boolean) {
+    if (!settled || blocked) return { ...labelAt(room), turned: false };
+    const t = tile(room.rect);
+    const corner = screen(t.x, t.y);
+    const width = nameWidths[room.id] ?? room.name.length * 7 + 16;
+    const spot = nameSpot({ w: t.w / unit, h: t.h / unit }, { w: width, h: 24 });
+    if (spot.above && room.id !== selected) return { ...labelAt(room), turned: false };
+    return { left: corner.left + spot.x, top: corner.top + spot.y, turned: spot.turned };
   }
 
   const visibleLabels = $derived(
@@ -616,15 +635,22 @@
         >
       {:else}
         {@const blocked = drag?.kind === "room" && drag.id === room.id ? drag.blocked : []}
+        {@const spot = editing ? nameAt(room, blocked.length > 0) : { ...at, turned: false }}
         <span
           class="name"
           class:up
           class:bad={blocked.length > 0}
           class:still={editing}
-          style:left="{at.left}px"
-          style:top="{at.top}px"
+          class:turned={spot.turned}
+          style:left="{spot.left}px"
+          style:top="{spot.top}px"
           style:--morph-name="room-{room.id}"
-          >{blocked.length > 0 ? `Overlaps ${nameList(blocked.map((r) => r.name))}` : room.name}</span
+          bind:offsetWidth={
+            null,
+            (w) => {
+              if (w && blocked.length === 0) nameWidths[room.id] = w;
+            }
+          }>{blocked.length > 0 ? `Overlaps ${nameList(blocked.map((r) => r.name))}` : room.name}</span
         >
       {/if}
     {/each}
@@ -918,15 +944,20 @@
     color: var(--accent-ink);
   }
 
-  /* The warning sits above every other room's name. */
+  /* The warning sits above every other room's name, and the handles. */
   .name.bad {
-    z-index: 2;
+    z-index: 3;
     background: var(--danger);
     color: var(--bg);
   }
 
   .still {
     pointer-events: none;
+  }
+
+  /* Up a narrow room, the name reads bottom to top, like on a drawn plan. */
+  .name.turned {
+    transform: translate(-50%, -50%) rotate(-90deg);
   }
 
   .pin-name {
@@ -958,6 +989,8 @@
   .handle {
     --ink: var(--text-strong);
     position: absolute;
+    /* Above every room's name, so a name never hides one. */
+    z-index: 2;
     width: 26px;
     height: 26px;
     margin: -13px 0 0 -13px;
