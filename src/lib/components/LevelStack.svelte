@@ -7,8 +7,7 @@
   // named under the house already. Click a level or its code, scroll over
   // the stack, or use the arrow keys to move between levels. In the plan
   // editor the stack also has a faint spare level above and below it, for
-  // adding a level there.
-  import type { Snippet } from "svelte";
+  // adding a level there, and a level's name is changed on its tag.
   import type { Place } from "../api";
   import { app } from "../app.svelte";
   import { DEFAULT_ORBIT, bounds, fitLevel, groundIndex, layoutRooms, levelCode, points, projector, type RoomShape } from "../plan";
@@ -22,21 +21,81 @@
     current,
     onpick,
     onadd,
-    adding = null,
-    namer,
+    onrename,
+    renaming = $bindable(null),
   }: {
     /** Lowest first. A home without levels is drawn as one ground floor. */
     levels: Place[];
     places: Place[];
     current: string | null;
     onpick: (levelId: string) => void;
-    /** Shows the spare levels, for adding a level above the top one or below the bottom one. */
-    onadd?: (where: Where) => void;
-    /** The spare level a new level is being named on. */
-    adding?: Where | null;
-    /** The field that names it, shown in place of that spare level's tag. */
-    namer?: Snippet<[Where]>;
+    /**
+     * Shows the spare levels, for adding a level above the top one or below
+     * the bottom one: it's named on the spare level's tag.
+     */
+    onadd?: (where: Where, name: string) => void;
+    /** Lets a level be renamed on its tag. The ground floor of a home without levels has the id "". */
+    onrename?: (levelId: string, name: string) => void;
+    /** The level being renamed, if any. */
+    renaming?: string | null;
   } = $props();
+
+  /** The spare level a new level is being named on, and what's typed in a name so far. */
+  let naming = $state<Where | null>(null);
+  let draft = $state("");
+
+  function startNaming(where: Where) {
+    naming = where;
+    renaming = null;
+    draft = "";
+  }
+
+  // Whoever asks for a level to be renamed, its tag starts with its name.
+  let renamed: string | null = null;
+  $effect(() => {
+    if (renaming === renamed) return;
+    renamed = renaming;
+    if (renaming === null) return;
+    naming = null;
+    draft = shown.find((l) => l.id === renaming)?.name ?? "";
+  });
+
+  /** Saves what's typed: a new level on the spare one, or a level's new name. */
+  function commit() {
+    const name = draft.trim();
+    if (naming && name) onadd?.(naming, name);
+    if (renaming !== null) {
+      const level = shown.find((l) => l.id === renaming);
+      if (level && name && name !== level.name) onrename?.(renaming, name);
+    }
+    naming = null;
+    renaming = null;
+  }
+
+  function cancel() {
+    naming = null;
+    renaming = null;
+  }
+
+  /** Leaving a field keeps a new name; a new level's half-typed one stays open to finish. */
+  function leave() {
+    if (!draft.trim()) cancel();
+    else if (renaming !== null) commit();
+  }
+
+  function fieldKeys(event: KeyboardEvent) {
+    event.stopPropagation();
+    if (event.key === "Enter") commit();
+    else if (event.key === "Escape") cancel();
+    else return;
+    event.preventDefault();
+  }
+
+  /** A name field takes the keyboard as it appears, with the name it starts with picked. */
+  function focused(node: HTMLInputElement) {
+    node.focus();
+    requestAnimationFrame(() => node.select());
+  }
 
   /** Plan units every level is fitted into, and between one level and the next. */
   const SIZE = 400;
@@ -166,8 +225,8 @@
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
           <g
             class="floor spare"
-            class:hover={hovered === where || adding === where}
-            onclick={() => onadd?.(where)}
+            class:hover={hovered === where || naming === where}
+            onclick={() => startNaming(where)}
             onpointerenter={() => (hovered = where)}
             onpointerleave={() => (hovered = null)}
           >
@@ -196,31 +255,43 @@
     </svg>
 
     {#each shown as level, i (level.id)}
-      <button
-        class="tag"
-        class:hover={level.id === hovered}
-        class:named={spares && isCurrent(level.id)}
-        style:top="{middle(stepOf(i))}px"
-        aria-pressed={isCurrent(level.id)}
-        onclick={() => level.id && onpick(level.id)}
-        onpointerenter={() => (hovered = level.id)}
-        onpointerleave={() => (hovered = null)}
-      >
-        <span class="mono code">{levelCode(i, ground)}</span>
-        <span class="name">{level.name}</span>
-      </button>
+      {#if renaming === level.id}
+        {@render field(middle(stepOf(i)), levelCode(i, ground), `Name of ${level.name}`, level.name)}
+      {:else}
+        <!-- In the editor, clicking the level on screen (or double-clicking any) renames it. -->
+        <button
+          class="tag"
+          class:hover={level.id === hovered}
+          class:named={spares && isCurrent(level.id)}
+          style:top="{middle(stepOf(i))}px"
+          title={onrename && isCurrent(level.id) ? `Rename ${level.name}` : undefined}
+          aria-pressed={isCurrent(level.id)}
+          onclick={() => (onrename && isCurrent(level.id) ? (renaming = level.id) : level.id && onpick(level.id))}
+          ondblclick={() => onrename && (renaming = level.id)}
+          onpointerenter={() => (hovered = level.id)}
+          onpointerleave={() => (hovered = null)}
+        >
+          <span class="mono code">{levelCode(i, ground)}</span>
+          <span class="name">{level.name}</span>
+        </button>
+      {/if}
     {/each}
 
     {#if spares}
       {#each spareSteps as [where, at] (where)}
-        {#if adding === where && namer}
-          <div class="namer" style:top="{middle(at)}px">{@render namer(where)}</div>
+        {#if naming === where}
+          {@render field(
+            middle(at),
+            levelCode(where === "above" ? shown.length : -1, ground),
+            `Name of the new level ${where}`,
+            where === "above" ? "Like First floor" : "Like Basement",
+          )}
         {:else}
           <button
             class="tag add"
             class:hover={hovered === where}
             style:top="{middle(at)}px"
-            onclick={() => onadd?.(where)}
+            onclick={() => startNaming(where)}
             onpointerenter={() => (hovered = where)}
             onpointerleave={() => (hovered = null)}
           >
@@ -232,6 +303,21 @@
     {/if}
   </div>
 </nav>
+
+<!-- A name typed on a level's tag: the tag's own size and place, its code kept. -->
+{#snippet field(top: number, code: string, label: string, placeholder: string)}
+  <label class="tag field" style:top="{top}px">
+    <span class="mono code">{code}</span>
+    <input
+      bind:value={draft}
+      {placeholder}
+      aria-label={label}
+      use:focused
+      onkeydown={fieldKeys}
+      onblur={leave}
+    />
+  </label>
+{/snippet}
 
 <style>
   .stack {
@@ -375,11 +461,33 @@
     color: var(--accent);
   }
 
-  .namer {
-    position: absolute;
+  /* A tag being named: the same size and spot, with a field where the name goes. */
+  .tag.field {
     z-index: 2;
-    left: calc(100% + 2px);
-    transform: translateY(-50%);
+    align-items: center;
+    background: var(--surface-2);
+    color: var(--text-strong);
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+
+  .tag.field .code {
+    color: var(--accent);
+  }
+
+  .tag.field input {
+    width: 128px;
+    margin-left: 8px;
+    padding: 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+  }
+
+  .tag.field input::placeholder {
+    color: var(--faint);
   }
 
   .tag[aria-pressed="true"] .code {
