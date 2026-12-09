@@ -14,6 +14,10 @@
   --swatch-blue: #5d8dff;
   --swatch-violet: #a47cf4;
 
+  /* The window's close button, the same soft red in every theme. */
+  --quit: #f59a9a;
+  --quit-ink: #2b0d0d;
+
   --font: "Google Sans Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: "JetBrains Mono Variable", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 

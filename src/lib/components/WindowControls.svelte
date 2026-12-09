@@ -105,9 +105,21 @@
     background: var(--surface-3);
   }
 
+  /* Closing the window quits MATHOM, so its button is pastel red all the
+     time, not just under the pointer: it can't pass for the close button of
+     a screen. */
+  .close {
+    background: color-mix(in srgb, var(--quit) 14%, transparent);
+    color: var(--quit);
+  }
+
   .close:hover {
-    background: var(--danger);
-    color: #fff;
+    background: var(--quit);
+    color: var(--quit-ink);
+  }
+
+  .close:active {
+    background: color-mix(in srgb, var(--quit) 82%, black);
   }
 
   svg {
