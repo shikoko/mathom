@@ -106,7 +106,7 @@
     padding: 28px;
     border-radius: var(--radius-l);
     background: var(--surface-1);
-    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+    box-shadow: 0 24px 64px color-mix(in srgb, var(--shadow) 55%, transparent);
   }
 
   header {

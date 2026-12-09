@@ -15,6 +15,11 @@ export type SwatchId = (typeof SWATCHES)[number]["id"];
 
 const HEX = /^#[0-9a-f]{6}$/i;
 
+/** Where the colour picker starts for a room without a colour of its own:
+ * the Blue swatch. A room's colour is saved with the room, so it's a value
+ * here, not a theme token. */
+export const CUSTOM_START = "#5d8dff";
+
 export const isSwatch = (color: string | null | undefined): color is SwatchId =>
   SWATCHES.some((s) => s.id === color);
 

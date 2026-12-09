@@ -1037,7 +1037,7 @@
   .tile.held {
     z-index: 5;
     transition: box-shadow 200ms ease;
-    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.5);
+    box-shadow: 0 18px 40px color-mix(in srgb, var(--shadow) 50%, transparent);
     cursor: grabbing;
   }
 

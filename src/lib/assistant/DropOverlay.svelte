@@ -23,7 +23,7 @@
     z-index: 50;
     display: flex;
     padding: 24px;
-    background: rgb(10 12 17 / 0.72);
+    background: color-mix(in srgb, var(--bg) 72%, transparent);
     backdrop-filter: blur(6px);
     pointer-events: none;
     animation: in 160ms ease-out both;

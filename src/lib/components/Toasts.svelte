@@ -31,7 +31,7 @@
     padding: 12px 12px 12px 16px;
     border-radius: var(--radius-l);
     background: var(--surface-4);
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+    box-shadow: 0 12px 32px color-mix(in srgb, var(--shadow) 50%, transparent);
     font-size: 14px;
   }
 

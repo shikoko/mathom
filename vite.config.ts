@@ -21,7 +21,8 @@ export default defineConfig({
   },
   test: {
     include: ["src/**/*.test.ts", ".github/scripts/*.test.mjs"],
-    // Let tests read the theme tokens; other stylesheets stay out of tests.
-    css: { include: [/themes\.css/] },
+    // Let tests read the interface's own stylesheets (the theme tokens, and
+    // the colour checks in themes.test.ts); others stay out of tests.
+    css: { include: [/\/src\/.*\.css/] },
   },
 });
