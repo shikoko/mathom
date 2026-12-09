@@ -773,6 +773,9 @@ export const mockApi: Api = {
     if (changes.parentId && changes.parentId !== row.parentId) {
       if (lib.subtree(id).includes(changes.parentId)) throw "A place can't go inside itself.";
       lib.checkParent(row.kind, changes.parentId);
+      // Furniture's spot is on its old room's floor; in another room it takes one of its own.
+      const roomOf = (id: string) => lib.path(id).find((p) => p.kind === "room")?.id;
+      if (row.kind === "furniture" && roomOf(id) !== roomOf(changes.parentId)) row.plan = [null, null, null, null];
       row.parentId = changes.parentId;
       row.position = Math.max(-1, ...lib.children(changes.parentId).map((p) => p.position)) + 1;
     }
