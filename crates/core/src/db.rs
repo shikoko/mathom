@@ -26,6 +26,17 @@ pub fn configure(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// Checks that a library opened read-only is at the version this build
+/// knows, since it can't be brought up to date without writing to it.
+pub fn check_version(conn: &Connection) -> Result<()> {
+    let applied: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    match usize::try_from(applied).unwrap_or(0) {
+        n if n > MIGRATIONS.len() => Err(Error::TooNew),
+        n if n < MIGRATIONS.len() => Err(Error::TooOld),
+        _ => Ok(()),
+    }
+}
+
 pub fn migrate(conn: &mut Connection) -> Result<()> {
     let applied: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
     let applied = usize::try_from(applied).unwrap_or(0);

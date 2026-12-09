@@ -3,10 +3,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use chrono::{SecondsFormat, Utc};
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 
 use crate::model::{Crumb, PlaceKind, Point, Rect};
-use crate::{Result, db};
+use crate::{Error, Result, db};
 
 pub(crate) const DB_FILE: &str = "mathom.db";
 pub(crate) const FILES_DIR: &str = "files";
@@ -37,6 +37,26 @@ impl Store {
     /// in-memory copy.
     pub(crate) fn from_parts(conn: Connection, data_dir: PathBuf) -> Self {
         Store { conn, data_dir }
+    }
+
+    /// Opens an existing library only to read it, for programs beside the
+    /// app such as the server AI apps talk to. It creates nothing and can't
+    /// change anything, so it needs a library MATHOM has already made, at
+    /// the version this build knows.
+    pub fn open_read_only(data_dir: impl AsRef<Path>) -> Result<Self> {
+        let data_dir = data_dir.as_ref().to_path_buf();
+        let path = data_dir.join(DB_FILE);
+        if !path.is_file() {
+            return Err(Error::NoLibrary);
+        }
+        let conn = Connection::open_with_flags(
+            &path,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        conn.pragma_update(None, "query_only", true)?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        db::check_version(&conn)?;
+        Ok(Store { conn, data_dir })
     }
 
     pub fn data_dir(&self) -> &Path {
@@ -74,6 +94,29 @@ impl Store {
             )
             .optional()?;
         Ok(value.unwrap_or_else(|| DEFAULT_CURRENCY.to_string()))
+    }
+
+    /// Whether AI apps on this computer may read the library through
+    /// `mathom mcp`. Off until it's turned on in Settings.
+    pub fn shares_with_ai_apps(&self) -> Result<bool> {
+        let value: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT value FROM settings WHERE key = 'ai_apps'",
+                [],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(value.as_deref() == Some("on"))
+    }
+
+    pub fn set_shares_with_ai_apps(&mut self, on: bool) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO settings (key, value) VALUES ('ai_apps', ?1)
+             ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+            [if on { "on" } else { "off" }],
+        )?;
+        Ok(())
     }
 
     fn ensure_home(&self) -> Result<()> {

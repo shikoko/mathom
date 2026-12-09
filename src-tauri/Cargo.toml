@@ -17,9 +17,13 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 base64 = "0.23"
 chrono.workspace = true
+# Finds the data folder for `mathom mcp` as Tauri does for the app: the same
+# version Tauri uses.
+dirs = "7"
 futures-util = "0.3"
 keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
 mathom-core.workspace = true
+mathom-mcp.workspace = true
 reqwest = { version = "0.13", default-features = false, features = ["json", "stream", "rustls-no-provider", "system-proxy"] }
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
 serde.workspace = true

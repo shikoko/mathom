@@ -1,3 +1,4 @@
+mod ai_apps;
 mod assistant;
 mod commands;
 mod frame;
@@ -8,7 +9,7 @@ mod snap;
 mod updates;
 mod vault;
 
-use std::path::PathBuf;
+use std::process::ExitCode;
 use std::sync::Mutex;
 
 use mathom_core::Store;
@@ -27,7 +28,8 @@ pub fn run() {
         // Photos and files in the vault, decrypted while it's open.
         .register_uri_scheme_protocol("vault", vault::serve)
         .setup(|app| {
-            let data_dir = data_dir(app)?;
+            let data_dir =
+                ai_apps::data_dir().ok_or("Couldn't find this computer's data folder.")?;
             let mut store = Store::open(&data_dir)?;
             if sample_data() {
                 store.seed_sample(commands::today())?;
@@ -70,6 +72,8 @@ pub fn run() {
             commands::search,
             commands::load_sample,
             commands::clear_sample,
+            ai_apps::ai_apps,
+            ai_apps::set_ai_apps,
             frame::place_maximise,
             look::set_window_look,
             look::save_theme_file,
@@ -139,16 +143,8 @@ fn sample_data() -> bool {
     }
 }
 
-/// `MATHOM_DATA_DIR` wins. Otherwise the app's data folder, with a separate
-/// `dev` folder for debug builds so development never touches real data.
-fn data_dir(app: &tauri::App) -> tauri::Result<PathBuf> {
-    if let Some(dir) = std::env::var_os("MATHOM_DATA_DIR") {
-        return Ok(PathBuf::from(dir));
-    }
-    let base = app.path().app_data_dir()?;
-    Ok(if cfg!(debug_assertions) {
-        base.join("dev")
-    } else {
-        base
-    })
+/// `mathom mcp`: the server AI apps start to read the library. It opens no
+/// window.
+pub fn serve_ai_apps() -> ExitCode {
+    ai_apps::serve()
 }

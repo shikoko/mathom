@@ -1,7 +1,7 @@
 use chrono::{Days, NaiveDate};
 use rusqlite::params;
 
-use crate::model::Overview;
+use crate::model::{ItemSummary, Overview};
 use crate::{Result, Store};
 
 /// How far ahead "ending soon" looks.
@@ -46,5 +46,19 @@ impl Store {
             recent,
             sample: self.is_sample()?,
         })
+    }
+
+    /// Items whose warranty ends between `from` and `until`, both included,
+    /// soonest first.
+    pub fn warranties_ending(&self, from: NaiveDate, until: NaiveDate) -> Result<Vec<ItemSummary>> {
+        let index = self.place_index()?;
+        self.query_summaries(
+            &index,
+            "WHERE i.warranty_until BETWEEN ?1 AND ?2 ORDER BY i.warranty_until, i.name COLLATE NOCASE",
+            params![
+                from.format("%Y-%m-%d").to_string(),
+                until.format("%Y-%m-%d").to_string()
+            ],
+        )
     }
 }
