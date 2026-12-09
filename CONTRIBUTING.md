@@ -97,10 +97,14 @@ From the repository's folder, the same checks CI runs:
 ```sh
 pnpm check                                   # Svelte and TypeScript
 pnpm test                                    # interface logic (Vitest)
+pnpm build && pnpm test:e2e                  # the interface in a browser (Playwright)
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace                       # the core, against real SQLite
 ```
+
+`pnpm test:e2e` draws the browser preview in Chromium; the first time, get it
+with `pnpm exec playwright install chromium`.
 
 `cargo clippy` needs a built interface (or at least a `dist/` folder), because
 the desktop crate embeds it: run `pnpm build` first. The same goes for the
@@ -251,8 +255,10 @@ change to a command usually needs a matching change there.
   Text that can still run long, like a thing's name, goes in `.one-line` or
   `.few-lines` (`src/app.css`), which end it in "…" and show the whole of it
   on hover, never cut off at the edge. `src/lib/fit.test.ts` fails on a
-  widget that hides text another way. To check by eye, open the browser
-  preview with `?long`, which makes every name and price run long.
+  widget that hides text another way, and `e2e/widgets.e2e.ts` draws every
+  widget at every size, in three window sizes and in the gallery, and fails
+  on text that's cut off or drawn over other text. To check by eye, open the
+  browser preview with `?long`, which makes every name and price run long.
 - **Database changes** are a new numbered file in `crates/core/migrations/`.
   Never change one that has already been merged: someone's library has run it.
 - **Sample and test data** are made up: no real people, addresses, serial
