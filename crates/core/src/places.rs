@@ -187,6 +187,14 @@ impl Store {
                 "UPDATE places SET parent_id = ?2, position = ?3, updated_at = ?4 WHERE id = ?1",
                 params![id, parent_id, position, now()],
             )?;
+            // Where furniture stood belongs to its old room's floor. In
+            // another room it takes a spot of its own until it's placed.
+            if row.kind == PlaceKind::Furniture && index.room_of(id) != index.room_of(&parent_id) {
+                tx.execute(
+                    "UPDATE places SET plan_x = NULL, plan_y = NULL WHERE id = ?1",
+                    [id],
+                )?;
+            }
         }
         let index = PlaceIndex::load(&tx)?;
         search::reindex_items_in(&tx, &index, &index.subtree(id))?;

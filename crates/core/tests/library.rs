@@ -444,3 +444,45 @@ fn home_stats_add_up_the_library() {
         names(&stats.photos)
     );
 }
+
+#[test]
+fn furniture_moved_to_another_room_leaves_its_old_spot_behind() {
+    let (_dir, mut store) = sample();
+    let pinned = |store: &Store, name: &str| {
+        store
+            .places()
+            .unwrap()
+            .into_iter()
+            .find(|p| p.name == name)
+            .unwrap()
+            .pin
+    };
+    assert!(pinned(&store, "Wardrobe").is_some());
+
+    // Into another room: its spot was on the bedroom's floor, so it goes.
+    let wardrobe = place_id(&store, "Wardrobe");
+    let moved = store
+        .update_place(
+            &wardrobe,
+            PlaceChanges {
+                name: None,
+                parent_id: Some(place_id(&store, "Hallway")),
+            },
+        )
+        .unwrap();
+    assert_eq!(moved.room_id, Some(place_id(&store, "Hallway")));
+    assert_eq!(moved.pin, None);
+
+    // Furniture that stays in its room keeps its spot.
+    assert!(pinned(&store, "Desk").is_some());
+    store
+        .update_place(
+            &place_id(&store, "Desk"),
+            PlaceChanges {
+                name: Some("Writing desk".into()),
+                parent_id: Some(place_id(&store, "Office")),
+            },
+        )
+        .unwrap();
+    assert!(pinned(&store, "Writing desk").is_some());
+}
