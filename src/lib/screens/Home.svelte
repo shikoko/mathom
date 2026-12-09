@@ -636,12 +636,12 @@
     inset: 0;
   }
 
-  /* The level stack grows with the window, from 72px wide in a small one to
-     140px in a large one, so it never outweighs the house; its names take
+  /* The level stack grows with the window, from 44px wide in a small one to
+     72px in a large one, so it never outweighs the house; its codes take
      the rest of the column. */
   .center.stacked {
-    --stack-width: clamp(72px, min(7.5vw, calc(var(--stage) * 0.27)), 140px);
-    --levels-width: calc(var(--stack-width) + 140px);
+    --stack-width: clamp(44px, min(4.5vw, calc(var(--stage) * 0.16)), 72px);
+    --levels-width: calc(var(--stack-width) + 44px);
   }
 
   .with-levels .level-view {

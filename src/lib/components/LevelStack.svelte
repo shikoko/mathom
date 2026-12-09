@@ -2,7 +2,9 @@
   // Every level of the home in one drawing, stacked apart like an exploded
   // view, with the level on screen lit in the accent. Each level is fitted
   // into the same square, so a very long floor can't stretch the stack, and
-  // the stack turns with the house. Click a level or its name, scroll over
+  // the stack turns with the house. Beside each level is only its code
+  // (+01, 00, −01); the name slides out on hover, as the level on screen is
+  // named under the house already. Click a level or its code, scroll over
   // the stack, or use the arrow keys to move between levels.
   import type { Place } from "../api";
   import { app } from "../app.svelte";
@@ -219,12 +221,10 @@
 
   .tag {
     position: absolute;
-    left: calc(100% + 6px);
+    left: calc(100% + 2px);
     transform: translateY(-50%);
     display: flex;
     align-items: baseline;
-    gap: 8px;
-    max-width: 130px;
     padding: 3px 6px;
     border: 0;
     border-radius: var(--radius-s);
@@ -242,13 +242,31 @@
   }
 
   .tag .name {
+    max-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
+    opacity: 0;
+    transition:
+      max-width 200ms ease,
+      margin 200ms ease,
+      opacity 200ms ease;
   }
 
+  /* The name slides out over the house, on the tag's own surface. */
   .tag:hover,
-  .tag.hover {
+  .tag.hover,
+  .tag:focus-visible {
+    z-index: 1;
+    background: var(--surface-2);
     color: var(--text);
+  }
+
+  .tag:hover .name,
+  .tag.hover .name,
+  .tag:focus-visible .name {
+    max-width: 140px;
+    margin-left: 8px;
+    opacity: 1;
   }
 
   .tag[aria-pressed="true"] {
