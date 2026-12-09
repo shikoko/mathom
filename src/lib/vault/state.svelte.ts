@@ -8,6 +8,7 @@
 
 import { api, type AttachmentKind, type Item, type ItemInput, type PickedFile, type VaultStatus } from "../api";
 import { app } from "../app.svelte";
+import { wordsFor } from "../platform";
 import { go, paths, type Route } from "../router.svelte";
 
 /** Where an item lives. Its page and its form work the same in either. */
@@ -68,9 +69,9 @@ export function insideVault(route: Route): boolean {
   );
 }
 
-/** How the device way in is named. */
+/** How each device way in the core reports is named, in its system's words. */
 export const DEVICE_NAME: Record<NonNullable<VaultStatus["device"]>, string> = {
-  windowsHello: "Windows Hello",
+  windowsHello: wordsFor("windows").deviceUnlock!,
 };
 
 /** How often, at most, using the vault tells the core it's still in use. */

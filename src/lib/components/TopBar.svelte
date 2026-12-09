@@ -2,6 +2,7 @@
   import { app } from "../app.svelte";
   import { longToday } from "../format";
   import { frame } from "../frame";
+  import { ariaShortcut, cap, shortcut } from "../platform";
   import { paths, router } from "../router.svelte";
   import Icon from "./Icon.svelte";
   import Logo from "./Logo.svelte";
@@ -12,7 +13,6 @@
 
   let { onAdd }: { onAdd: () => void } = $props();
   const today = longToday();
-  const mac = navigator.platform.toLowerCase().includes("mac");
 </script>
 
 <!-- Without a system title bar, the top bar is where the window is dragged
@@ -62,14 +62,21 @@
     <!-- A screen or mode with a close button has the top bar to itself: search
          and Add item step back for it. -->
     {#if router.current.name !== "search" && !app.closer}
-      <a href={paths.search()} class="find" aria-keyshortcuts="/ {mac ? 'Meta+K' : 'Control+K'}">
+      <a
+        href={paths.search()}
+        class="find"
+        title="Search (/ or {shortcut(['mod', 'K'])})"
+        aria-keyshortcuts="/ {ariaShortcut(['mod', 'K'])}"
+      >
         <Icon name="search" size={15} stroke={2} />
         <span>Where did I put…</span>
         <kbd class="mono">/</kbd>
       </a>
     {/if}
     {#if router.current.name !== "add" && router.current.name !== "edit" && !app.closer}
-      <button class="btn primary" onclick={onAdd} aria-keyshortcuts={mac ? "Meta+N" : "Control+N"}>Add item</button>
+      <button class="btn primary" onclick={onAdd} title="Add item ({shortcut(['mod', 'N'])})" aria-keyshortcuts={ariaShortcut(["mod", "N"])}
+        >Add item</button
+      >
     {/if}
     {#if app.closer}
       {@const closer = app.closer}
@@ -78,12 +85,12 @@
       <button
         class="btn close-screen"
         onclick={() => closer.close()}
-        title="{closer.label} (Esc)"
+        title="{closer.label} ({shortcut(['esc'])})"
         aria-label={closer.label}
-        aria-keyshortcuts="Escape"
+        aria-keyshortcuts={ariaShortcut(["esc"])}
       >
         <Icon name="close" size={14} stroke={2} />
-        <kbd class="mono" aria-hidden="true">esc</kbd>
+        <kbd class="mono" aria-hidden="true">{cap("esc")}</kbd>
       </button>
     {/if}
     {#if frame === "drawn"}

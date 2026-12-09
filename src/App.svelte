@@ -6,6 +6,7 @@
   import Dock from "./lib/components/Dock.svelte";
   import Toasts from "./lib/components/Toasts.svelte";
   import TopBar from "./lib/components/TopBar.svelte";
+  import { modHeld } from "./lib/platform";
   import { go, paths, router } from "./lib/router.svelte";
   import Home from "./lib/screens/Home.svelte";
   import Inbox from "./lib/screens/Inbox.svelte";
@@ -61,7 +62,7 @@
   function onkeydown(event: KeyboardEvent) {
     // Search and Add item are put away while the floor plan is being edited.
     if (app.editingPlan) return;
-    const mod = event.metaKey || event.ctrlKey;
+    const mod = modHeld(event);
     if ((event.key === "/" && !typing(event.target)) || (mod && event.key.toLowerCase() === "k")) {
       event.preventDefault();
       if (router.current.name !== "search") go(paths.search());

@@ -1,11 +1,12 @@
 <script lang="ts">
   // Bringing your own key: pick a provider, paste a key, and MATHOM checks it
   // by listing the provider's models, which is free. Then pick a model.
-  import { untrack } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { fade } from "svelte/transition";
-  import { api, errorMessage, type ProviderId } from "../api";
+  import { api, errorMessage, type KeyStore, type ProviderId } from "../api";
   import { app } from "../app.svelte";
-  import { PROVIDERS, costLabel, provider as info, startingModel, usable } from "./catalogue";
+  import { words } from "../platform";
+  import { PROVIDERS, provider as info, startingModel, usable } from "./catalogue";
 
   let {
     provider = $bindable("anthropic"),
@@ -26,6 +27,12 @@
   let checking = $state(false);
   let available = $state<string[] | null>(null);
   let failed = $state<string | null>(null);
+  /** Where the key will be kept, once the app has looked. */
+  let store = $state<KeyStore | null>(null);
+
+  onMount(() => {
+    api.keyStore().then((s) => (store = s), () => (store = "system"));
+  });
 
   const here = $derived(info(provider));
   const models = $derived(available ? usable(here, available) : []);
@@ -86,7 +93,12 @@
       <span class="hint">
         Get one at
         <button class="link" onclick={() => api.openLink(here.keyUrl!).catch(app.fail)}>{here.keySite}</button>
-        under API keys. It's kept in your system's keychain.
+        under API keys.
+        {#if store === "file"}
+          As {words.keyStore} isn't available, it's kept in a file in MATHOM's data folder that only you can read.
+        {:else if store}
+          It's kept in {words.keyStore}, not in your library.
+        {/if}
       </span>
     </span>
     <input
@@ -119,14 +131,11 @@
     <div class="row" in:fade={{ duration: 160 }}>
       <span class="text">
         <span>Model</span>
-        <span class="hint">{models.find((m) => m.id === model)?.note || `You pay ${here.maker} for each photo you scan.`}</span>
+        <span class="hint">{models.find((m) => m.id === model)?.note || `${here.maker} bills you for each photo you scan.`}</span>
       </span>
       <div class="models segmented">
         {#each models as m (m.id)}
-          <button aria-pressed={model === m.id} onclick={() => (model = m.id)}>
-            <span>{m.name}</span>
-            <span class="mono cost">{costLabel(m.cents)} a photo</span>
-          </button>
+          <button aria-pressed={model === m.id} onclick={() => (model = m.id)}>{m.name}</button>
         {/each}
       </div>
     </div>

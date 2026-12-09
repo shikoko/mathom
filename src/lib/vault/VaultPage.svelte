@@ -5,6 +5,7 @@
   import { api, errorMessage } from "../api";
   import { app } from "../app.svelte";
   import Icon from "../components/Icon.svelte";
+  import { words } from "../platform";
   import { go, paths } from "../router.svelte";
   import RecoveryKey from "./RecoveryKey.svelte";
   import Unlock from "./Unlock.svelte";
@@ -170,7 +171,11 @@
           <div class="row">
             <span class="text">
               <span>On this computer</span>
-              <span class="hint">The vault opens with your passphrase. Windows Hello works on Windows.</span>
+              <span class="hint">
+                The vault opens with your passphrase.{words.deviceUnlock
+                  ? ` To use your face, fingerprint or PIN, set up ${words.deviceUnlock} in ${words.systemSettings}.`
+                  : ""}
+              </span>
             </span>
           </div>
         {/if}
@@ -200,13 +205,18 @@
       <label class="row switch-row">
         <span class="text">
           <span>Keep it out of screenshots</span>
-          <span class="hint">While it's open, screenshots and screen sharing show MATHOM's window empty. On Windows and macOS.</span>
+          <span class="hint">
+            {words.hidesFromScreenshots
+              ? "While it's open, screenshots and screen sharing show MATHOM's window empty."
+              : "This system doesn't let an app hide its window from screenshots, so it can't be turned on here."}
+          </span>
         </span>
         <input
           type="checkbox"
           role="switch"
           class="switch"
-          checked={status.settings.protectScreen}
+          checked={words.hidesFromScreenshots && status.settings.protectScreen}
+          disabled={!words.hidesFromScreenshots}
           onchange={(e) => void setSettings({ protectScreen: e.currentTarget.checked })}
         />
       </label>

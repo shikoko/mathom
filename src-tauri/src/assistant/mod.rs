@@ -2,7 +2,7 @@
 //! suggests items for the person to check. It runs on this computer through
 //! Ollama, or with a provider the person brings their own key for. What it's
 //! set to lives in `assistant.json` in the data folder; keys live in the
-//! system's keychain (see `keys`).
+//! system's store for secrets (see `keys`).
 
 pub mod keys;
 pub mod ollama;
@@ -126,7 +126,7 @@ impl Assistant {
         Ok(next)
     }
 
-    /// The key for a provider, from the keychain or the file.
+    /// The key for a provider, from the system's store or the file.
     pub fn key(&self, provider: Provider) -> Result<String, String> {
         let kept = self
             .settings()
@@ -158,6 +158,14 @@ pub(crate) fn install_crypto() {
 #[tauri::command]
 pub fn assistant(state: State<'_, Assistant>) -> Settings {
     state.settings()
+}
+
+/// Where a key saved now would be kept, so Settings can say so before it's saved.
+#[tauri::command]
+pub async fn key_store() -> Kept {
+    tauri::async_runtime::spawn_blocking(keys::would_keep)
+        .await
+        .unwrap_or(Kept::System)
 }
 
 #[tauri::command]
@@ -254,8 +262,8 @@ pub fn set_assistant(state: State<'_, Assistant>, changes: Changes) -> Result<Se
     })
 }
 
-/// Takes a provider's key out of the keychain. The assistant turns off if it
-/// was using it.
+/// Takes a provider's key out of the system's store. The assistant turns off
+/// if it was using it.
 #[tauri::command]
 pub fn forget_key(state: State<'_, Assistant>, provider: Provider) -> Result<Settings, String> {
     keys::forget(&state.dir, provider)?;
@@ -313,16 +321,23 @@ mod tests {
             Provider::Anthropic,
             KeyInfo {
                 hint: "sk-ant-a…7Fq2".into(),
-                kept: Kept::Keychain,
+                kept: Kept::System,
             },
         );
         let text = serde_json::to_string(&settings).unwrap();
         assert!(text.contains(r#""provider":"anthropic""#), "{text}");
         assert!(
-            text.contains(r#""keys":{"anthropic":{"hint":"sk-ant-a…7Fq2","kept":"keychain"}}"#),
+            text.contains(r#""keys":{"anthropic":{"hint":"sk-ant-a…7Fq2","kept":"system"}}"#),
             "{text}"
         );
         assert_eq!(serde_json::from_str::<Settings>(&text).unwrap(), settings);
+    }
+
+    #[test]
+    fn keys_saved_as_in_the_keychain_are_in_the_systems_store() {
+        let text = r#"{"keys":{"openai":{"hint":"sk-proj-…a1b2","kept":"keychain"}}}"#;
+        let settings: Settings = serde_json::from_str(text).unwrap();
+        assert_eq!(settings.keys[&Provider::Openai].kept, Kept::System);
     }
 
     #[test]

@@ -9,6 +9,24 @@ documents, and renewals and reminders.
   backup come later.
 - First focus: inventory, then search. Documents and reminders come after.
 
+## Words in the app
+
+- MATHOM runs on Windows, macOS and Linux, and any word that differs between
+  them says what's true on the one it's running on. Take them from
+  `src/lib/platform.ts`: `os`, the keys (`cap`, `keyName`, `shortcut`,
+  `ariaShortcut`, `modHeld`) and `words` (like `words.keyStore`). Add a word
+  there rather than writing "keychain", "Ctrl", "⌘", "Finder" or "Touch ID"
+  into a screen, or reading `navigator` yourself.
+- Rust messages take theirs from `src-tauri/src/platform.rs`, which a test
+  keeps in step with `platform.ts`.
+- Where the app picks where something goes, like an API key in the system's
+  store or a fallback file, the backend reports which and the screen says
+  that, not what usually happens.
+- The browser preview follows the browser's system. `?os=mac`, `?os=windows`
+  or `?os=linux` before the `#` shows another.
+- Don't state what another company's service costs, like "≈ 1¢ a photo":
+  prices change. Say who bills for it and link to their price list.
+
 ## Branches
 
 - `main` is what's released. It only changes through a pull request from

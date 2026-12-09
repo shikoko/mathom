@@ -6,8 +6,9 @@
   import { fly } from "svelte/transition";
   import { api, errorMessage, type AssistantSettings, type OllamaStatus, type ProviderId } from "../api";
   import { app } from "../app.svelte";
+  import { words } from "../platform";
   import { assistant } from "./assistant.svelte";
-  import { PROVIDERS, costLabel, gigabytes, modelName, provider as info } from "./catalogue";
+  import { PROVIDERS, gigabytes, modelName, provider as info } from "./catalogue";
   import ConnectKey from "./ConnectKey.svelte";
   import ConnectOllama from "./ConnectOllama.svelte";
 
@@ -137,7 +138,7 @@
   {#each PROVIDERS as p, i (p.id)}
     <button class="provider" aria-pressed={settings.provider === p.id} disabled={busy} onclick={() => pick(p.id)} in:fly={grow(120 + i * 70)}>
       <span class="swatch mono" aria-hidden="true">
-        <span class="node"><i class="lit"></i>PC</span>
+        <span class="node"><i class="lit"></i>{words.computer.toUpperCase()}</span>
         {#if p.runs === "cloud"}
           <span class="wire"></span>
           <span class="node far">{p.maker.toUpperCase()}<i></i></span>
@@ -192,8 +193,8 @@
         <span>API key</span>
         <span class="hint">
           {key?.kept === "file"
-            ? "Kept in a file in MATHOM's data folder that only you can read, as this computer has no keychain."
-            : "Kept in your system's keychain, not in your library."}
+            ? `Kept in a file in MATHOM's data folder that only you can read, as ${words.keyStore} wasn't available.`
+            : `Kept in ${words.keyStore}, not in your library.`}
         </span>
       </span>
       <span class="key-hint mono">{key?.hint}</span>
@@ -222,24 +223,24 @@
     <span class="text">
       <span>Model</span>
       <span class="hint">
-        {cloud
-          ? `You pay ${current.maker} for each photo you scan; MATHOM never charges anything.`
-          : "Runs on this computer, so it's free. Bigger is more careful but slower."}
+        {#if cloud}
+          {current.maker} bills you for each photo you scan, at
+          <button class="link" onclick={() => api.openLink(current.pricesUrl!).catch(app.fail)}>their prices</button>.
+          MATHOM never charges anything.
+        {:else}
+          Runs on this computer, so it's free. Bigger is more careful but slower.
+        {/if}
       </span>
     </span>
     <div class="models segmented">
       {#if cloud}
         {#each current.models as m (m.id)}
-          <button aria-pressed={settings.model === m.id} disabled={busy} onclick={() => void save(api.setAssistant({ model: m.id }))}>
-            <span>{m.name}</span>
-            <span class="mono cost">{costLabel(m.cents)} a photo</span>
-          </button>
+          <button aria-pressed={settings.model === m.id} disabled={busy} onclick={() => void save(api.setAssistant({ model: m.id }))}
+            >{m.name}</button
+          >
         {/each}
         {#if settings.model && !current.models.some((m) => m.id === settings.model)}
-          <button aria-pressed="true">
-            <span>{settings.model}</span>
-            <span class="mono cost">{costLabel(null)}</span>
-          </button>
+          <button aria-pressed="true">{settings.model}</button>
         {/if}
       {:else}
         {#each seeing as m (m.name)}

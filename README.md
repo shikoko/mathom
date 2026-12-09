@@ -89,13 +89,15 @@ something you choose to turn on.
 Keyboard: <kbd>/</kbd> or <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>K</kbd> searches,
 <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>N</kbd> adds an item, <kbd>Esc</kbd> clears
 or closes. On Home, <kbd>E</kbd> edits the plan and <kbd>Page Up</kbd> and
-<kbd>Page Down</kbd> change level. In the plan editor, <kbd>N</kbd> adds a
-room, <kbd>Z</kbd> adds a zone to the selected room, the arrow keys move the
+<kbd>Page Down</kbd> (<kbd>fn</kbd>+<kbd>↑</kbd> and <kbd>fn</kbd>+<kbd>↓</kbd>
+on a Mac laptop) change level. In the plan editor, <kbd>N</kbd> adds a room,
+<kbd>Z</kbd> adds a zone to the selected room, the arrow keys move the
 selected room or zone (with <kbd>Shift</kbd>, resize it), <kbd>Enter</kbd>
 renames it, <kbd>Delete</kbd> deletes it and
 <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>Enter</kbd> is done. With a corner picked,
 the arrow keys move the corner (with <kbd>Shift</kbd>, its walls too) and
-<kbd>Delete</kbd> takes it away.
+<kbd>Delete</kbd> takes it away. The app shows each key the way your system
+labels it.
 
 ## See it
 

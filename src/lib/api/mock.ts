@@ -23,6 +23,7 @@ import type {
   ItemField,
   ItemInput,
   ItemSummary,
+  KeyStore,
   PickedFile,
   Place,
   PlaceKind,
@@ -374,6 +375,11 @@ const ai = {
   stop: false,
 };
 const KEY_STARTS: Record<string, string> = { anthropic: "sk-ant-", openai: "sk-", gemini: "AIza" };
+
+/** Where the preview "keeps" keys: the system's store, or with `?keys=file` before the `#`, a file. */
+function previewKeyStore(): KeyStore {
+  return new URLSearchParams(location.search).get("keys") === "file" ? "file" : "system";
+}
 
 /**
  * The inbox in the preview: it starts with one scanned photo, and anything
@@ -1092,8 +1098,12 @@ export const mockApi: Api = {
     return info.models.map((m) => m.id);
   },
 
+  async keyStore() {
+    return previewKeyStore();
+  },
+
   async turnOnAssistant(provider, model, key) {
-    if (key) ai.settings.keys[provider] = { hint: `${key.slice(0, 8)}…${key.slice(-4)}`, kept: "keychain" };
+    if (key) ai.settings.keys[provider] = { hint: `${key.slice(0, 8)}…${key.slice(-4)}`, kept: previewKeyStore() };
     if (provider !== "ollama" && !ai.settings.keys[provider]) throw `Add a key for ${providerInfo(provider).maker} first.`;
     ai.settings = { ...ai.settings, on: true, provider, model };
     return copy(ai.settings);

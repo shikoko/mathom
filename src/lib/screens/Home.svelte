@@ -39,6 +39,7 @@
     zoneSpot,
   } from "../plan";
   import { translate } from "../shape";
+  import { ariaShortcut, cap, keyName, modHeld, shortcut } from "../platform";
   import { paths } from "../router.svelte";
   import {
     COLS,
@@ -61,7 +62,6 @@
   import Warranties from "../widgets/Warranties.svelte";
 
   const PILLS = 8;
-  const mac = navigator.platform.toLowerCase().includes("mac");
 
   let overview = $state<Overview | null>(null);
   /** What the widgets show, worked out from the whole library. */
@@ -639,7 +639,8 @@
   /**
    * Keys on Home: E opens the plan editor, Page Up and Page Down change level.
    * In the editor N adds a room, Z a zone to the selected room, Enter renames
-   * the selected room or zone, Delete removes it and Ctrl+Enter is done. Escape steps back out of whatever is
+   * the selected room or zone, Delete removes it and Ctrl+Enter (⌘↩ on a Mac)
+   * is done. Escape steps back out of whatever is
    * open. The arrow keys that move rooms are the house's (see House.svelte).
    */
   function onkeydown(event: KeyboardEvent) {
@@ -648,7 +649,7 @@
     const target = event.target as HTMLElement;
     if (target.closest("input, textarea, select, [contenteditable]")) return;
     if (gallery || incoming || grab || board.arranging) return;
-    const mod = event.metaKey || event.ctrlKey;
+    const mod = modHeld(event);
     const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
     // Enter on a button or link is that button's own.
     const onControl = !!target.closest("button, a");
@@ -854,9 +855,9 @@
               {/if}
               <button
                 class="btn icon"
-                title="Delete {picked.name} (Delete)"
+                title="Delete {picked.name} ({keyName('delete')})"
                 aria-label="Delete {picked.name}"
-                aria-keyshortcuts="Delete"
+                aria-keyshortcuts={ariaShortcut(["delete"])}
                 onclick={() => remove(picked)}
               >
                 <Icon name="trash" />
@@ -889,31 +890,31 @@
           class="btn done"
           class:primary={!addingRoom && rooms.length > 0}
           onclick={stopEditing}
-          title="Done (Esc)"
-          aria-keyshortcuts={mac ? "Meta+Enter" : "Control+Enter"}>Done</button
+          title="Done ({shortcut(['esc'])})"
+          aria-keyshortcuts={ariaShortcut(["mod", "enter"])}>Done</button
         >
       </div>
       <div class="hints">
         <p class="hint">
-          Drag a room to move it, a wall to resize it and a corner anywhere; Shift keeps walls square. Double-click a
-          wall to add a corner. Click a picked room again to pick its zones.
+          Drag a room to move it, a wall to resize it and a corner anywhere; {keyName("shift")} keeps walls square.
+          Double-click a wall to add a corner. Click a picked room again to pick its zones.
         </p>
         <p class="keys mono" aria-label="Keyboard shortcuts">
           <span><kbd>N</kbd> new room</span>
           {#if pickedRoom && corner === null}<span><kbd>Z</kbd> new zone</span>{/if}
           {#if picked && corner !== null}
             <span><kbd>←↑→↓</kbd> move corner</span>
-            <span><kbd>Shift</kbd><kbd>←↑→↓</kbd> keep square</span>
-            <span><kbd>Del</kbd> remove corner</span>
+            <span><kbd>{cap("shift")}</kbd><kbd>←↑→↓</kbd> keep square</span>
+            <span><kbd>{cap("delete")}</kbd> remove corner</span>
           {:else if picked}
             <span><kbd>←↑→↓</kbd> move</span>
-            <span><kbd>Shift</kbd><kbd>←↑→↓</kbd> resize</span>
-            <span><kbd>Enter</kbd> rename</span>
-            <span><kbd>Del</kbd> delete</span>
+            <span><kbd>{cap("shift")}</kbd><kbd>←↑→↓</kbd> resize</span>
+            <span><kbd>{cap("enter")}</kbd> rename</span>
+            <span><kbd>{cap("delete")}</kbd> delete</span>
           {/if}
-          {#if levels.length > 1}<span><kbd>PgUp</kbd><kbd>PgDn</kbd> level</span>{/if}
+          {#if levels.length > 1}<span><kbd>{cap("pageup")}</kbd><kbd>{cap("pagedown")}</kbd> level</span>{/if}
           <span
-            ><kbd>Esc</kbd>
+            ><kbd>{cap("esc")}</kbd>
             {picked && corner !== null ? "let go" : picked?.kind === "zone" ? "back to room" : picked ? "deselect" : "done"}</span
           >
         </p>
@@ -922,7 +923,7 @@
       <div class="toolbar">
         <p class="hint">
           Drag widgets to move them, and their corners to resize them. They snap to the grid and can't overlap. Arrow
-          keys move the focused one; with Shift they resize it.
+          keys move the focused one; with {keyName("shift")} they resize it.
         </p>
         <button class="btn" onclick={() => board.reset()}>Reset</button>
         <button class="btn" onclick={() => (gallery = true)}><Icon name="plus" />Add widget</button>
@@ -1143,7 +1144,7 @@
           if (!newRoom.trim()) cancelRoom();
         }}
       />
-      <p class="keys mono"><kbd>Enter</kbd> add <kbd>Esc</kbd> cancel</p>
+      <p class="keys mono"><kbd>{cap("enter")}</kbd> add <kbd>{cap("esc")}</kbd> cancel</p>
     </div>
   {:else}
     <button class="spare-add" onclick={startRoom} title="Add a room here (N)" aria-keyshortcuts="N">

@@ -7,7 +7,6 @@
   import Corners from "../components/Corners.svelte";
   import Icon from "../components/Icon.svelte";
   import { assistant } from "./assistant.svelte";
-  import { costLabel, photoCents } from "./catalogue";
   import ConnectKey from "./ConnectKey.svelte";
   import ConnectOllama from "./ConnectOllama.svelte";
 
@@ -43,7 +42,9 @@
         { label: "FAST", value: 5 },
         { label: "ACCURATE", value: 5 },
       ],
-      cost: `${costLabel(photoCents(2, 10)).toUpperCase()} A PHOTO`,
+      // What a scan costs depends on the provider, the model and the photo,
+      // and prices change, so it's theirs to say.
+      cost: "PAY AS YOU GO",
     },
   ];
   const choice = $derived(choices.find((c) => c.id === where));
