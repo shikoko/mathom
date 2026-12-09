@@ -23,6 +23,7 @@
   import { app } from "../app.svelte";
   import { roomHue } from "../colours";
   import { nameList } from "../format";
+  import { layoutRails, railLine, type Anchor, type RailSpot } from "../callouts";
   import {
     SNAP,
     TILT_RANGE,
@@ -54,6 +55,7 @@
     type Label,
     type LabelSpot,
     type Orbit,
+    type ViewBox,
     union,
     type RoomShape,
     type ZoneShape,
@@ -85,8 +87,15 @@
     /** Rooms to raise and colour. */
     raised?: string[];
     pins?: HousePin[];
-    /** Which room names to show; with `onpick` they become buttons. */
-    labels?: "all" | "raised" | "none";
+    /**
+     * Which rooms' names to show: out on callouts at the sides of the stage
+     * (in the editor, and on a stage too narrow for them, on the rooms).
+     * Up close on a room, only its own shows. `hover` shows only the room
+     * pointed at, and the room of the spot being located once the camera
+     * lands there. Any room pointed at shows its name. With `onpick` they
+     * become buttons.
+     */
+    labels?: "all" | "raised" | "hover" | "none";
     /** The room the camera moves in on, or a zone, which it moves in closer on. */
     focus?: string | null;
     onpick?: (roomId: string) => void;
@@ -171,6 +180,11 @@
   /** Let go this many pixels short of another room's edge, a room is pulled onto it. */
   const MAGNET = 6;
   const PAD = 24;
+  /** Names go out to the sides on a stage at least this wide, and stay on the rooms on a narrower one. */
+  const RAILS_FROM = 420;
+  /** Room between a column's names and the edge of the stage, and between a name and its line. */
+  const RAIL_EDGE = 12;
+  const RAIL_GAP = 6;
   /** Where the plan position of a spot being pointed out sits from it, in pixels. */
   const TAG = { dx: 14, dy: -32 };
   const EMPTY: Rect = { x: 0, y: 0, w: 620, h: 400 };
@@ -306,7 +320,41 @@
   });
   /** The spot to point out, outside the editor. */
   const spot = $derived(editing ? null : locate);
-  const box = $derived(frame(cameraBox(camera.current, view, LIFT, THICK), { w: width, h: height }, PAD));
+  // Rooms' names sit in columns at the sides (see callouts.ts), so the
+  // house is framed between them. The columns are as wide as the longest
+  // name, and ease in and out as the editor, which has none, comes and goes.
+  const callouts = $derived(!editing && labels !== "none" && width >= RAILS_FROM);
+  let railWidths = $state<Record<string, number>>({});
+  /** The most a column may take: a long name is cut short. */
+  const railMost = $derived(width * 0.24);
+  const railWidth = $derived.by(() => {
+    if (!callouts) return 0;
+    const widest = Math.max(0, ...rooms.map((r) => railWidths[r.id] ?? r.name.length * 7.6 + 30));
+    return Math.min(Math.max(widest + RAIL_EDGE + RAIL_GAP, 64), railMost);
+  });
+  const rail = new Tween(0, { duration: 650, easing: cubicInOut });
+  let hadRails = false;
+  $effect(() => {
+    // The columns ease in and out with the editor; anything else, like a
+    // name measured, sets them at once.
+    const next = railWidth;
+    const now = callouts;
+    untrack(() => {
+      if (now !== hadRails && rail.current + next > 0 && width > 0 && hadWidth) rail.target = next;
+      else void rail.set(next, { duration: 0 });
+      hadRails = now;
+      hadWidth = width > 0;
+    });
+  });
+  let hadWidth = false;
+  /** Fits the camera's view into the stage, between the columns. */
+  function framed(seen: ViewBox, columns: number): ViewBox {
+    if (!columns) return frame(seen, { w: width, h: height }, PAD);
+    const fit = frame(seen, { w: Math.max(width - 2 * columns, 1), h: height }, PAD);
+    const scale = Math.max(width - 2 * columns, 1) / fit.w;
+    return { x: fit.x - columns / scale, y: fit.y, w: fit.w + (2 * columns) / scale, h: fit.h };
+  }
+  const box = $derived(framed(cameraBox(camera.current, view, LIFT, THICK), rail.current));
   /** Plan-space units per screen pixel, for things that keep their size. */
   const unit = $derived(box.w / Math.max(width, 1));
   const settled = $derived(editing && camera.current.flat > 0.995);
@@ -548,7 +596,7 @@
   };
 
   const restView = $derived(projector(camera.target.flat, app.orbit.target));
-  const restBox = $derived(frame(cameraBox(camera.target, restView, LIFT, THICK), { w: width, h: height }, PAD));
+  const restBox = $derived(framed(cameraBox(camera.target, restView, LIFT, THICK), railWidth));
   function restScreen(x: number, y: number, z = 0) {
     const [sx, sy] = restView.project(x, y, z);
     return { left: ((sx - restBox.x) / restBox.w) * width, top: ((sy - restBox.y) / restBox.h) * height };
@@ -573,7 +621,7 @@
       const w = labelWidths[key] ?? (pin.name?.length ?? 0) * 6.2 + 12;
       boxes.push({ id: key, x: left + 10, y: top, w, h: 20, side: true, rank: pin.on ? 0 : 2, optional: !pin.on });
     }
-    for (const room of visibleLabels) {
+    for (const room of callouts ? [] : visibleLabels) {
       const at = middle(room);
       const { left, top } = restScreen(at.x, at.y, restLift(room.id) + 10);
       const key = `room:${room.id}`;
@@ -631,6 +679,74 @@
   }
   const NO_SPOT: LabelSpot = { dx: 0, dy: 0, hidden: false };
   const spotOf = (key: string) => spots.get(key) ?? NO_SPOT;
+
+  // Callouts: each room's name in a column at the side, joined to a marker
+  // on its floor (or to the spot being located in it) by a leader line.
+  // Their spots are worked out where the camera is headed; the names glide
+  // there while the lines, drawn from the markers as they are now, ride
+  // along with the rooms. While the house is turned by hand they hold
+  // their spots, and find new ones when it's let go.
+
+  /** The room under the pointer, or whose name has the keyboard focus. */
+  let pointed = $state<string | null>(null);
+  /** Where a room's callout starts: the spot being located in it, or its middle. */
+  const anchorOf = (room: RoomShape): Point => (spot && spot.roomId === room.id ? spot : middle(room));
+  let heldRails: Map<string, RailSpot> | null = null;
+  const railSpots = $derived.by((): Map<string, RailSpot> => {
+    if (!callouts || width === 0) return new Map();
+    if (turning?.moved && heldRails) return heldRails;
+    const anchors: Anchor[] = shown.map((room) => {
+      const at = anchorOf(room);
+      const { left, top } = restScreen(at.x, at.y, restLift(room.id));
+      return { id: room.id, x: left, y: top };
+    });
+    heldRails = layoutRails(anchors, { w: width, h: height }, width / 2, railWidth);
+    return heldRails;
+  });
+  /** The names' heights, gliding from spot to spot. */
+  const railY = new Tween<Record<string, number>>({}, { duration: 450, easing: cubicInOut });
+  $effect(() => {
+    const next = Object.fromEntries([...railSpots].map(([id, at]) => [id, at.y]));
+    untrack(() => {
+      const now = railY.current;
+      railY.set(Object.fromEntries(Object.keys(next).map((id) => [id, now[id] ?? next[id]])), { duration: 0 });
+      railY.target = next;
+    });
+  });
+  const isLit = (id: string) => raised.includes(id) || zonesOf(id).some((z) => raised.includes(z.id));
+  /** Whose names show without being pointed at. */
+  function calledOut(id: string) {
+    if (labels === "hover") return !!spot && spot.roomId === id && landed;
+    if (focusRoom) return id === focusRoom;
+    return labels === "all" || isLit(id);
+  }
+  /** Each callout as drawn now. */
+  const railsNow = $derived(
+    shown.flatMap((room) => {
+      const at = railSpots.get(room.id);
+      if (!at) return [];
+      const from = anchorOf(room);
+      const a = screen(from.x, from.y, lift(room.id));
+      const x = at.side < 0 ? rail.current : width - rail.current;
+      const y = railY.current[room.id] ?? at.y;
+      return [
+        {
+          room,
+          side: at.side,
+          x,
+          y,
+          line: railLine(a.left, a.top, at.side, x, y).join(" "),
+          code: String(rooms.indexOf(rooms.find((r) => r.id === room.id)!) + 1).padStart(2, "0"),
+          lit: isLit(room.id),
+          // Not while the house lies flat, or tips up out of the editor.
+          shown: camera.current.flat < 0.02 && (calledOut(room.id) || pointed === room.id),
+          /** Its line starts on the spot being located, which has a marker of its own. */
+          onSpot: !!spot && spot.roomId === room.id,
+        },
+      ];
+    }),
+  );
+  const railShown = $derived(new Set(railsNow.filter((c) => c.shown && !c.onSpot).map((c) => c.room.id)));
 
   // Outside the editor, dragging turns the house round (sideways) and tips
   // it towards you or away (up and down). A tap still picks a room.
@@ -1231,6 +1347,7 @@
     <!-- Room names below are the keyboard-reachable controls; clicking a tile is a shortcut. -->
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <svg
+      class="drawing"
       bind:this={svg}
       viewBox="{box.x} {box.y} {box.w} {box.h}"
       aria-hidden="true"
@@ -1243,7 +1360,13 @@
       onpointermove={pull}
       onpointerup={drop}
       onpointercancel={drop}
-      onpointerleave={() => (brush = null)}
+      onpointerleave={() => {
+        brush = null;
+        pointed = null;
+      }}
+      onpointerover={(event) => {
+        if (callouts) pointed = (event.target as Element).closest("[data-room]")?.getAttribute("data-room") ?? null;
+      }}
       ondblclick={(event) => {
         if (editing) addCornerAt(event);
         else if (!(event.target as Element).closest("[data-room]")) app.resetOrbit();
@@ -1388,6 +1511,17 @@
                 <circle class="pin" cx={px} cy={py} r={5 * unit} />
               </g>
             {/each}
+            {#if callouts}
+              <!-- Where its callout starts: a ring on the floor, shown with the callout. -->
+              {@const m = middle(room)}
+              <g class="mark" class:shown={railShown.has(room.id)} transform={view.matrix(0)}>
+                {#if isLit(room.id)}
+                  <circle class="mark-ping" cx={m.x} cy={m.y} r={9 * unit} vector-effect="non-scaling-stroke" />
+                {/if}
+                <circle class="mark-ring" cx={m.x} cy={m.y} r={9 * unit} pathLength="100" vector-effect="non-scaling-stroke" />
+                <circle class="mark-dot" cx={m.x} cy={m.y} r={2.4 * unit} />
+              </g>
+            {/if}
           </g>
         </g>
       {/each}
@@ -1435,7 +1569,55 @@
       {/if}
     </svg>
 
-    {#each visibleLabels as room (room.id)}
+    {#if callouts}
+      <svg class="leaders" aria-hidden="true">
+        {#each railsNow as c (c.room.id)}
+          <g class="leader" class:lit={c.lit} class:hot={pointed === c.room.id} class:shown={c.shown}>
+            <polyline points={c.line} pathLength="1" />
+            <circle cx={c.x} cy={c.y} r="2" />
+          </g>
+        {/each}
+      </svg>
+      {#each railsNow as c (c.room.id)}
+        {#if onpick}
+          <button
+            class="callout"
+            class:left={c.side < 0}
+            class:lit={c.lit}
+            class:hot={pointed === c.room.id}
+            class:shown={c.shown}
+            style:left="{c.x + c.side * RAIL_GAP}px"
+            style:top="{c.y}px"
+            style:max-width="{railMost - RAIL_EDGE - RAIL_GAP}px"
+            style:--morph-name="room-{c.room.id}"
+            aria-pressed={focusRoom ? focusRoom === c.room.id : c.lit}
+            bind:offsetWidth={null, (w) => w && railWidths[c.room.id] !== w && (railWidths[c.room.id] = w)}
+            onpointerenter={() => (pointed = c.room.id)}
+            onpointerleave={() => (pointed = null)}
+            onfocus={() => (pointed = c.room.id)}
+            onblur={() => (pointed = null)}
+            onclick={() => onpick(c.room.id)}
+            ><span class="code">{c.code}</span><span class="label">{c.room.name}</span></button
+          >
+        {:else}
+          <span
+            class="callout"
+            class:left={c.side < 0}
+            class:lit={c.lit}
+            class:shown={c.shown}
+            style:left="{c.x + c.side * RAIL_GAP}px"
+            style:top="{c.y}px"
+            style:max-width="{railMost - RAIL_EDGE - RAIL_GAP}px"
+            style:--morph-name="room-{c.room.id}"
+            aria-hidden={!c.shown}
+            bind:offsetWidth={null, (w) => w && railWidths[c.room.id] !== w && (railWidths[c.room.id] = w)}
+            ><span class="code">{c.code}</span><span class="label">{c.room.name}</span></span
+          >
+        {/if}
+      {/each}
+    {/if}
+
+    {#each callouts ? [] : visibleLabels as room (room.id)}
       {@const at = labelAt(room)}
       {@const up = editing ? room.id === selected : raised.includes(room.id)}
       {@const spot = spotOf(`room:${room.id}`)}
@@ -1633,8 +1815,9 @@
     overflow: hidden;
   }
 
-  /* Up close, the rooms around the one in focus fade out at the edges. */
-  .house.focused {
+  /* Up close, the rooms around the one in focus fade out at the edges
+     (their names, out at the sides, don't). */
+  .house.focused > svg.drawing {
     --fade-x: linear-gradient(to right, transparent, #000 8%, #000 92%, transparent);
     --fade-y: linear-gradient(to bottom, transparent, #000 8%, #000 92%, transparent);
     -webkit-mask-image: var(--fade-x), var(--fade-y);
@@ -1934,7 +2117,7 @@
 
   /* When the house moves to another screen (see motion.ts), each room's name
      moves on its own, so it keeps its size while the floor grows or shrinks. */
-  :global([data-morph="house"]) .name {
+  :global([data-morph="house"]) :is(.name, .callout) {
     view-transition-name: var(--morph-name);
     view-transition-class: room-name;
   }
@@ -2007,6 +2190,187 @@
   .spare-tile.away {
     opacity: 0;
     pointer-events: none;
+  }
+
+  /*
+   * Callouts: a ring on the room's floor, a thin line out to the side, and
+   * the room's number and name in mono capitals at its end. A line draws
+   * itself out from the ring when its callout shows, and the name types in
+   * after it; both go back when it hides.
+   */
+  .mark {
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.2s ease;
+  }
+
+  .mark.shown {
+    opacity: 1;
+  }
+
+  .mark-ring {
+    fill: none;
+    stroke: var(--muted);
+    stroke-width: 1.2;
+    /* Four arcs, like a sight. */
+    stroke-dasharray: 19 6;
+    stroke-dashoffset: 9;
+  }
+
+  .mark-dot {
+    fill: var(--text-2);
+  }
+
+  /* On a lit floor, drawn in the strongest text colour, and pinging. */
+  .room.lit .mark-ring {
+    stroke: var(--text-strong);
+  }
+
+  .room.lit .mark-dot {
+    fill: var(--text-strong);
+  }
+
+  .mark-ping {
+    fill: none;
+    stroke: var(--text-strong);
+    stroke-width: 1.2;
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: ping 2s ease-out infinite;
+  }
+
+  .leaders {
+    pointer-events: none;
+    overflow: visible;
+  }
+
+  .leader polyline {
+    fill: none;
+    stroke: color-mix(in srgb, var(--faint) 75%, transparent);
+    stroke-width: 1;
+    stroke-dasharray: 1 1;
+    stroke-dashoffset: 1;
+    opacity: 0;
+    transition:
+      stroke 0.2s ease,
+      stroke-dashoffset 0.25s ease,
+      opacity 0s linear 0.25s;
+  }
+
+  .leader circle {
+    fill: var(--faint);
+    opacity: 0;
+    transition: opacity 0.15s ease;
+  }
+
+  .leader.shown polyline {
+    stroke-dashoffset: 0;
+    opacity: 1;
+    transition:
+      stroke 0.2s ease,
+      stroke-dashoffset 0.35s cubic-bezier(0.3, 0.7, 0.3, 1);
+    animation: draw-out 0.5s cubic-bezier(0.3, 0.7, 0.3, 1);
+  }
+
+  .leader.shown circle {
+    opacity: 1;
+    transition-delay: 0.25s;
+  }
+
+  @keyframes draw-out {
+    from {
+      stroke-dashoffset: 1;
+    }
+  }
+
+  .leader.hot polyline {
+    stroke: var(--text-2);
+  }
+
+  .leader.lit polyline {
+    stroke: var(--accent);
+  }
+
+  .leader.lit circle {
+    fill: var(--accent);
+  }
+
+  .callout {
+    position: absolute;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 20px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--text-2);
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    text-shadow:
+      0 0 3px var(--bg),
+      0 0 6px var(--bg);
+    transform: translateY(-50%);
+    /* Hidden, it's typed out of sight to the right; shown, it types in. */
+    clip-path: inset(-4px 100% -4px -4px);
+    pointer-events: none;
+    transition:
+      color 0.2s ease,
+      clip-path 0.2s steps(6, end);
+  }
+
+  .callout.shown {
+    clip-path: inset(-4px -4px -4px -4px);
+    pointer-events: auto;
+    animation: type-in 0.4s steps(10, end) 0.2s both;
+  }
+
+  @keyframes type-in {
+    from {
+      clip-path: inset(-4px 100% -4px -4px);
+    }
+  }
+
+  /* In the left column it hangs from its line's end, number nearest the line. */
+  .callout.left {
+    flex-direction: row-reverse;
+    transform: translate(-100%, -50%);
+  }
+
+  .callout .code {
+    flex: none;
+    color: var(--faint);
+    font-size: 10px;
+  }
+
+  .callout .label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  button.callout:hover,
+  .callout.hot,
+  .callout:focus-visible {
+    color: var(--text-strong);
+    outline: none;
+  }
+
+  /* A lit room's name is a tag in the accent, like a lit room's floor. */
+  .callout.lit .code {
+    color: var(--accent);
+  }
+
+  .callout.lit .label {
+    padding: 2px 6px;
+    border-radius: var(--radius-s);
+    background: var(--accent);
+    color: var(--accent-ink);
+    text-shadow: none;
   }
 
   /* Up a narrow room, the name reads bottom to top, like on a drawn plan. */
