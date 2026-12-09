@@ -71,7 +71,7 @@
       {:else if route.name === "search"}
         <Search query={route.query} />
       {:else if route.name === "settings"}
-        <Settings />
+        <Settings page={route.page} />
       {:else}
         <Places />
       {/if}

@@ -46,6 +46,13 @@ describe("motionFor", () => {
     expect(motionFor(items, place)).toBe("none");
     expect(motionFor(search, { name: "search", query: "camera" })).toBe("none");
   });
+
+  it("doesn't move between the pages of Settings", () => {
+    const updates: Route = { name: "settings", page: "updates" };
+    expect(motionFor({ name: "settings", page: null }, updates)).toBe("none");
+    expect(motionFor(updates, { name: "settings", page: "about" })).toBe("none");
+    expect(motionFor(home, updates)).toBe("screen");
+  });
 });
 
 describe("morphFrames", () => {

@@ -1,11 +1,47 @@
 <script lang="ts">
-  // Settings: how MATHOM looks, how it updates, and which version this is.
+  // Settings: one page per subject (how MATHOM looks, how it updates, which
+  // version this is), listed down the side with how each one is set.
   import { onMount } from "svelte";
+  import { fly } from "svelte/transition";
   import { api } from "../api";
   import { app } from "../app.svelte";
+  import Corners from "../components/Corners.svelte";
   import { ago } from "../format";
+  import { paths } from "../router.svelte";
   import { THEMES, theme } from "../theme.svelte";
   import { isBeta, updates } from "../updates.svelte";
+
+  /** The page to show, from the address: #/settings/<page>. */
+  let { page = null }: { page?: string | null } = $props();
+
+  /** The pages, each with the word or two that says how it's set. A lit one
+   * has news, like a new version. */
+  const pages = $derived([
+    {
+      id: "appearance",
+      name: "Appearance",
+      note: "Theme and colours",
+      status: THEMES.find((t) => t.id === theme.current)?.name ?? "",
+      lit: false,
+    },
+    {
+      id: "updates",
+      name: "Updates",
+      note: "New versions, and whether to get betas",
+      status: updates.ready && updates.available ? "Update ready" : updates.downloading ? "Downloading" : updates.beta ? "Beta" : "Stable",
+      lit: (updates.ready && !!updates.available) || !!updates.downloading,
+    },
+    {
+      id: "about",
+      name: "About",
+      note: "Version, licence and source",
+      status: updates.version ?? (app.preview ? "Preview" : ""),
+      lit: false,
+    },
+  ]);
+
+  /** An address that names no page opens the first one. */
+  const here = $derived(pages.find((p) => p.id === page) ?? pages[0]);
 
   const SOURCE = "https://github.com/shikoko/mathom";
   /** Opening Settings looks again when the last check is older than this. */
@@ -94,100 +130,220 @@
 </script>
 
 <div class="screen">
-  <div class="head">
+  <aside class="side">
     <h1>Settings</h1>
-  </div>
-
-  <section aria-labelledby="appearance">
-    <h2 id="appearance" class="label">Theme</h2>
-    <div class="themes" role="radiogroup" aria-labelledby="appearance">
-      {#each THEMES as t (t.id)}
-        <button
-          class="theme"
-          role="radio"
-          aria-checked={theme.current === t.id}
-          onclick={() => theme.set(t.id)}
-        >
-          <!-- The swatch carries its own theme, so it shows that theme's colours. -->
-          <span class="swatch" data-theme={t.id} aria-hidden="true">
-            <span class="cell"></span>
-            <span class="bars"><i></i><i></i></span>
+    <nav class="list" aria-label="Settings">
+      {#each pages as p (p.id)}
+        <a href={paths.settings(p.id)} class="item" aria-current={here.id === p.id ? "page" : undefined}>
+          {#if here.id === p.id}<Corners arm={9} />{/if}
+          <span class="item-name">{p.name}</span>
+          <span class="item-status mono" class:lit={p.lit}>
+            {#if p.lit}<span class="dot" aria-hidden="true"></span>{/if}
+            {p.status}
           </span>
-          <span class="name">
-            {t.name}
-            {#if theme.current === t.id}<span class="mark" aria-hidden="true"></span>{/if}
-          </span>
-          <span class="note">{t.note}</span>
-        </button>
+        </a>
       {/each}
-    </div>
-  </section>
+    </nav>
+  </aside>
 
-  <section aria-labelledby="updates">
-    <h2 id="updates" class="label">Updates</h2>
-    <div class="card rows">
-      <div class="status {status.tone}" role="status">
-        <span class="led" aria-hidden="true"></span>
-        <span class="text">
-          <strong>{status.title}</strong>
-          {#if status.detail}<span>{status.detail}</span>{/if}
-        </span>
-        {#if status.action}
-          {@const action = status.action}
-          <button class="btn" class:primary={action.primary} onclick={() => void action.run()} disabled={updates.checking}>
-            {action.label}
-          </button>
-        {/if}
+  {#key here.id}
+    <div class="page" in:fly={{ y: 6, duration: 200 }}>
+      <div class="head">
+        <h2 class="title">{here.name}</h2>
+        <p class="note">{here.note}</p>
       </div>
-      {#each switches as s (s.label)}
-        <label class="switch-row">
-          <span class="text">
-            <span>{s.label}</span>
-            <span class="hint">{s.hint}</span>
-          </span>
-          <input
-            type="checkbox"
-            role="switch"
-            class="switch"
-            checked={s.on}
-            disabled={app.preview}
-            onchange={(e) => s.set(e.currentTarget.checked)}
-          />
-        </label>
-      {/each}
-    </div>
-  </section>
 
-  <section aria-labelledby="about">
-    <h2 id="about" class="label">About</h2>
-    <div class="card about">
-      <p class="version">
-        <span class="mono">{updates.version ? `Version ${updates.version}` : app.preview ? "Preview" : "Version unknown"}</span>
-        {#if isBeta(updates.version)}<span class="beta mono">BETA</span>{/if}
-      </p>
-      <p class="muted">Free and open source, under the MIT licence. Copyright © 2026 Bogdan Roatis.</p>
-      <div class="links">
-        <button class="btn" onclick={() => api.openLink(SOURCE).catch(app.fail)}>Source code</button>
-        <button class="btn" onclick={() => api.openLink(`${SOURCE}/releases`).catch(app.fail)}>Release notes</button>
-      </div>
+      {#if here.id === "appearance"}
+        <section aria-labelledby="theme">
+          <h3 id="theme" class="label">Theme</h3>
+          <div class="themes" role="radiogroup" aria-labelledby="theme">
+            {#each THEMES as t (t.id)}
+              <button
+                class="theme"
+                role="radio"
+                aria-checked={theme.current === t.id}
+                onclick={() => theme.set(t.id)}
+              >
+                <!-- The swatch carries its own theme, so it shows that theme's colours. -->
+                <span class="swatch" data-theme={t.id} aria-hidden="true">
+                  <span class="cell"></span>
+                  <span class="bars"><i></i><i></i></span>
+                </span>
+                <span class="name">
+                  {t.name}
+                  {#if theme.current === t.id}<span class="mark" aria-hidden="true"></span>{/if}
+                </span>
+                <span class="note">{t.note}</span>
+              </button>
+            {/each}
+          </div>
+        </section>
+      {:else if here.id === "updates"}
+        <section aria-labelledby="update-status">
+          <h3 id="update-status" class="label">Status</h3>
+          <div class="card rows">
+            <div class="status {status.tone}" role="status">
+              <span class="led" aria-hidden="true"></span>
+              <span class="text">
+                <strong>{status.title}</strong>
+                {#if status.detail}<span>{status.detail}</span>{/if}
+              </span>
+              {#if status.action}
+                {@const action = status.action}
+                <button class="btn" class:primary={action.primary} onclick={() => void action.run()} disabled={updates.checking}>
+                  {action.label}
+                </button>
+              {/if}
+            </div>
+          </div>
+        </section>
+
+        <section aria-labelledby="update-how">
+          <h3 id="update-how" class="label">How it updates</h3>
+          <div class="card rows">
+            {#each switches as s (s.label)}
+              <label class="switch-row">
+                <span class="text">
+                  <span>{s.label}</span>
+                  <span class="hint">{s.hint}</span>
+                </span>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  class="switch"
+                  checked={s.on}
+                  disabled={app.preview}
+                  onchange={(e) => s.set(e.currentTarget.checked)}
+                />
+              </label>
+            {/each}
+          </div>
+        </section>
+      {:else}
+        <section aria-labelledby="version">
+          <h3 id="version" class="label">Version</h3>
+          <div class="card about">
+            <p class="version">
+              <span class="mono">{updates.version ? `Version ${updates.version}` : app.preview ? "Preview" : "Version unknown"}</span>
+              {#if isBeta(updates.version)}<span class="beta mono">BETA</span>{/if}
+            </p>
+            <p class="muted">Free and open source, under the MIT licence. Copyright © 2026 Bogdan Roatis.</p>
+            <div class="links">
+              <button class="btn" onclick={() => api.openLink(SOURCE).catch(app.fail)}>Source code</button>
+              <button class="btn" onclick={() => api.openLink(`${SOURCE}/releases`).catch(app.fail)}>Release notes</button>
+            </div>
+          </div>
+        </section>
+      {/if}
     </div>
-  </section>
+  {/key}
 </div>
 
 <style>
   .screen {
     display: flex;
-    flex-direction: column;
-    gap: 28px;
+    align-items: flex-start;
     width: 100%;
-    max-width: 760px;
-    padding: 20px 24px 24px;
   }
 
   h1 {
+    padding: 0 12px;
     font-size: 30px;
     font-weight: 600;
     letter-spacing: -0.02em;
+  }
+
+  /* The pages, down the side: the open one sits on a lighter surface with
+     the dock's dotted corners, and each says how it's set in mono capitals. */
+  .side {
+    position: sticky;
+    top: 0;
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+    width: 236px;
+    padding: 20px 0 24px 12px;
+  }
+
+  .list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .item {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 10px 12px;
+    border-radius: var(--radius);
+    color: var(--muted);
+  }
+
+  .item:hover {
+    background: var(--surface-2);
+    color: var(--text);
+  }
+
+  .item[aria-current="page"] {
+    background: var(--surface-3);
+    color: var(--text-strong);
+  }
+
+  .item:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .item-name {
+    font-size: 14px;
+  }
+
+  .item-status {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 14px;
+    font-size: 10.5px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--faint);
+  }
+
+  .item-status.lit {
+    color: var(--accent);
+  }
+
+  .dot {
+    width: 6px;
+    height: 6px;
+    background: var(--accent);
+    box-shadow: 0 0 6px var(--accent);
+  }
+
+  .page {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 28px;
+    max-width: 760px;
+    padding: 22px 24px 24px;
+  }
+
+  .title {
+    font-size: 24px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: var(--text-strong);
+  }
+
+  .head .note {
+    margin-top: 4px;
+    padding: 0;
+    font-size: 13px;
   }
 
   section {
