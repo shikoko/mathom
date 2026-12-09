@@ -4,6 +4,7 @@
   import { app } from "../app.svelte";
   import Icon from "../components/Icon.svelte";
   import { plural } from "../format";
+  import { drawn } from "../motion";
   import { paths } from "../router.svelte";
 
   let places = $state<Place[]>([]);
@@ -15,7 +16,10 @@
 
   $effect(() => {
     void app.version;
-    api.places().then((p) => (places = p), app.fail);
+    api.places().then((p) => {
+      places = p;
+      drawn();
+    }, app.fail);
   });
 
   const home = $derived(places.find((p) => p.kind === "home") ?? null);

@@ -4,6 +4,7 @@
   import Icon from "../components/Icon.svelte";
   import Thumb from "../components/Thumb.svelte";
   import { money, monthYear, placeLabel, plural, warranty } from "../format";
+  import { drawn } from "../motion";
   import { paths, replaceQuietly } from "../router.svelte";
 
   let { placeId: initial }: { placeId: string | null } = $props();
@@ -31,7 +32,10 @@
     void app.version;
     const ticket = ++latest;
     api.items({ placeId }).then((found) => {
-      if (ticket === latest) items = found;
+      if (ticket === latest) {
+        items = found;
+        drawn();
+      }
     }, app.fail);
   });
 
@@ -102,7 +106,7 @@
       {#each items as item (item.id)}
         {@const w = warranty(item.warrantyUntil)}
         <a class="card tile" href={paths.item(item.id)}>
-          <div class="photo">
+          <div class="photo" data-hero="photo">
             {#if item.cover}
               <img src={api.fileUrl(item.cover)} alt="" loading="lazy" />
             {:else}
@@ -110,7 +114,7 @@
             {/if}
           </div>
           <div class="body">
-            <span class="name">{item.name}</span>
+            <span class="name" data-hero="name">{item.name}</span>
             <span class="where">{placeLabel(item.placePath)}</span>
             <span class="meta mono">
               <span>{price(item)}</span>
@@ -133,7 +137,7 @@
         {#each items as item (item.id)}
           {@const w = warranty(item.warrantyUntil)}
           <a class="row" role="row" href={paths.item(item.id)}>
-            <span role="cell" class="item"><Thumb src={item.cover} />{item.name}</span>
+            <span role="cell" class="item"><Thumb src={item.cover} hero /><span data-hero="name">{item.name}</span></span>
             <span role="cell" class="muted small">{placeLabel(item.placePath)}</span>
             <span role="cell" class="mono muted smaller">{item.purchasedOn ? monthYear(item.purchasedOn) : ""}</span>
             <span role="cell" class="mono right">{price(item)}</span>

@@ -516,7 +516,7 @@
           {@const left = countdown(daysUntil(item.warrantyUntil!))}
           <a class="soon" href={paths.item(item.id)}>
             <div>
-              <div class="name">{item.name}</div>
+              <div class="name" data-hero="name">{item.name}</div>
               <div class="sub">Warranty{roomName(item.placePath) ? ` · ${roomName(item.placePath)}` : ""}</div>
             </div>
             <div class="count mono">{left.value}<span> {left.unit}</span></div>
@@ -530,7 +530,7 @@
         <h2 id="recent" class="label">Recently added</h2>
         {#each overview?.recent.slice(0, 3) ?? [] as item (item.id)}
           <a class="recent" href={paths.item(item.id)}>
-            {item.name}<span class="mono faint">{addedLabel(item.createdAt)}</span>
+            <span data-hero="name">{item.name}</span><span class="mono faint">{addedLabel(item.createdAt)}</span>
           </a>
         {:else}
           <p class="none">Things you add show up here.</p>

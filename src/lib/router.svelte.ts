@@ -1,7 +1,7 @@
 // A small hash router: the app has a handful of screens and no server, so
 // "#/items?place=…" is all the addressing it needs.
 
-import { movesAroundSearch, withTransition } from "./motion";
+import { changeScreen } from "./motion";
 
 export type Route =
   | { name: "home" }
@@ -37,10 +37,9 @@ class Router {
   current = $state<Route>(parse(location.hash));
 
   constructor() {
-    window.addEventListener("hashchange", () => {
+    window.addEventListener("hashchange", (event) => {
       const next = parse(location.hash);
-      if (movesAroundSearch(this.current, next)) withTransition(() => (this.current = next));
-      else this.current = next;
+      changeScreen(this.current, next, new URL(event.oldURL).hash, () => (this.current = next));
     });
   }
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { morphFrames, movesAroundSearch, type Shot } from "./motion";
+import { morphFrames, motionFor, movesAroundSearch, type Shot } from "./motion";
 import type { Route } from "./router.svelte";
 
 const home: Route = { name: "home" };
@@ -21,6 +21,30 @@ describe("movesAroundSearch", () => {
     expect(movesAroundSearch(search, item)).toBe(false);
     expect(movesAroundSearch(home, items)).toBe(false);
     expect(movesAroundSearch(search, { name: "search", query: "camera" })).toBe(false);
+  });
+});
+
+describe("motionFor", () => {
+  const edit: Route = { name: "edit", id: "x" };
+  const place: Route = { name: "items", placeId: "room" };
+
+  it("keeps the house glide for opening and closing search", () => {
+    expect(motionFor(home, search)).toBe("search");
+    expect(motionFor(items, search)).toBe("search");
+    expect(motionFor(search, home)).toBe("search");
+  });
+
+  it("gives every other screen an entrance", () => {
+    expect(motionFor(home, items)).toBe("screen");
+    expect(motionFor(items, item)).toBe("screen");
+    expect(motionFor(item, edit)).toBe("screen");
+    expect(motionFor(search, item)).toBe("screen");
+    expect(motionFor(item, { name: "item", id: "y" })).toBe("screen");
+  });
+
+  it("doesn't move when only what a screen shows changes", () => {
+    expect(motionFor(items, place)).toBe("none");
+    expect(motionFor(search, { name: "search", query: "camera" })).toBe("none");
   });
 });
 

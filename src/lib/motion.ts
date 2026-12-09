@@ -1,3 +1,8 @@
+// How the app moves from one screen to the next. Search opens and closes
+// around the house; every other change of screen fades the old one out and
+// lets the new one rise in, while the thing you tapped (an item's name and
+// photo) grows into its place on the next screen, and back again.
+
 import { tick } from "svelte";
 import type { Route } from "./router.svelte";
 
@@ -10,15 +15,26 @@ export function movesAroundSearch(from: Route, to: Route): boolean {
   return from.name === "search" && to.name === "home";
 }
 
-/** The longest the old screen stays frozen while the new one loads its house. */
+/**
+ * How a change of screen moves: around the house for search, with an
+ * entrance for any other screen, or not at all when only what a screen
+ * shows changes (another room's items, another search).
+ */
+export function motionFor(from: Route, to: Route): "search" | "screen" | "none" {
+  if (movesAroundSearch(from, to)) return "search";
+  if (from.name === to.name && from.name !== "item") return "none";
+  return "screen";
+}
+
+/** The longest the old screen stays frozen while the new one loads. */
 const WAIT_FOR_DRAWN_MS = 300;
 
 let release: (() => void) | null = null;
 
 /**
- * Tells a running transition that the new screen has drawn its house. Home
- * and Search load the plan after they mount, so without this the transition
- * would capture them empty and the house would blink out and back in.
+ * Tells a running transition that the new screen has drawn what it loads.
+ * Screens load after they mount, so without this the transition would
+ * capture them empty and what they show would pop in after it.
  */
 export function drawn() {
   if (release) tick().then(release);
@@ -116,34 +132,141 @@ function morphHouse(from: Shot, to: Shot) {
   );
 }
 
+// What a screen is about, marked with data-hero="name" or "photo": an
+// item's name and photo, in a row or tile that links to it, or on its own
+// page. Going from one to the other, the one moves into the other's place.
+
+const HERO_KINDS = ["name", "photo"] as const;
+/** A tap this long before the screen changes is what changed it. */
+const TAP_MS = 1000;
+
+let tapped: { link: Element; at: number } | null = null;
+if (typeof document !== "undefined") {
+  document.addEventListener(
+    "click",
+    (event) => {
+      const link = event.target instanceof Element ? event.target.closest("main a[href]") : null;
+      tapped = link ? { link, at: performance.now() } : null;
+    },
+    true,
+  );
+}
+
+type Heroes = Map<string, HTMLElement>;
+
+function heroesIn(scope: Element, own: (el: HTMLElement) => boolean): Heroes {
+  const found: Heroes = new Map();
+  for (const el of scope.querySelectorAll<HTMLElement>("[data-hero]")) {
+    const kind = el.dataset.hero!;
+    if (HERO_KINDS.includes(kind as (typeof HERO_KINDS)[number]) && own(el) && !found.has(kind)) found.set(kind, el);
+  }
+  return found;
+}
+
+/** The screen's own: its item's name and photo, outside any link. */
+function pageHeroes(): Heroes {
+  const main = document.querySelector("main");
+  return main ? heroesIn(main, (el) => !el.closest("main a")) : new Map();
+}
+
+/** The first link on the screen to `href` that holds an item's name or photo. */
+function linkHeroes(href: string): Heroes {
+  for (const link of document.querySelectorAll("main a[href]")) {
+    if (link.getAttribute("href") !== href) continue;
+    const found = heroesIn(link, () => true);
+    if (found.size) return found;
+  }
+  return new Map();
+}
+
+let named: HTMLElement[] = [];
+
+function nameHeroes(heroes: Heroes) {
+  for (const [kind, el] of heroes) {
+    el.style.viewTransitionName = `hero-${kind}`;
+    named.push(el);
+  }
+}
+
+function clearHeroes() {
+  for (const el of named) el.style.viewTransitionName = "";
+  named = [];
+}
+
+let runs = 0;
+
 /**
  * Runs a change of screen as a view transition, so that elements with the
  * same `view-transition-name` on both screens glide from one place to the
- * other (styled in app.css). Webviews without view transitions, and people
- * who ask for less motion, get the change at once.
+ * other (styled in app.css). For a change of screen other than opening or
+ * closing search, pass `screen` with the address of the screen being left:
+ * the house then stays part of the page, and what was tapped there (or, going
+ * back, the link to where you were) is lined up with the new screen's own.
+ * Webviews without view transitions, and people who ask for less motion, get
+ * the change at once.
  */
-export function withTransition(change: () => void) {
+export function withTransition(change: () => void, screen?: { from: Route; href: string }) {
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   if (reduced || !("startViewTransition" in document)) {
     change();
     return;
   }
-  const before = shoot();
+  const root = document.documentElement;
+  const run = ++runs;
+  clearHeroes();
+  if (screen) {
+    root.dataset.motion = "screen";
+    if (screen.from.name === "search") root.dataset.leaving = "search";
+    else delete root.dataset.leaving;
+    const tap = tapped && tapped.link.isConnected && performance.now() - tapped.at < TAP_MS ? tapped.link : null;
+    const fromTap = tap ? heroesIn(tap, () => true) : new Map();
+    nameHeroes(fromTap.size ? fromTap : pageHeroes());
+  } else {
+    delete root.dataset.motion;
+    delete root.dataset.leaving;
+  }
+  tapped = null;
+  const before = screen ? null : shoot();
   const transition = document.startViewTransition(async () => {
-    const ready = new Promise<void>((resolve) => {
-      release = resolve;
-      setTimeout(resolve, WAIT_FOR_DRAWN_MS);
-    });
-    change();
-    await ready;
-    release = null;
+    clearHeroes();
+    await drawnSignal(change);
+    if (screen) {
+      const back = linkHeroes(screen.href);
+      nameHeroes(back.size ? back : pageHeroes());
+    }
   });
   transition.ready.then(
     () => {
-      const after = shoot();
+      const after = before ? shoot() : null;
       if (before && after) morphHouse(before, after);
     },
     // A transition the webview skips still changes the screen; nothing to report.
     () => {},
   );
+  const done = () => {
+    if (run !== runs) return;
+    clearHeroes();
+    delete root.dataset.motion;
+    delete root.dataset.leaving;
+  };
+  transition.finished.then(done, done);
+}
+
+/** Makes the change, then waits (at most WAIT_FOR_DRAWN_MS) for the new screen to draw. */
+async function drawnSignal(change: () => void) {
+  const ready = new Promise<void>((resolve) => {
+    release = resolve;
+    setTimeout(resolve, WAIT_FOR_DRAWN_MS);
+  });
+  change();
+  await ready;
+  release = null;
+}
+
+/** Changes the screen from `from` (at address `href`) to `to`, moving as it should. */
+export function changeScreen(from: Route, to: Route, href: string, change: () => void) {
+  const motion = motionFor(from, to);
+  if (motion === "none") change();
+  else if (motion === "search") withTransition(change);
+  else withTransition(change, { from, href });
 }

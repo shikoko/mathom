@@ -4,6 +4,7 @@
   import House from "../components/House.svelte";
   import Icon from "../components/Icon.svelte";
   import { countdown, daysUntil, fileSize, levelName, money, placeLabel, shortDate, warranty } from "../format";
+  import { drawn } from "../motion";
   import { furnitureOf, layoutPins, layoutRooms } from "../plan";
   import { go, paths } from "../router.svelte";
 
@@ -26,6 +27,7 @@
         places = p;
         currency = o.currency;
         missing = false;
+        drawn();
       },
       () => (missing = true),
     );
@@ -152,7 +154,7 @@
 
     <div class="columns">
       <section class="photos" aria-label="Photos">
-        <div class="main-photo">
+        <div class="main-photo" data-hero="photo">
           {#if photo}
             <img src={api.fileUrl(photo.path)} alt={item.name} />
             <button class="remove" aria-label="Remove this photo" onclick={() => remove(photo)}><Icon name="close" size={14} /></button>
@@ -185,7 +187,7 @@
 
       <section class="details" aria-label="Details">
         <div>
-          <h1>{item.name}</h1>
+          <h1><span data-hero="name">{item.name}</span></h1>
           {#if item.tags.length}
             <div class="tags">
               {#each item.tags as tag}<a class="tag" href={paths.search(tag)}>{tag}</a>{/each}
