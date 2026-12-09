@@ -119,10 +119,10 @@ There are two update lanes:
 
 - **Beta:** every merge into `develop` (except one of only documentation) is
   published as a GitHub pre-release, like `v0.2.0-beta.4`. Copies of MATHOM
-  with **Settings → Get beta versions** on read `beta/latest.json` on the
-  `updates` branch, which each new beta and each new release points at itself
-  (`.github/scripts/beta-channel.sh`). The newest five betas are kept. A copy
-  that's a beta gets betas until it's turned off.
+  with **Settings → Updates → Get beta versions** on read `beta/latest.json`
+  on the `updates` branch, which each new beta and each new release points at
+  itself (`.github/scripts/beta-channel.sh`). The newest five betas are kept.
+  A copy that's a beta gets betas until it's turned off.
 - **Stable:** every merge of `develop` into `main` is a release, published as
   GitHub's latest release with a `latest.json` that every copy reads
   (`plugins.updater.endpoints` in `src-tauri/tauri.conf.json`).
@@ -208,7 +208,7 @@ change to a command usually needs a matching change there.
 - **Nothing is sent anywhere** that the user hasn't set up. The app works
   offline, with no account and no telemetry. The one exception is the update
   check, which only asks GitHub for the newest version, and can be turned off
-  in Settings.
+  in Settings → Updates.
 - **Code** follows what's already there: Rust is formatted with `cargo fmt` and
   passes `cargo clippy`; the interface passes `pnpm check`. Comments say why,
   not what.

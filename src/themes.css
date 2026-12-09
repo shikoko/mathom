@@ -26,6 +26,8 @@
   --accent-wall-dark: #122f39;
   --selection: rgb(56 217 255 / 0.32);
   --danger: #ff6b7a;
+  --ok: #3ee58a;
+  --notice: #ffad1f;
   --tile: #181c25;
   --tile-hover: #1f232c;
   --tile-wall: #12161d;
@@ -58,6 +60,8 @@
   --accent-wall-dark: #381e12;
   --selection: rgb(255 106 26 / 0.32);
   --danger: #ff5f5f;
+  --ok: #5fd36b;
+  --notice: #ffad1f;
   --tile: #1f1f22;
   --tile-hover: #262629;
   --tile-wall: #19191b;
@@ -90,6 +94,8 @@
   --accent-wall-dark: #392a0e;
   --selection: rgb(255 178 30 / 0.32);
   --danger: #ff6a55;
+  --ok: #8fd35c;
+  --notice: #ffad1f;
   --tile: #221e19;
   --tile-hover: #292520;
   --tile-wall: #1b1813;
@@ -122,6 +128,8 @@
   --accent-wall-dark: #133622;
   --selection: rgb(61 245 142 / 0.32);
   --danger: #ff6b6b;
+  --ok: #3df58e;
+  --notice: #ffad1f;
   --tile: #17201a;
   --tile-hover: #1e2721;
   --tile-wall: #121914;

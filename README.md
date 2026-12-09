@@ -136,9 +136,10 @@ all betas, marked **Pre-release**.
 
 MATHOM looks for new versions shortly after it starts and every six hours, and
 downloads one as soon as it's found; restarting installs it. It only asks
-GitHub for the newest version: nothing about your library is sent. **Settings**
-can turn that off, and choose between betas (a new version with each change)
-and releases. A beta gets betas until you turn that off.
+GitHub for the newest version: nothing about your library is sent.
+**Settings → Updates** can turn that off, and choose between betas (a new
+version with each change) and releases. A beta gets betas until you turn that
+off.
 
 The installers aren't code-signed yet, so the first time:
 
