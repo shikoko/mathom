@@ -3,14 +3,16 @@
   // version this is), listed down the side with how each one is set.
   import { onMount } from "svelte";
   import { fly } from "svelte/transition";
-  import { api } from "../api";
+  import { api, errorMessage } from "../api";
   import { app } from "../app.svelte";
   import AssistantPage from "../assistant/AssistantPage.svelte";
   import { assistant } from "../assistant/assistant.svelte";
   import Corners from "../components/Corners.svelte";
+  import Icon from "../components/Icon.svelte";
   import { ago } from "../format";
   import { go, paths, router } from "../router.svelte";
-  import { THEMES, theme } from "../theme.svelte";
+  import { THEMES, theme, themeName } from "../theme.svelte";
+  import { customThemes, describe, fromFile, toFile } from "../theming/custom.svelte";
   import { isBeta, updates } from "../updates.svelte";
 
   /** The page to show, from the address: #/settings/<page>. */
@@ -26,7 +28,7 @@
       id: "appearance",
       name: "Appearance",
       note: "Theme and colours",
-      status: THEMES.find((t) => t.id === theme.current)?.name ?? "",
+      status: themeName(theme.current),
       light: null,
     },
     {
@@ -86,7 +88,60 @@
     if (event.key !== "Escape" || event.defaultPrevented) return;
     if ((event.target as HTMLElement).closest("input:not([type=checkbox]), textarea, select")) return;
     event.preventDefault();
-    close();
+    // An open theme menu closes first.
+    if (menu) menu = null;
+    else close();
+  }
+
+  // Themes you made: the one whose menu is open, and whether it's asking
+  // before deleting.
+  let menu = $state<string | null>(null);
+  let deleting = $state(false);
+
+  function openMenu(id: string) {
+    deleting = false;
+    menu = menu === id ? null : id;
+  }
+
+  function outsideMenu(event: MouseEvent) {
+    // The path the click took, since what was clicked may be gone by now.
+    const inside = event.composedPath().some((el) => el instanceof HTMLElement && el.classList.contains("made"));
+    if (menu && !inside) menu = null;
+  }
+
+  function duplicate(id: string) {
+    menu = null;
+    customThemes.duplicate(id);
+  }
+
+  function remove(id: string) {
+    menu = null;
+    customThemes.remove(id);
+    theme.refresh();
+  }
+
+  async function exportTheme(id: string) {
+    menu = null;
+    const made = customThemes.find(id);
+    if (!made) return;
+    try {
+      if (await api.saveThemeFile(made.name, toFile(made))) app.toast(`Saved ${made.name} as a file.`);
+    } catch (error) {
+      app.toast(errorMessage(error));
+    }
+  }
+
+  async function importTheme() {
+    try {
+      const text = await api.openThemeFile();
+      if (text === null) return;
+      const made = fromFile(text);
+      customThemes.save(made);
+      theme.set(made.id);
+      app.toast(`Added ${made.name} to your themes.`);
+    } catch (error) {
+      app.toast(errorMessage(error));
+    }
   }
 
   type Action = { label: string; run: () => unknown; primary?: boolean };
@@ -157,7 +212,7 @@
   ]);
 </script>
 
-<svelte:window {onkeydown} />
+<svelte:window {onkeydown} onclick={outsideMenu} />
 
 <div class="screen">
   <aside class="side">
@@ -206,6 +261,61 @@
                 <span class="note">{t.note}</span>
               </button>
             {/each}
+          </div>
+        </section>
+
+        <section aria-labelledby="yours">
+          <div class="section-head">
+            <h3 id="yours" class="label">Your themes</h3>
+            <button class="link" onclick={importTheme}>Import…</button>
+          </div>
+          <div class="themes" role="radiogroup" aria-labelledby="yours">
+            {#each customThemes.list as t (t.id)}
+              <div class="made">
+                <button class="theme" role="radio" aria-checked={theme.current === t.id} onclick={() => theme.set(t.id)}>
+                  <span class="swatch" data-theme={t.id} aria-hidden="true">
+                    <span class="cell"></span>
+                    <span class="bars"><i></i><i></i></span>
+                  </span>
+                  <span class="name">
+                    <span class="text">{t.name}</span>
+                    {#if theme.current === t.id}<span class="mark" aria-hidden="true"></span>{/if}
+                  </span>
+                  <span class="note">{describe(t)}</span>
+                </button>
+                <button
+                  class="more"
+                  title="More"
+                  aria-label="More for {t.name}"
+                  aria-haspopup="menu"
+                  aria-expanded={menu === t.id}
+                  onclick={() => openMenu(t.id)}
+                >
+                  <Icon name="more" size={16} />
+                </button>
+                {#if menu === t.id}
+                  <div class="menu" role="menu" aria-label={t.name}>
+                    {#if deleting}
+                      <p class="ask">Delete {t.name}?</p>
+                      <div class="ask-buttons">
+                        <button class="btn" onclick={() => (deleting = false)}>Keep it</button>
+                        <button class="btn danger" onclick={() => remove(t.id)}>Delete</button>
+                      </div>
+                    {:else}
+                      <button role="menuitem" onclick={() => go(paths.theme(t.id))}>Edit</button>
+                      <button role="menuitem" onclick={() => duplicate(t.id)}>Duplicate</button>
+                      <button role="menuitem" onclick={() => exportTheme(t.id)}>Export file…</button>
+                      <button role="menuitem" class="danger" onclick={() => (deleting = true)}>Delete…</button>
+                    {/if}
+                  </div>
+                {/if}
+              </div>
+            {/each}
+            <a class="theme new" href={paths.theme(null, theme.current)}>
+              <span class="swatch plus" aria-hidden="true"><Icon name="plus" size={18} /></span>
+              <span class="name">New theme</span>
+              <span class="note">Starts from the one you're using</span>
+            </a>
           </div>
         </section>
       {:else if here.id === "assistant"}
@@ -474,6 +584,135 @@
   .note {
     padding: 0 4px;
     font-size: 12px;
+    color: var(--muted);
+  }
+
+  .section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .link {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  .link:hover {
+    color: var(--text-strong);
+  }
+
+  .made {
+    position: relative;
+    display: flex;
+  }
+
+  .made .theme {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .made .name {
+    padding-right: 28px;
+  }
+
+  .made .text {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .more {
+    position: absolute;
+    top: 78px;
+    right: 6px;
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    border: 0;
+    border-radius: var(--radius-s);
+    background: transparent;
+    color: var(--muted);
+  }
+
+  .more:hover,
+  .more[aria-expanded="true"] {
+    background: var(--surface-5);
+    color: var(--text-strong);
+  }
+
+  /* Opens under the theme, so it never sits on a tile of its own colour. */
+  .menu {
+    position: absolute;
+    z-index: 5;
+    top: calc(100% + 6px);
+    right: 0;
+    display: flex;
+    flex-direction: column;
+    min-width: 160px;
+    padding: 4px;
+    border-radius: var(--radius);
+    background: var(--surface-4);
+    box-shadow: 0 12px 32px color-mix(in srgb, var(--shadow) 50%, transparent);
+  }
+
+  .menu [role="menuitem"] {
+    height: 30px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: var(--radius-s);
+    background: transparent;
+    color: var(--text);
+    font-size: 13px;
+    text-align: left;
+  }
+
+  .menu [role="menuitem"]:hover {
+    background: var(--surface-5);
+  }
+
+  .menu .danger {
+    color: var(--danger);
+  }
+
+  .ask {
+    max-width: 200px;
+    padding: 6px 8px 8px;
+    font-size: 13px;
+    color: var(--text-strong);
+    overflow-wrap: anywhere;
+  }
+
+  .ask-buttons {
+    display: flex;
+    gap: 4px;
+  }
+
+  .ask-buttons .btn {
+    flex: 1;
+    height: 30px;
+    padding: 0 10px;
+    font-size: 12px;
+  }
+
+  .theme.new {
+    background: var(--surface-1);
+    text-decoration: none;
+  }
+
+  .theme.new:hover {
+    background: var(--surface-2);
+  }
+
+  .swatch.plus {
+    justify-content: center;
+    align-items: center;
+    background: transparent;
+    box-shadow: inset 0 0 0 1px var(--surface-3);
     color: var(--muted);
   }
 

@@ -82,7 +82,9 @@ something you choose to turn on.
   worth, warranties ending in the next 90 days, and what you added lately.
   Arrange them to suit you: drag to move them, resize them from their corners,
   and add or take them away.
-- **Themes.** Four dark colour themes: Ion, Ember, Sodium and Phosphor.
+- **Themes.** Four dark colour themes (Ion, Ember, Sodium and Phosphor), or
+  make your own, light or dark: pick a few colours and the rest follow, or set
+  every colour yourself. Themes save as small files to share.
 
 Keyboard: <kbd>/</kbd> or <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>K</kbd> searches,
 <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>N</kbd> adds an item, <kbd>Esc</kbd> clears

@@ -1,6 +1,7 @@
 mod assistant;
 mod commands;
 mod frame;
+mod look;
 #[cfg(windows)]
 mod snap;
 mod updates;
@@ -35,7 +36,9 @@ pub fn run() {
                 .allow_directory(store.scans_dir(), false)?;
             app.manage(AppState(Mutex::new(store)));
             app.manage(assistant::Assistant::new(&data_dir));
-            frame::open_main(app)?;
+            let look = look::LookFile::new(&data_dir);
+            frame::open_main(app, look.saved())?;
+            app.manage(look);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -60,6 +63,9 @@ pub fn run() {
             commands::load_sample,
             commands::clear_sample,
             frame::place_maximise,
+            look::set_window_look,
+            look::save_theme_file,
+            look::open_theme_file,
             assistant::assistant,
             assistant::ollama_status,
             assistant::ollama_download,

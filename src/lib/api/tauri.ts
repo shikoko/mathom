@@ -55,6 +55,9 @@ export const tauriApi: Api = {
   loadSample: () => invoke("load_sample"),
   clearSample: () => invoke("clear_sample"),
   fileUrl: (path) => convertFileSrc(path),
+  setWindowLook: (background, light) => invoke("set_window_look", { background, light }),
+  saveThemeFile: (name, text) => invoke("save_theme_file", { name, text }),
+  openThemeFile: () => invoke("open_theme_file"),
 
   assistant: () => invoke("assistant"),
   ollamaStatus: () => invoke("ollama_status"),

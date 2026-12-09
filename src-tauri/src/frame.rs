@@ -14,8 +14,9 @@ use tauri::Emitter;
 use tauri::{App, WebviewWindow, WebviewWindowBuilder};
 
 /// Opens the main window from its entry in `tauri.conf.json`, which isn't
-/// created on its own so the frame can be set per system first.
-pub fn open_main(app: &App) -> tauri::Result<()> {
+/// created on its own so the frame can be set per system first, in the
+/// colours of the theme it last had.
+pub fn open_main(app: &App, look: Option<crate::look::Look>) -> tauri::Result<()> {
     let config = app
         .config()
         .app
@@ -24,7 +25,13 @@ pub fn open_main(app: &App) -> tauri::Result<()> {
         .find(|window| window.label == "main")
         .cloned()
         .expect("tauri.conf.json defines the main window");
-    let builder = WebviewWindowBuilder::from_config(app, &config)?;
+    let mut builder = WebviewWindowBuilder::from_config(app, &config)?;
+    if let Some(look) = look {
+        builder = builder
+            .background_color(look.color())
+            .theme(Some(look.theme()))
+            .initialization_script(look.start_script());
+    }
     #[cfg(windows)]
     let builder = builder.decorations(false);
     builder.build()?;

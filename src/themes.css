@@ -56,7 +56,11 @@
                        controls
 
    The same in every theme (in app.css): the room colours (--swatch-*) and
-   the window's close button (--quit, --quit-ink). */
+   the window's close button (--quit, --quit-ink).
+
+   Themes people make set the same tokens, worked out from six picked
+   colours by src/lib/theming/derive.ts, as [data-theme="custom-…"] blocks
+   added while the app runs. */
 
 :root,
 [data-theme] {

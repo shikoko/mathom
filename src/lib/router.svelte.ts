@@ -12,7 +12,8 @@ export type Route =
   | { name: "search"; query: string }
   | { name: "places"; addTo: string | null }
   | { name: "settings"; page: string | null }
-  | { name: "inbox"; scanId: string | null };
+  | { name: "inbox"; scanId: string | null }
+  | { name: "theme"; id: string | null; from: string | null };
 
 export function parse(hash: string): Route {
   const [path, query = ""] = hash.replace(/^#\/?/, "").split("?");
@@ -34,20 +35,27 @@ export function parse(hash: string): Route {
       return { name: "settings", page: id ? decodeURIComponent(id) : null };
     case "inbox":
       return { name: "inbox", scanId: id ? decodeURIComponent(id) : null };
+    case "theme":
+      return { name: "theme", id: id && id !== "new" ? decodeURIComponent(id) : null, from: params.get("from") };
     default:
       return { name: "home" };
   }
 }
 
+const inSettings = (route: Route) => route.name === "settings" || route.name === "theme";
+
 class Router {
   current = $state<Route>(parse(location.hash));
-  /** The last screen you were on before Settings, where closing it goes. */
-  beforeSettings = this.current.name === "settings" ? "#/" : location.hash || "#/";
+  /**
+   * The last screen you were on before Settings, where closing it goes. Making
+   * a theme happens on the way from Settings and back, so it doesn't count.
+   */
+  beforeSettings = inSettings(this.current) ? "#/" : location.hash || "#/";
 
   constructor() {
     window.addEventListener("hashchange", (event) => {
       const next = parse(location.hash);
-      if (next.name !== "settings") this.beforeSettings = location.hash || "#/";
+      if (!inSettings(next)) this.beforeSettings = location.hash || "#/";
       changeScreen(this.current, next, new URL(event.oldURL).hash, () => (this.current = next));
     });
   }
@@ -66,6 +74,9 @@ export const paths = {
   places: (addTo?: string | null) => (addTo ? `#/places?add=${encodeURIComponent(addTo)}` : "#/places"),
   settings: (page?: string) => (page ? `#/settings/${encodeURIComponent(page)}` : "#/settings"),
   inbox: (scanId?: string | null) => (scanId ? `#/inbox/${encodeURIComponent(scanId)}` : "#/inbox"),
+  /** Changes a theme you made, or makes a new one starting from another theme. */
+  theme: (id: string | null, from?: string | null) =>
+    id ? `#/theme/${encodeURIComponent(id)}` : from ? `#/theme/new?from=${encodeURIComponent(from)}` : "#/theme/new",
 };
 
 export function go(href: string) {
