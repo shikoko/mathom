@@ -400,6 +400,48 @@ export function clampPoint(point: Point, rect: Rect, margin = 8): Point {
   };
 }
 
+/** A width and height on screen, in pixels. */
+export interface Size {
+  w: number;
+  h: number;
+}
+
+/** Where a room's name sits in the editor, from the top-left corner of its tile, in pixels. */
+export interface NameSpot {
+  x: number;
+  y: number;
+  /** Turned to run up the room. */
+  turned: boolean;
+  /** Outside the room, above it, where nothing else had room. */
+  above: boolean;
+}
+
+/**
+ * Where a room's name goes in the plan editor so it never covers the resize
+ * handles, which sit `grip` pixels either side of the tile's corners and the
+ * middles of its edges: the middle of the room when there's space between
+ * them; turned along a tall room; off to one side of a long one; and above
+ * the room when it's too small for its name.
+ */
+export function nameSpot(tile: Size, name: Size, grip = 14, pad = 2): NameSpot {
+  const { w, h } = tile;
+  const handles = [0, w / 2, w].flatMap((x) => [0, h / 2, h].map((y) => ({ x, y }))).filter((p) => p.x !== w / 2 || p.y !== h / 2);
+  const fits = (x: number, y: number, turned: boolean) => {
+    const half = turned ? { w: name.h / 2, h: name.w / 2 } : { w: name.w / 2, h: name.h / 2 };
+    if (x - half.w < pad || x + half.w > w - pad || y - half.h < pad || y + half.h > h - pad) return false;
+    return handles.every((p) => Math.abs(p.x - x) >= half.w + grip || Math.abs(p.y - y) >= half.h + grip);
+  };
+  const tall = h > w;
+  const tries: [number, number, boolean][] = [
+    [w / 2, h / 2, false],
+    ...(tall ? ([[w / 2, h / 2, true]] as [number, number, boolean][]) : []),
+    [w / 4, h / 2, false],
+    [w / 2, h / 4, false],
+  ];
+  for (const [x, y, turned] of tries) if (fits(x, y, turned)) return { x, y, turned, above: false };
+  return { x: w / 2, y: -grip - pad - name.h / 2, turned: false, above: true };
+}
+
 /** Where a new room goes: to the right of the others, lined up with the top. */
 export function freeSpot(rooms: RoomShape[], size = NEW_ROOM): Rect {
   const area = bounds(rooms);

@@ -16,7 +16,7 @@
   // or matched, with pins where furniture stands. Tapping a room can slide
   // the camera onto it; in editing mode the house lies flat into a plan
   // where rooms and furniture can be dragged around.
-  import { untrack } from "svelte";
+  import { untrack, type Snippet } from "svelte";
   import { cubicInOut, cubicOut } from "svelte/easing";
   import { Tween } from "svelte/motion";
   import type { Point, Rect } from "../api";
@@ -41,6 +41,7 @@
     magnet,
     moveRect,
     movingEdges,
+    nameSpot,
     overlapping,
     points,
     projector,
@@ -72,6 +73,12 @@
     onselect?: (roomId: string | null) => void;
     onmove?: (roomId: string, rect: Rect) => void;
     onpinmove?: (pinId: string, point: Point) => void;
+    /** In the editor, where the next room will go, drawn as a faint tile. */
+    spare?: Rect | null;
+    /** Lights the spare tile up, as a room about to land there. */
+    spareLit?: boolean;
+    /** What sits on the spare tile, given its size on screen. */
+    spareTile?: Snippet<[{ width: number; height: number }]>;
   }
 
   let {
@@ -87,6 +94,9 @@
     onselect,
     onmove,
     onpinmove,
+    spare = null,
+    spareLit = false,
+    spareTile,
   }: Props = $props();
 
   const LIFT = 20;
@@ -140,7 +150,11 @@
   // The camera looks at an area of the plan; moving between areas, or between
   // the house and the flat plan, is one tween, so every frame lines up.
   // A home of one small room isn't blown up to fill the stage.
-  const whole = $derived(atLeast(bounds(rooms) ?? EMPTY, 480, 320));
+  // The spot for the next room is part of the plan while it's being edited.
+  const sparing = $derived(editing && spare ? spare : null);
+  const whole = $derived(
+    atLeast(bounds(sparing ? [...rooms, { id: "", name: "", rect: sparing }] : rooms) ?? EMPTY, 480, 320),
+  );
   // While editing, the camera holds still as rooms move and resize, and
   // only pulls back when one goes past the edge of the view.
   let editArea = $state<Rect | null>(null);
@@ -291,6 +305,24 @@
 
   function labelAt(room: RoomShape) {
     return screen(room.rect.x + room.rect.w / 2, room.rect.y + room.rect.h / 2, lift(room.id) + 10);
+  }
+
+  /** How wide each room's name is drawn, so the editor can find it a spot. */
+  let nameWidths = $state<Record<string, number>>({});
+
+  /**
+   * Where a room's name goes. In the flat editor it keeps clear of the resize
+   * handles: turned along a narrow room, to one side of a long one, or, for
+   * the selected room when nothing else fits, above it.
+   */
+  function nameAt(room: RoomShape, blocked: boolean) {
+    if (!settled || blocked) return { ...labelAt(room), turned: false };
+    const t = tile(room.rect);
+    const corner = screen(t.x, t.y);
+    const width = nameWidths[room.id] ?? room.name.length * 7 + 16;
+    const spot = nameSpot({ w: t.w / unit, h: t.h / unit }, { w: width, h: 24 });
+    if (spot.above && room.id !== selected) return { ...labelAt(room), turned: false };
+    return { left: corner.left + spot.x, top: corner.top + spot.y, turned: spot.turned };
   }
 
   const visibleLabels = $derived(
@@ -472,6 +504,14 @@
 
   const handleRoom = $derived(settled ? shown.find((r) => r.id === selected) : undefined);
 
+  /** The spare tile on screen, once the plan lies flat. */
+  const spareBox = $derived.by(() => {
+    if (!sparing || !settled) return null;
+    const t = tile(sparing);
+    const at = screen(t.x, t.y);
+    return { left: at.left, top: at.top, width: t.w / unit, height: t.h / unit };
+  });
+
   /** While a room is dragged, what it will line up with where it lands; nothing while it can't land. */
   const guides = $derived.by(() => {
     if (drag?.kind !== "room" || !drag.moved || drag.blocked.length > 0) return [];
@@ -549,6 +589,16 @@
         </g>
       {/if}
 
+      {#if sparing && camera.current.flat > 0.01}
+        {@const t = tile(sparing)}
+        <g opacity={camera.current.flat}>
+          <g class="spare" class:lit={spareLit} class:away={!!drag?.moved} transform={view.matrix(0)}>
+            <rect class="top" x={t.x} y={t.y} width={t.w} height={t.h} rx="2" />
+            <rect x={t.x} y={t.y} width={t.w} height={t.h} rx="2" fill="url(#{spareLit ? 'dots-on' : 'dots'}-{uid})" />
+          </g>
+        </g>
+      {/if}
+
       {#each ordered as room (room.id)}
         {@const t = tile(room.rect)}
         {@const up = isUp(room.id)}
@@ -616,15 +666,22 @@
         >
       {:else}
         {@const blocked = drag?.kind === "room" && drag.id === room.id ? drag.blocked : []}
+        {@const spot = editing ? nameAt(room, blocked.length > 0) : { ...at, turned: false }}
         <span
           class="name"
           class:up
           class:bad={blocked.length > 0}
           class:still={editing}
-          style:left="{at.left}px"
-          style:top="{at.top}px"
+          class:turned={spot.turned}
+          style:left="{spot.left}px"
+          style:top="{spot.top}px"
           style:--morph-name="room-{room.id}"
-          >{blocked.length > 0 ? `Overlaps ${nameList(blocked.map((r) => r.name))}` : room.name}</span
+          bind:offsetWidth={
+            null,
+            (w) => {
+              if (w && blocked.length === 0) nameWidths[room.id] = w;
+            }
+          }>{blocked.length > 0 ? `Overlaps ${nameList(blocked.map((r) => r.name))}` : room.name}</span
         >
       {/if}
     {/each}
@@ -646,6 +703,19 @@
         <span class="pin-name still" style:left="{at.left}px" style:top="{at.top}px">{pin.name}</span>
       {/if}
     {/each}
+
+    {#if spareBox && spareTile}
+      <div
+        class="spare-tile"
+        class:away={!!drag?.moved}
+        style:left="{spareBox.left}px"
+        style:top="{spareBox.top}px"
+        style:width="{spareBox.width}px"
+        style:height="{spareBox.height}px"
+      >
+        {@render spareTile({ width: spareBox.width, height: spareBox.height })}
+      </div>
+    {/if}
 
     {#if handleRoom}
       {#each HANDLES as handle (handle)}
@@ -918,15 +988,53 @@
     color: var(--accent-ink);
   }
 
-  /* The warning sits above every other room's name. */
+  /* The warning sits above every other room's name, and the handles. */
   .name.bad {
-    z-index: 2;
+    z-index: 3;
     background: var(--danger);
     color: var(--bg);
   }
 
   .still {
     pointer-events: none;
+  }
+
+  /* The spot for the next room: a faint tile, lit while a room is being
+     named for it, and out of the way while rooms are dragged. */
+  .spare {
+    pointer-events: none;
+    transition: opacity 0.2s ease;
+  }
+
+  .spare .top {
+    fill: var(--tile);
+  }
+
+  .spare:not(.lit) {
+    opacity: 0.45;
+  }
+
+  .spare.lit .top {
+    fill: var(--accent-floor);
+  }
+
+  .spare-tile {
+    position: absolute;
+    z-index: 1;
+    display: grid;
+    place-items: center;
+    transition: opacity 0.2s ease;
+  }
+
+  .spare.away,
+  .spare-tile.away {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  /* Up a narrow room, the name reads bottom to top, like on a drawn plan. */
+  .name.turned {
+    transform: translate(-50%, -50%) rotate(-90deg);
   }
 
   .pin-name {
@@ -958,6 +1066,8 @@
   .handle {
     --ink: var(--text-strong);
     position: absolute;
+    /* Above every room's name, so a name never hides one. */
+    z-index: 2;
     width: 26px;
     height: 26px;
     margin: -13px 0 0 -13px;
