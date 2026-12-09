@@ -975,10 +975,9 @@
           {/key}
         {/if}
 
-        <!-- The accent goes to adding a room while that's what you're doing. -->
+        <!-- Done stays quiet: the accent is for adding a room, on the spare tile. -->
         <button
           class="btn done"
-          class:primary={!addingRoom && rooms.length > 0}
           onclick={stopEditing}
           title="Done ({shortcut(['esc'])})"
           aria-keyshortcuts={ariaShortcut(["mod", "enter"])}>Done</button
@@ -1608,8 +1607,9 @@
     border: 0;
     border-radius: 2px;
     background: transparent;
-    color: var(--muted);
+    color: var(--accent);
     font-size: 13px;
+    font-weight: 500;
     transition:
       background 0.2s ease,
       color 0.2s ease;
@@ -1617,7 +1617,7 @@
 
   .spare-add:hover,
   .spare-add:focus-visible {
-    background: color-mix(in srgb, var(--surface-3) 55%, transparent);
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
     color: var(--text-strong);
   }
 

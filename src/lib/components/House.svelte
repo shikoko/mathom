@@ -1265,7 +1265,16 @@
         <g opacity={camera.current.flat}>
           <g class="spare" class:lit={spareLit} class:away={!!drag?.moved} transform={view.matrix(0)}>
             <rect class="top" x={t.x} y={t.y} width={t.w} height={t.h} rx="2" />
-            <rect x={t.x} y={t.y} width={t.w} height={t.h} rx="2" fill="url(#{spareLit ? 'dots-on' : 'dots'}-{uid})" />
+            <rect class="dots" x={t.x} y={t.y} width={t.w} height={t.h} rx="2" fill="url(#dots-on-{uid})" />
+            <rect
+              class="edge"
+              x={t.x}
+              y={t.y}
+              width={t.w}
+              height={t.h}
+              stroke-width={2 * unit}
+              stroke-dasharray="0 {6 * unit}"
+            />
           </g>
         </g>
       {/if}
@@ -1839,23 +1848,37 @@
     pointer-events: none;
   }
 
-  /* The spot for the next room: a faint tile, lit while a room is being
-     named for it, and out of the way while rooms are dragged. */
+  /* The spot for the next room: a room still to come, drawn in the accent
+     with a dotted edge so it stands out from the rooms, lit while one is
+     being named for it, and out of the way while rooms are dragged. */
   .spare {
     pointer-events: none;
     transition: opacity 0.2s ease;
   }
 
   .spare .top {
-    fill: var(--tile);
+    fill: var(--accent-floor);
+    fill-opacity: 0.25;
+    transition: fill-opacity 0.2s ease;
   }
 
-  .spare:not(.lit) {
-    opacity: 0.45;
+  .spare .dots {
+    opacity: 0.4;
+    transition: opacity 0.2s ease;
+  }
+
+  .spare .edge {
+    fill: none;
+    stroke: var(--accent);
+    stroke-linecap: round;
   }
 
   .spare.lit .top {
-    fill: var(--accent-floor);
+    fill-opacity: 1;
+  }
+
+  .spare.lit .dots {
+    opacity: 1;
   }
 
   .spare-tile {
