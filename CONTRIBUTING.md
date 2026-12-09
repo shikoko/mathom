@@ -113,7 +113,9 @@ on GitHub's standard runners:
 
 - **Windows:** `_x64-setup.exe`, and `_arm64-setup.exe` for Windows on ARM
   (MATHOM's own setup, below)
-- **macOS:** `_universal.dmg`, one app for Apple Silicon and Intel Macs
+- **macOS:** `_universal.dmg`, one app for Apple Silicon and Intel Macs, which
+  opens on a window saying to drag MATHOM into Applications (its background is
+  `src-tauri/dmg/background.png`, drawn from `background.html` beside it)
 - **Linux:** `_amd64.AppImage`, and `_aarch64.AppImage` for ARM, built on
   Ubuntu 22.04 so they run on systems at least that new
 
@@ -207,6 +209,7 @@ crates/mcp/          the MCP server AI apps start as `mathom mcp`; read-only
 src-tauri/           Tauri shell: window, commands, permissions, icons
   setup/             the Windows setup and uninstall window (its page in ui/)
   windows/           additions to Tauri's Windows installer
+  dmg/               the macOS disk image's background
 src/                 Svelte interface
   lib/api/           typed calls into the core, and the browser stand-in
   lib/screens/       Home, Items, Item, Add and edit, Search, Places

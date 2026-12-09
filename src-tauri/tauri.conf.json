@@ -56,6 +56,7 @@
     },
     "macOS": {
       "dmg": {
+        "background": "dmg/background.png",
         "windowSize": { "width": 660, "height": 400 },
         "appPosition": { "x": 180, "y": 190 },
         "applicationFolderPosition": { "x": 480, "y": 190 }

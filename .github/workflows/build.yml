@@ -23,6 +23,7 @@ on:
       - src-tauri/tauri.conf.json
       - src-tauri/setup/**
       - src-tauri/windows/**
+      - src-tauri/dmg/**
   workflow_dispatch:
 
 concurrency:
@@ -239,16 +240,16 @@ jobs:
           # On Windows, only the program: the installers are made around it below.
           pnpm tauri build --target ${{ matrix.target }} --config "$config" ${{ runner.os == 'Windows' && '--no-bundle' || format('--bundles {0}', matrix.bundles) }}
 
-      # The disk image opens on a window showing MATHOM and Applications side by side: Finder
-      # keeps that window's settings in a .DS_Store, which isn't there when that part was
-      # skipped.
+      # The disk image opens on a window showing MATHOM and Applications over the background
+      # (src-tauri/dmg), telling people to drag one onto the other: Finder keeps that window's
+      # settings in a .DS_Store, which isn't there when that part was skipped.
       - name: Check the disk image's window
         if: runner.os == 'macOS'
         run: |
           dmg=$(ls target/${{ matrix.target }}/release/bundle/dmg/*.dmg)
           volume=$(hdiutil attach -nobrowse -readonly "$dmg" | grep -o '/Volumes/.*$')
-          ls -la "$volume" || true
-          if [ -f "$volume/.DS_Store" ]; then ok=1; else ok=0; fi
+          ls -la "$volume" "$volume/.background" || true
+          if [ -f "$volume/.DS_Store" ] && [ -d "$volume/.background" ]; then ok=1; else ok=0; fi
           hdiutil detach "$volume" -quiet || hdiutil detach "$volume" -force -quiet
           if [ "$ok" = 0 ]; then
             echo "::error::The disk image has no window settings: it would open as a plain Finder window."
