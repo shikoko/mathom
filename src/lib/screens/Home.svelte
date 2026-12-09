@@ -37,7 +37,7 @@
     zoneAt,
     zoneSpot,
   } from "../plan";
-  import { translate } from "../shape";
+  import { SHAPES, shapeIn, translate, type ShapeKind } from "../shape";
   import { ariaShortcut, cap, keyName, modHeld, shortcut } from "../platform";
   import { paths } from "../router.svelte";
   import {
@@ -74,6 +74,13 @@
   let addingRoom = $state(false);
   /** The corner picked on the selected room, if any. */
   let corner = $state<number | null>(null);
+  /** The house, for giving a room a shape to start from. */
+  let house = $state<ReturnType<typeof House>>();
+  /** Corners move on their own, at any angle, instead of resizing the room with its walls square. */
+  let freeCorners = $state(false);
+  /** Dragging over the plan paints floor onto the picked room or zone, or takes it away. */
+  let painting = $state(false);
+  let erasing = $state(false);
   let newRoom = $state("");
   let addingLevel = $state<"above" | "below" | null>(null);
   let newLevel = $state("");
@@ -300,6 +307,51 @@
   );
   /** The room it is, or is in: where Add zone puts a zone. */
   const pickedRoom = $derived(picked?.kind === "zone" ? (places.find((p) => p.id === picked.parentId) ?? null) : picked);
+  // Painting is for the room picked; with none, the brush is put away.
+  $effect(() => {
+    if (!picked) painting = erasing = false;
+  });
+
+  /** The shapes a room can start from, in words and as a little outline on a 16-unit square. */
+  const SHAPE_WORDS: Record<ShapeKind, { name: string; a: string; icon: string }> = {
+    rect: { name: "Rectangle", a: "a rectangle", icon: "2,4 14,4 14,12 2,12" },
+    l: { name: "L shape", a: "an L", icon: "2,3 8,3 8,8 14,8 14,13 2,13" },
+    t: { name: "T shape", a: "a T", icon: "2,3 14,3 14,8 10,8 10,13 6,13 6,8 2,8" },
+    u: { name: "U shape", a: "a U", icon: "2,3 6,3 6,8 10,8 10,3 14,3 14,13 2,13" },
+    s: { name: "S shape", a: "an S", icon: "6,3 14,3 14,8 10,8 10,13 2,13 2,8 6,8" },
+    plus: { name: "Cross", a: "a cross", icon: "6,2 10,2 10,6 14,6 14,10 10,10 10,14 6,14 6,10 2,10 2,6 6,6" },
+  };
+
+  /** Which of the shapes the picked room is, as it was made, if it still is one. */
+  const pickedShape = $derived.by(() => {
+    if (!picked?.rect) return null;
+    const corners = cornersOf({ rect: picked.rect, outline: picked.outline ?? null });
+    const key = (p: Point) => `${p.x},${p.y}`;
+    const has = new Set(corners.map(key));
+    return (
+      SHAPES.find((kind) => {
+        const shape = shapeIn(kind, picked.rect!);
+        return shape && shape.length === corners.length && shape.every((p) => has.has(key(p)));
+      }) ?? null
+    );
+  });
+
+  /** Picks up the brush that paints floor on, or the one that takes it away; picked again, puts it down. */
+  function brush(erase: boolean) {
+    painting = !(painting && erasing === erase);
+    erasing = erase;
+  }
+
+  /** Makes the picked room or zone one of the shapes, in the space it takes up now. */
+  function reshapeAs(kind: ShapeKind) {
+    if (!picked?.rect || !house) return;
+    const words = SHAPE_WORDS[kind];
+    const corners = shapeIn(kind, picked.rect);
+    if (!corners) return app.toast(`${picked.name} is too small to make ${words.a}.`);
+    const why = house.reshapeTo(picked.id, corners);
+    if (why) app.toast(`Can't make ${picked.name} ${words.a}. ${why}.`);
+    corner = null;
+  }
 
   let latest = 0;
   $effect(() => {
@@ -640,6 +692,8 @@
       if (rooms.length > 0) startRoom();
     } else if (key === "z" && !mod && !event.shiftKey && pickedRoom) {
       void addZone();
+    } else if (key === "p" && !mod && !event.shiftKey && picked) {
+      painting = !painting;
     } else if (key === "Enter" && mod) stopEditing();
     else if ((key === "Enter" || key === "F2") && !mod && picked && !onControl) {
       nameField?.focus();
@@ -661,7 +715,8 @@
     } else if (board.arranging) {
       board.arranging = false;
     } else if (editing) {
-      if (picked?.kind === "zone") selected = picked.parentId;
+      if (painting) painting = false;
+      else if (picked?.kind === "zone") selected = picked.parentId;
       else if (selected) selected = null;
       else stopEditing();
     } else if (focus) {
@@ -841,6 +896,45 @@
                 <Icon name="plus" />Add zone
               </button>
             </div>
+            <!-- Shapes to start from, then corners free or square, and floor painted on and off. -->
+            <div class="group shapes" role="group" aria-label="Shape of {picked.name}">
+              {#each SHAPES as kind (kind)}
+                <button
+                  class="btn icon shape"
+                  class:on={pickedShape === kind}
+                  title="Make {picked.name} {SHAPE_WORDS[kind].a}"
+                  aria-label={SHAPE_WORDS[kind].name}
+                  aria-pressed={pickedShape === kind}
+                  onclick={() => reshapeAs(kind)}
+                >
+                  <svg viewBox="0 0 16 16" aria-hidden="true"><polygon points={SHAPE_WORDS[kind].icon} /></svg>
+                </button>
+              {/each}
+              <span class="split" aria-hidden="true"></span>
+              <button
+                class="btn toggle"
+                class:on={freeCorners}
+                aria-pressed={freeCorners}
+                title="Move a corner on its own, at any angle (or hold {keyName('alt')} while dragging one)"
+                onclick={() => (freeCorners = !freeCorners)}>Free corners</button
+              >
+              <!-- Two brushes: one paints floor on, the other takes it away. -->
+              <button
+                class="btn toggle"
+                class:on={painting && !erasing}
+                aria-pressed={painting && !erasing}
+                aria-keyshortcuts="P"
+                title="Paint floor onto {picked.name} (P)"
+                onclick={() => brush(false)}>Paint</button
+              >
+              <button
+                class="btn toggle"
+                class:on={painting && erasing}
+                aria-pressed={painting && erasing}
+                title="Take floor away from {picked.name} (or hold {keyName('alt')} while painting)"
+                onclick={() => brush(true)}>Erase</button
+              >
+            </div>
           {/key}
         {:else if level && !addingRoom}
           {#key level.id}
@@ -870,15 +964,25 @@
       </div>
       <div class="hints">
         <p class="hint">
-          Drag a room to move it, a wall to resize it and a corner anywhere; {keyName("shift")} keeps walls square.
-          Double-click a wall to add a corner. Click a picked room again to pick its zones.
+          {#if painting && picked}
+            Drag over the plan to {erasing ? "take floor away from" : "add floor to"}
+            {picked.name}; hold {keyName("alt")} to {erasing ? "add it back" : "take it away"}.
+            {picked.kind === "room" ? "Floor under its zones stays." : `It stays inside ${pickedRoom?.name}.`}
+          {:else}
+            Drag a room to move it, and a wall or corner to resize it; hold {keyName("alt")} to move a corner on its own, at
+            any angle. Pick a room for shapes to start from, or Paint to add and take away floor. Double-click a wall to add
+            a corner. Click a picked room again to pick its zones.
+          {/if}
         </p>
         <p class="keys mono" aria-label="Keyboard shortcuts">
           <span><kbd>N</kbd> new room</span>
-          {#if pickedRoom && corner === null}<span><kbd>Z</kbd> new zone</span>{/if}
-          {#if picked && corner !== null}
+          {#if pickedRoom && corner === null && !painting}<span><kbd>Z</kbd> new zone</span>{/if}
+          {#if picked && !painting}<span><kbd>P</kbd> paint</span>{/if}
+          {#if painting}
+            <span><kbd>{cap("alt")}</kbd> {erasing ? "add" : "take away"}</span>
+          {:else if picked && corner !== null}
             <span><kbd>←↑→↓</kbd> move corner</span>
-            <span><kbd>{cap("shift")}</kbd><kbd>←↑→↓</kbd> keep square</span>
+            <span><kbd>{cap("alt")}</kbd><kbd>←↑→↓</kbd> {freeCorners ? "keep square" : "on its own"}</span>
             <span><kbd>{cap("delete")}</kbd> remove corner</span>
           {:else if picked}
             <span><kbd>←↑→↓</kbd> move</span>
@@ -889,7 +993,15 @@
           {#if levels.length > 1}<span><kbd>{cap("pageup")}</kbd><kbd>{cap("pagedown")}</kbd> level</span>{/if}
           <span
             ><kbd>{cap("esc")}</kbd>
-            {picked && corner !== null ? "let go" : picked?.kind === "zone" ? "back to room" : picked ? "deselect" : "done"}</span
+            {painting
+              ? "stop painting"
+              : picked && corner !== null
+                ? "let go"
+                : picked?.kind === "zone"
+                  ? "back to room"
+                  : picked
+                    ? "deselect"
+                    : "done"}</span
           >
         </p>
       </div>
@@ -949,6 +1061,10 @@
             spareLit={addingRoom}
             {spareTile}
             bind:pickedCorner={corner}
+            bind:this={house}
+            {freeCorners}
+            {painting}
+            {erasing}
           />
           {#if editing && rooms.length === 0}
             <form class="first-room" onsubmit={(e) => (e.preventDefault(), addRoom())}>
@@ -1619,6 +1735,38 @@
     justify-content: center;
   }
 
+  /* The shapes: little outlines, the one the room is lit. */
+  .shapes {
+    gap: 2px;
+  }
+
+  .shape svg {
+    width: 16px;
+    height: 16px;
+    fill: var(--faint);
+  }
+
+  .shape:hover svg {
+    fill: var(--text);
+  }
+
+  .btn.on svg {
+    fill: var(--accent);
+  }
+
+  .btn.toggle.on {
+    background: var(--surface-3);
+    color: var(--accent);
+  }
+
+  .shapes .split {
+    width: 10px;
+  }
+
+  .shapes .toggle {
+    margin-left: 2px;
+  }
+
   .done {
     margin-left: auto;
   }
@@ -1629,12 +1777,15 @@
     color: var(--faint);
   }
 
+  /* The hint over the keys, each its own height whatever it says, so the plan holds its size. */
   .hints {
     display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 4px 24px;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .hints .hint {
+    min-height: calc(2 * 1.4em);
   }
 
   .hints .keys {
