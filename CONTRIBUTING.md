@@ -99,7 +99,8 @@ cargo test --workspace                       # the core, against real SQLite
 ```
 
 `cargo clippy` needs a built interface (or at least a `dist/` folder), because
-the desktop crate embeds it: run `pnpm build` first.
+the desktop crate embeds it: run `pnpm build` first. The same goes for the
+setup's page (`src-tauri/setup/dist/`): run `pnpm setup:build`.
 
 CI (`.github/workflows/ci.yml`) runs them on every pull request and on each
 merge into `develop`, with the Rust checks on Linux, macOS and Windows, on
@@ -111,7 +112,10 @@ The **Build** workflow (`.github/workflows/build.yml`) makes the installers,
 on GitHub's standard runners:
 
 - **Windows:** `_x64-setup.exe`, and `_arm64-setup.exe` for Windows on ARM
-- **macOS:** `_universal.dmg`, one app for Apple Silicon and Intel Macs
+  (MATHOM's own setup, below)
+- **macOS:** `_universal.dmg`, one app for Apple Silicon and Intel Macs, which
+  opens on a window saying to drag MATHOM into Applications (its background is
+  `src-tauri/dmg/background.png`, drawn from `background.html` beside it)
 - **Linux:** `_amd64.AppImage`, and `_aarch64.AppImage` for ARM, built on
   Ubuntu 22.04 so they run on systems at least that new
 
@@ -155,6 +159,27 @@ To try a branch before it's merged, run **Actions → Build → Run workflow** o
 it and download the installers from the run's **Artifacts**. They aren't
 signed for updates, so they install by hand but aren't offered as an update.
 
+**The Windows setup.** What people download on Windows, and what the
+automatic updates download, is MATHOM's own setup (`src-tauri/setup`): a
+small window in the app's style, where the cursor writes MATHOM's name as it
+installs. Inside it are two of Tauri's NSIS installers for the app, one just
+for you (in your own programs folder, no administrator needed) and one for
+everyone on the PC (Custom install; Windows asks for an administrator), and it
+runs one of them silently. The same program without the installers is the
+uninstall window, installed beside the app as `mathom-uninstall.exe`: the
+uninstall entry in Windows' Settings points to it
+(`src-tauri/windows/hooks.nsh`), and it runs Tauri's `uninstall.exe` silently.
+It keeps the library unless asked to delete it, and then deletes the saved AI
+keys and the vault's Windows Hello key too. Started with `/S` (with
+`/ALLUSERS` for everyone, from an administrator's prompt), the setup installs
+without a window. Without WebView2, it shows the installer's own pages. Each
+leg of the Build workflow builds, in order: the uninstall window, the app with
+it inside, the two installers, the setup around them, and the setup's update
+signature. To work on the window, `pnpm setup:preview` shows it in a browser,
+with `src-tauri/setup/ui/preview.ts` answering for the program; the address
+says which step to show (`?as=uninstall`, and more in that file). The way it
+works is shikoko/tributary's setup, which it's ported from.
+
 Each installer of a beta or a release is attested as it's built: anyone can
 check that this workflow made it, from that commit, with
 `gh attestation verify <file> -R shikoko/mathom`.
@@ -182,6 +207,9 @@ crates/core/         Rust core: database, migrations, search, files
   tests/             tests against a real library in a temp folder
 crates/mcp/          the MCP server AI apps start as `mathom mcp`; read-only
 src-tauri/           Tauri shell: window, commands, permissions, icons
+  setup/             the Windows setup and uninstall window (its page in ui/)
+  windows/           additions to Tauri's Windows installer
+  dmg/               the macOS disk image's background
 src/                 Svelte interface
   lib/api/           typed calls into the core, and the browser stand-in
   lib/screens/       Home, Items, Item, Add and edit, Search, Places

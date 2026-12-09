@@ -1,0 +1,99 @@
+<!doctype html>
+<!--
+  The disk image's window on macOS (bundle.macOS.dmg.background in tauri.conf.json): MATHOM
+  and Applications sit over it (appPosition and applicationFolderPosition there), and the
+  arrow between them says to drag one onto the other. background.png is this page drawn at
+  twice its size, 1320×800 for the 660×400 window, and marked 144 dpi so Finder shows it at
+  the window's size:
+    open it in a browser at 660×400 and 2× (with node_modules installed, for the fonts),
+    screenshot it, then: magick shot.png -units PixelsPerInch -density 144 background.png
+  Colours are the Ion theme's (src/themes.css).
+-->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <style>
+      @font-face {
+        font-family: "Google Sans";
+        src: url("../../node_modules/@fontsource-variable/google-sans/files/google-sans-latin-wght-normal.woff2") format("woff2");
+        font-weight: 100 900;
+      }
+      html,
+      body {
+        width: 660px;
+        height: 400px;
+        margin: 0;
+        overflow: hidden;
+        background: #0a0c11;
+        font-family: "Google Sans", sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      h1 {
+        position: absolute;
+        top: 46px;
+        width: 100%;
+        margin: 0;
+        font-size: 22px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+        text-align: center;
+        color: #f7f9ff;
+      }
+      /* The arrow, in the wordmark's LED cells, halfway between the two icons. */
+      svg {
+        position: absolute;
+        left: 330px;
+        top: 190px;
+        transform: translate(-50%, -50%);
+      }
+      rect {
+        fill: #1e232d;
+      }
+      rect.on {
+        fill: #38d9ff;
+      }
+      p {
+        position: absolute;
+        bottom: 34px;
+        width: 100%;
+        margin: 0;
+        font-size: 13px;
+        line-height: 20px;
+        text-align: center;
+        color: #838a9c;
+      }
+      b {
+        font-weight: 600;
+        color: #c4cad7;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Drag MATHOM into Applications</h1>
+    <svg id="arrow" width="102" height="66"></svg>
+    <p>
+      First launch: if macOS says it can't open MATHOM, open <b>Privacy &amp; Security</b><br />
+      in System Settings and click <b>Open Anyway</b>.
+    </p>
+    <script>
+      // An arrow pointing right, 11 cells by 7, on its board of unlit cells.
+      const ARROW = [
+        "00000010000",
+        "00000001000",
+        "00000000100",
+        "11111111110",
+        "00000000100",
+        "00000001000",
+        "00000010000",
+      ];
+      const pitch = 9;
+      const size = 6;
+      const svg = document.getElementById("arrow");
+      svg.setAttribute("width", ARROW[0].length * pitch - (pitch - size));
+      svg.setAttribute("height", ARROW.length * pitch - (pitch - size));
+      svg.innerHTML = ARROW.flatMap((row, y) =>
+        [...row].map((on, x) => `<rect x="${x * pitch}" y="${y * pitch}" width="${size}" height="${size}"${on === "1" ? ' class="on"' : ""}/>`),
+      ).join("");
+    </script>
+  </body>
+</html>

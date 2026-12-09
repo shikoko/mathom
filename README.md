@@ -173,6 +173,11 @@ all betas, marked **Pre-release**.
 | macOS   | `_universal.dmg`, for Apple Silicon and Intel Macs                     |
 | Linux   | `_amd64.AppImage`, or `_aarch64.AppImage` for ARM; make it executable |
 
+On Windows, the setup installs MATHOM just for you, with no administrator
+needed; **Custom install** installs it for everyone on the PC, or in another
+folder. Uninstalling it (from **Settings → Apps**) keeps your library, unless
+you tick **Also delete your library**.
+
 MATHOM looks for new versions shortly after it starts and every six hours, and
 downloads one as soon as it's found; restarting installs it. It only asks
 GitHub for the newest version: nothing about your library is sent.

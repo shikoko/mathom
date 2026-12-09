@@ -2490,6 +2490,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "mathom-setup"
+version = "0.1.0"
+dependencies = [
+ "keyring",
+ "serde",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "windows",
+ "windows-registry",
+]
+
+[[package]]
 name = "memchr"
 version = "2.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"

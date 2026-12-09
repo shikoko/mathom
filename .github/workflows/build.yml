@@ -21,6 +21,9 @@ on:
     paths:
       - .github/workflows/build.yml
       - src-tauri/tauri.conf.json
+      - src-tauri/setup/**
+      - src-tauri/windows/**
+      - src-tauri/dmg/**
   workflow_dispatch:
 
 concurrency:
@@ -132,7 +135,7 @@ jobs:
             os: windows-latest
             target: x86_64-pc-windows-msvc
             rust-targets: x86_64-pc-windows-msvc
-            bundles: nsis
+            arch: x64
             files: |
               target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe
               target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe.sig
@@ -142,7 +145,7 @@ jobs:
             os: windows-11-arm
             target: aarch64-pc-windows-msvc
             rust-targets: aarch64-pc-windows-msvc
-            bundles: nsis
+            arch: arm64
             files: |
               target/aarch64-pc-windows-msvc/release/bundle/nsis/*-setup.exe
               target/aarch64-pc-windows-msvc/release/bundle/nsis/*-setup.exe.sig
@@ -197,6 +200,20 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      # MATHOM's uninstall window: the setup (src-tauri/setup), without installers in it,
+      # installed with the app, which the uninstall entry points to (src-tauri/windows/hooks.nsh).
+      - name: Uninstall window
+        if: runner.os == 'Windows'
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          pnpm setup:build
+          MATHOM_VERSION="$VERSION" TAURI_CONFIG="{\"version\":\"$VERSION\"}" \
+            cargo build --release --locked -p mathom-setup --features custom-protocol --target ${{ matrix.target }}
+          mkdir -p target/uninstall
+          cp "target/${{ matrix.target }}/release/mathom-setup.exe" target/uninstall/mathom-uninstall.exe
+          echo "UNINSTALLER=../target/uninstall/mathom-uninstall.exe" >> "$GITHUB_ENV"
+
       # With the signing key secret set, the installers are signed for automatic updates too.
       - name: Build the installers
         env:
@@ -213,28 +230,100 @@ jobs:
           config=$(node -e '
             const config = { version: process.env.VERSION, bundle: {} };
             if (process.env.TAURI_SIGNING_PRIVATE_KEY) config.bundle.createUpdaterArtifacts = true;
+            if (process.env.UNINSTALLER) config.bundle.resources = { [process.env.UNINSTALLER]: "mathom-uninstall.exe" };
             console.log(JSON.stringify(config));
           ')
+          echo "$config" > "$RUNNER_TEMP/tauri-config.json"
           if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
             echo "::warning::No TAURI_SIGNING_PRIVATE_KEY: the installers aren't signed for updates."
           fi
-          pnpm tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} --config "$config"
+          # On Windows, only the program: the installers are made around it below.
+          pnpm tauri build --target ${{ matrix.target }} --config "$config" ${{ runner.os == 'Windows' && '--no-bundle' || format('--bundles {0}', matrix.bundles) }}
 
-      # The disk image opens on a window showing MATHOM and Applications side by side: Finder
-      # keeps that window's settings in a .DS_Store, which isn't there when that part was
-      # skipped.
+      # The disk image opens on a window showing MATHOM and Applications over the background
+      # (src-tauri/dmg), telling people to drag one onto the other: Finder keeps that window's
+      # settings in a .DS_Store, which isn't there when that part was skipped.
       - name: Check the disk image's window
         if: runner.os == 'macOS'
         run: |
           dmg=$(ls target/${{ matrix.target }}/release/bundle/dmg/*.dmg)
           volume=$(hdiutil attach -nobrowse -readonly "$dmg" | grep -o '/Volumes/.*$')
-          ls -la "$volume" || true
-          if [ -f "$volume/.DS_Store" ]; then ok=1; else ok=0; fi
+          ls -la "$volume" "$volume/.background" || true
+          if [ -f "$volume/.DS_Store" ] && [ -d "$volume/.background" ]; then ok=1; else ok=0; fi
           hdiutil detach "$volume" -quiet || hdiutil detach "$volume" -force -quiet
           if [ "$ok" = 0 ]; then
             echo "::error::The disk image has no window settings: it would open as a plain Finder window."
             exit 1
           fi
+
+      # On Windows, what people download is MATHOM's own setup (src-tauri/setup): a window in
+      # the app's style that carries two of Tauri's installers for the app (just for you, and
+      # for everyone on the PC) and runs one silently. It's also what the automatic updates
+      # download, and it's the only Windows file in the release.
+      #
+      # Making an installer marks the program inside as installed by one (for the updater),
+      # which changes the file: that's done once here instead, and the two installers are made
+      # without it (--no-binary-patching).
+      - name: Mark the program as installed by an installer
+        if: runner.os == 'Windows'
+        run: |
+          node -e '
+            const fs = require("fs");
+            const file = process.argv[1];
+            const data = fs.readFileSync(file);
+            const at = data.indexOf("__TAURI_BUNDLE_TYPE_VAR_UNK");
+            if (at < 0) {
+              console.error(`::error::${file} has no bundle type to mark (has Tauri changed how it does this?).`);
+              process.exit(1);
+            }
+            data.write("__TAURI_BUNDLE_TYPE_VAR_NSS", at);
+            fs.writeFileSync(file, data);
+          ' "target/${{ matrix.target }}/release/mathom.exe"
+
+      - name: Build the installers the setup carries
+        if: runner.os == 'Windows'
+        run: |
+          bundle=target/${{ matrix.target }}/release/bundle/nsis
+          work=target/setup-installers
+          rm -rf "$bundle" "$work"
+          mkdir -p "$work"
+          # Just for you (in your own folder).
+          pnpm tauri bundle --target ${{ matrix.target }} --bundles nsis --no-binary-patching --config "$RUNNER_TEMP/tauri-config.json" \
+            --config '{"bundle":{"createUpdaterArtifacts":false}}'
+          mv "$(ls "$bundle"/*-setup.exe)" "$work/just-me.exe"
+          # The same app, for everyone on the PC (in Program Files).
+          pnpm tauri bundle --target ${{ matrix.target }} --bundles nsis --no-binary-patching --config "$RUNNER_TEMP/tauri-config.json" \
+            --config '{"bundle":{"createUpdaterArtifacts":false,"windows":{"nsis":{"installMode":"perMachine"}}}}'
+          mv "$(ls "$bundle"/*-setup.exe)" "$work/everyone.exe"
+          ls -l "$work"
+
+      - name: Build the setup
+        if: runner.os == 'Windows'
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          bundle=target/${{ matrix.target }}/release/bundle/nsis
+          work=target/setup-installers
+          MATHOM_INSTALLER="$(cygpath -w "$PWD/$work/just-me.exe")" \
+          MATHOM_INSTALLER_ALL="$(cygpath -w "$PWD/$work/everyone.exe")" \
+          MATHOM_VERSION="$VERSION" TAURI_CONFIG="{\"version\":\"$VERSION\"}" \
+            cargo build --release --locked -p mathom-setup --features custom-protocol --target ${{ matrix.target }}
+          cp "target/${{ matrix.target }}/release/mathom-setup.exe" "$bundle/Mathom_${VERSION}_${{ matrix.arch }}-setup.exe"
+
+      # The signature installed copies check before they install an update: of the setup, as
+      # it's published.
+      - name: Sign the setup for updates
+        if: runner.os == 'Windows'
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          bundle=target/${{ matrix.target }}/release/bundle/nsis
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            pnpm tauri signer sign --app-version "$VERSION" --password "$TAURI_SIGNING_PRIVATE_KEY_PASSWORD" "$bundle/Mathom_${VERSION}_${{ matrix.arch }}-setup.exe"
+          fi
+          ls -l "$bundle"
 
       # Where each file came from: a signed statement (an attestation) that this workflow
       # built it, from this commit, which anyone can check against the file they downloaded:

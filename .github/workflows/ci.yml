@@ -45,6 +45,9 @@ jobs:
         run: pnpm test
       - name: Build
         run: pnpm build
+      # The setup window's page (src-tauri/setup), which the Windows installers carry.
+      - name: Build the setup's page
+        run: pnpm setup:build
 
   # The Rust side on each system MATHOM runs on: the window frame, paths and the file system
   # behave differently on each.
@@ -74,8 +77,9 @@ jobs:
       - name: Format
         if: runner.os == 'Linux'
         run: cargo fmt --all --check
-      # The desktop crate embeds the built UI, so it needs the folder to exist.
-      - run: mkdir -p dist
+      # The desktop crate and the setup embed their built pages, so they need the folders to
+      # exist.
+      - run: mkdir -p dist src-tauri/setup/dist
       - name: Lint
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Test

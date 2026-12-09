@@ -20,7 +20,7 @@ export default defineConfig({
     sourcemap: !!process.env.TAURI_ENV_DEBUG,
   },
   test: {
-    include: ["src/**/*.test.ts", ".github/scripts/*.test.mjs"],
+    include: ["src/**/*.test.ts", "src-tauri/setup/ui/**/*.test.ts", ".github/scripts/*.test.mjs"],
     // Let tests read the interface's own stylesheets (the theme tokens, and
     // the colour checks in themes.test.ts); others stay out of tests.
     css: { include: [/\/src\/.*\.css/] },
