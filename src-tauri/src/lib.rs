@@ -26,9 +26,13 @@ pub fn run() {
             if cfg!(debug_assertions) || std::env::var_os("MATHOM_SAMPLE_DATA").is_some() {
                 store.seed_sample(commands::today())?;
             }
-            // Photos are shown straight from the library folder.
+            store.stop_unfinished_scans()?;
+            // Photos are shown straight from the library folder, and scans
+            // from the inbox's.
             app.asset_protocol_scope()
                 .allow_directory(store.files_dir(), true)?;
+            app.asset_protocol_scope()
+                .allow_directory(store.scans_dir(), false)?;
             app.manage(AppState(Mutex::new(store)));
             app.manage(assistant::Assistant::new(&data_dir));
             frame::open_main(app)?;
@@ -62,6 +66,12 @@ pub fn run() {
             assistant::set_assistant,
             assistant::forget_key,
             assistant::test_assistant,
+            assistant::scan::scan_photos,
+            assistant::scan::rescan,
+            assistant::scan::scans,
+            assistant::scan::edit_suggestion,
+            assistant::scan::settle_scan,
+            assistant::scan::delete_scan,
             updates::can_update_app,
             updates::check_for_update,
             updates::download_update,

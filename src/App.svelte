@@ -1,11 +1,14 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { app } from "./lib/app.svelte";
+  import DropOverlay from "./lib/assistant/DropOverlay.svelte";
+  import { inbox } from "./lib/assistant/inbox.svelte";
   import Dock from "./lib/components/Dock.svelte";
   import Toasts from "./lib/components/Toasts.svelte";
   import TopBar from "./lib/components/TopBar.svelte";
   import { go, paths, router } from "./lib/router.svelte";
   import Home from "./lib/screens/Home.svelte";
+  import Inbox from "./lib/screens/Inbox.svelte";
   import ItemDetail from "./lib/screens/ItemDetail.svelte";
   import ItemForm from "./lib/screens/ItemForm.svelte";
   import Items from "./lib/screens/Items.svelte";
@@ -16,8 +19,12 @@
 
   let main: HTMLElement;
 
-  // Look for new versions a little after starting, and now and then after that.
-  onMount(() => void updates.start());
+  // Look for new versions a little after starting, and now and then after
+  // that; keep the inbox up to date and listen for photos dropped to scan.
+  onMount(() => {
+    void updates.start();
+    inbox.start();
+  });
 
   // Start each screen at the top.
   $effect(() => {
@@ -72,6 +79,8 @@
         <Search query={route.query} />
       {:else if route.name === "settings"}
         <Settings page={route.page} />
+      {:else if route.name === "inbox"}
+        <Inbox scanId={route.scanId} />
       {:else}
         <Places />
       {/if}
@@ -80,6 +89,7 @@
   <Dock />
 </div>
 
+<DropOverlay />
 <Toasts />
 
 <style>

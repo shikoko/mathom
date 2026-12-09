@@ -203,6 +203,8 @@
 
   .photo {
     aspect-ratio: 4 / 3;
+    /* Keeps the shape for tall photos, like an assistant's crop of a pen. */
+    overflow: hidden;
     display: flex;
     align-items: center;
     justify-content: center;

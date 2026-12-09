@@ -18,3 +18,11 @@ serde_json = "1"
 codegen-units = 1
 lto = true
 strip = true
+
+# Photo decoding and resizing are slow without optimisations, which made
+# scanning a phone photo in a debug build take seconds.
+[profile.dev.package.image]
+opt-level = 3
+
+[profile.dev.package.zune-jpeg]
+opt-level = 3

@@ -32,7 +32,7 @@
     {
       id: "assistant",
       name: "AI assistant",
-      note: "Scans photos, receipts and manuals and suggests items",
+      note: "Scans photos and receipts and suggests items",
       status: assistant.settings ? assistant.summary : "",
       light: assistant.settings?.on ? "on" : null,
     },

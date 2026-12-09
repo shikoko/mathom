@@ -126,11 +126,11 @@
     <span class="led lit" aria-hidden="true"></span>
     <span class="text">
       <strong>The assistant is on</strong>
-      <span>Drop a photo, receipt or manual anywhere in MATHOM to scan it. What it finds waits in the Inbox for you.</span>
+      <span>Drop a photo of your things or a receipt anywhere in MATHOM to scan it. What it finds waits in the Inbox for you.</span>
     </span>
   </div>
 {:else if !settings.on}
-  <p class="lead">The assistant is off, so nothing is sent anywhere. Turn it on to scan photos, receipts and manuals.</p>
+  <p class="lead">The assistant is off, so nothing is sent anywhere. Turn it on to scan photos and receipts.</p>
 {/if}
 
 <div class="providers" role="group" aria-labelledby="assistant-on">
@@ -277,7 +277,7 @@
 <div class="card rows" in:fly={grow(560)}>
   <div class="row">
     <span class="text">
-      <span>Photos, receipts and manuals you scan</span>
+      <span>Photos and receipts you scan</span>
       <span class="hint">
         {cloud ? `Sent to ${current.maker} when you scan them, and only then.` : "Read on this computer. Nothing leaves it."}
       </span>

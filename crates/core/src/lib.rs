@@ -9,11 +9,14 @@ mod error;
 mod items;
 mod model;
 mod overview;
+pub mod picture;
 mod places;
+mod scans;
 mod search;
 mod seed;
 mod store;
 
 pub use error::{Error, Result};
 pub use model::*;
+pub use scans::ScanTarget;
 pub use store::Store;

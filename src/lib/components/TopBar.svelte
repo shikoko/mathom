@@ -6,6 +6,7 @@
   import Icon from "./Icon.svelte";
   import Logo from "./Logo.svelte";
   import { updates } from "../updates.svelte";
+  import { inbox } from "../assistant/inbox.svelte";
   import WindowControls from "./WindowControls.svelte";
 
   let { onAdd }: { onAdd: () => void } = $props();
@@ -34,6 +35,18 @@
         <span class="led" aria-hidden="true"></span>
         {updates.restarting ? "Restarting…" : "Restart to update"}
       </button>
+    {/if}
+    {#if inbox.shown && !app.editingPlan}
+      <a
+        href={paths.inbox()}
+        class="btn inbox"
+        aria-current={router.current.name === "inbox" ? "page" : undefined}
+        title={inbox.scanning ? `Scanning ${inbox.scanning} photo${inbox.scanning === 1 ? "" : "s"}` : "Photos the assistant scanned"}
+      >
+        <span class="led" class:looking={inbox.scanning > 0} class:idle={inbox.count === 0} aria-hidden="true"></span>
+        Inbox
+        {#if inbox.count}<span class="mono count">{inbox.count}</span>{/if}
+      </a>
     {/if}
     <a
       href={paths.settings()}
@@ -132,6 +145,53 @@
 
   .find span {
     flex: 1;
+  }
+
+  .inbox {
+    view-transition-name: inbox-button;
+    height: 40px;
+    gap: 10px;
+    background: transparent;
+    color: var(--text-2);
+  }
+
+  .inbox:hover {
+    background: var(--surface-2);
+  }
+
+  .inbox[aria-current="page"] {
+    background: var(--surface-2);
+    color: var(--text-strong);
+  }
+
+  .inbox .led {
+    width: 6px;
+    height: 6px;
+    background: var(--accent);
+    box-shadow: 0 0 8px var(--accent);
+  }
+
+  .inbox .led.idle {
+    background: var(--surface-5);
+    box-shadow: none;
+  }
+
+  .inbox .led.looking {
+    animation: blink 0.6s steps(2) infinite;
+  }
+
+  @keyframes blink {
+    50% {
+      opacity: 0.2;
+    }
+  }
+
+  .inbox .count {
+    padding: 1px 6px;
+    border-radius: var(--radius-s);
+    background: var(--accent-floor);
+    color: var(--accent);
+    font-size: 11px;
   }
 
   .settings {

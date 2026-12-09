@@ -7,6 +7,8 @@
 pub mod keys;
 pub mod ollama;
 pub mod providers;
+pub mod reading;
+pub mod scan;
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -19,6 +21,7 @@ use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use tauri::State;
 use tauri::ipc::Channel;
+use tokio::sync::Semaphore;
 
 use keys::Kept;
 
@@ -75,6 +78,9 @@ pub struct Assistant {
     settings: Mutex<Settings>,
     stop_download: AtomicBool,
     http: Client,
+    /// Scans take turns, two at a time: enough to keep a provider busy
+    /// without making Ollama juggle photos on one graphics card.
+    turns: Semaphore,
 }
 
 impl Assistant {
@@ -94,6 +100,7 @@ impl Assistant {
             settings: Mutex::new(settings),
             stop_download: AtomicBool::new(false),
             http,
+            turns: Semaphore::new(2),
         }
     }
 
@@ -142,7 +149,7 @@ const FILE: &str = "assistant.json";
 /// one set of cryptography for the whole app. It's *ring*, as the updater
 /// uses, which builds on every platform MATHOM ships for without extra tools;
 /// rustls marks it deprecated only for lacking post-quantum key exchange.
-fn install_crypto() {
+pub(crate) fn install_crypto() {
     #[allow(deprecated)]
     let provider = rustls::crypto::ring::default_provider();
     let _ = provider.install_default();

@@ -8,6 +8,8 @@ publish = false
 
 [dependencies]
 chrono.workspace = true
+# Turns scanned photos upright, makes them smaller and crops items out of them.
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 mime_guess = "2"
 rusqlite = { version = "0.43", features = ["bundled"] }
 serde.workspace = true

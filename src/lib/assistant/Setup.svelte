@@ -75,7 +75,7 @@
 {#if stage === "choose"}
   <div class="step" in:fade={{ duration: 200 }}>
     <p class="lead">
-      Let an AI look at photos, receipts and manuals and suggest items for you to check.
+      Let an AI look at photos of your things and receipts, and suggest items for you to check.
       <strong>First, where should it think?</strong>
     </p>
     <div class="choices">

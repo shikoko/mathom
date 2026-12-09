@@ -7,6 +7,7 @@ import { isCustom, isSwatch } from "../colours";
 import { boxAround, isSimple, polygonArea } from "../shape";
 import { words } from "../search-words";
 import { provider as providerInfo } from "../assistant/catalogue";
+import * as standIn from "./preview/scans";
 import type {
   Api,
   AssistantSettings,
@@ -21,6 +22,8 @@ import type {
   Place,
   PlaceKind,
   Point,
+  Scan,
+  Suggestion,
 } from "./types";
 
 interface SamplePlace {
@@ -305,6 +308,112 @@ const ai = {
   stop: false,
 };
 const KEY_STARTS: Record<string, string> = { anthropic: "sk-ant-", openai: "sk-", gemini: "AIza" };
+
+/**
+ * The inbox in the preview: it starts with one scanned photo, and anything
+ * scanned "finds" the same things on the same photo after a few seconds.
+ */
+const inbox = {
+  scans: [] as Scan[],
+  listeners: new Set<() => void>(),
+  changed() {
+    for (const listener of inbox.listeners) listener();
+  },
+  /** The place a stand-in names, like ["Office", "Desk"]. */
+  place(names: string[]): string | null {
+    let parent: string | null = lib.places.find((p) => p.kind === "home")?.id ?? null;
+    for (const name of names) {
+      const next = lib.places.find((p) => p.parentId === parent && p.name === name) ?? lib.places.find((p) => p.name === name);
+      if (!next) return null;
+      parent = next.id;
+    }
+    return parent;
+  },
+  found(found: standIn.StandIn[]): Suggestion[] {
+    return found.map((f) => {
+      const placeId = inbox.place(f.place);
+      return {
+        id: newId(),
+        name: f.name,
+        box: { x: f.box.x / 100, y: f.box.y / 100, w: f.box.w / 100, h: f.box.h / 100 },
+        details: f.details.map((d) => ({ ...d })),
+        priceCents: f.price === null ? null : Math.round(f.price * 100),
+        priceSeen: f.priceSeen ?? false,
+        currency: lib.currency,
+        tag: f.tag,
+        placeId,
+        placePath: lib.path(placeId),
+        placeWhy: f.placeWhy,
+        sure: f.sure,
+        ask: f.ask ?? null,
+        leaveOut: f.leaveOut ?? false,
+      };
+    });
+  },
+  start(fileName: string, minutesAgo = 0): Scan {
+    const shown = standIn.standInFor(fileName);
+    return {
+      id: newId(),
+      fileName,
+      photo: shown.photo,
+      width: shown.width,
+      height: shown.height,
+      state: "scanning",
+      error: null,
+      title: null,
+      kind: "things",
+      shop: null,
+      boughtOn: null,
+      model: null,
+      millis: null,
+      createdAt: new Date(Date.now() - minutesAgo * 60_000).toISOString(),
+      suggestions: [],
+    };
+  },
+  finish(scan: Scan) {
+    const shown = standIn.standInFor(scan.fileName);
+    Object.assign(scan, {
+      state: "done",
+      title: shown.title,
+      kind: shown.kind,
+      shop: shown.shop,
+      boughtOn: shown.boughtOn,
+      model: ai.settings.model ?? "claude-haiku-5-5",
+      millis: 6200,
+      suggestions: inbox.found(shown.found),
+    });
+  },
+  /** Looks at a scan for a few seconds, then "finds" the stand-in things. */
+  look(scan: Scan) {
+    setTimeout(() => {
+      if (!inbox.scans.includes(scan)) return;
+      inbox.finish(scan);
+      inbox.changed();
+    }, 4200);
+  },
+  find(id: string): Scan {
+    const scan = inbox.scans.find((s) => s.id === id);
+    if (!scan) throw "That scan doesn't exist any more.";
+    return scan;
+  },
+};
+{
+  const first = inbox.start("IMG_2041.jpg", 12);
+  inbox.finish(first);
+  inbox.scans.push(first);
+}
+
+function pickPhotos(): Promise<File[]> {
+  return new Promise((resolve) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.multiple = true;
+    input.accept = "image/jpeg,image/png,image/webp";
+    input.addEventListener("change", () => resolve([...(input.files ?? [])]));
+    input.addEventListener("cancel", () => resolve([]));
+    input.click();
+  });
+}
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const copy = (settings: AssistantSettings): AssistantSettings => structuredClone(settings);
 
@@ -541,6 +650,143 @@ export const mockApi: Api = {
 
   async assistant() {
     return copy(ai.settings);
+  },
+
+  async scans() {
+    return structuredClone(inbox.scans);
+  },
+
+  async pickPhotosToScan() {
+    return (await pickPhotos()).map((f) => f.name);
+  },
+
+  async scanPhotos(paths) {
+    if (!ai.settings.on) throw "Turn the assistant on in Settings first.";
+    const scans = paths.map((path) => inbox.start(path.split(/[\\/]/).pop() || "Photo"));
+    for (const scan of scans) {
+      inbox.scans.push(scan);
+      inbox.look(scan);
+    }
+    return { scans: structuredClone(scans), problems: [] };
+  },
+
+  async rescan(id) {
+    if (!ai.settings.on) throw "Turn the assistant on in Settings first.";
+    const scan = inbox.find(id);
+    Object.assign(scan, { state: "scanning", error: null });
+    inbox.look(scan);
+    return structuredClone(scan);
+  },
+
+  async editSuggestion(id, changes) {
+    // What the screen sends can be its own live state; keep a plain copy.
+    const input: typeof changes = JSON.parse(JSON.stringify(changes));
+    const scan = inbox.scans.find((s) => s.suggestions.some((x) => x.id === id));
+    if (!scan) throw "That suggestion doesn't exist any more.";
+    const suggestion = scan.suggestions.find((x) => x.id === id)!;
+    const name = input.name.trim();
+    if (!name) throw "Give it a name.";
+    if (input.placeId !== suggestion.placeId) suggestion.placeWhy = null;
+    if (input.priceCents !== suggestion.priceCents) suggestion.priceSeen = true;
+    Object.assign(suggestion, {
+      name,
+      placeId: input.placeId,
+      placePath: lib.path(input.placeId),
+      priceCents: input.priceCents,
+      details: input.details.filter((d) => d.label.trim() && d.value.trim()),
+    });
+    return structuredClone(scan);
+  },
+
+  async settleScan(id, add) {
+    const scan = inbox.find(id);
+    const receipt = scan.kind === "receipt";
+    const ids: string[] = [];
+    for (const suggestion of scan.suggestions.filter((x) => add.includes(x.id))) {
+      const serial = suggestion.details.find((d) => /^serial/i.test(d.label));
+      const created = now();
+      const item: ItemRow = {
+        ...lib.clean({
+          name: suggestion.name,
+          placeId: suggestion.placeId,
+          priceCents: suggestion.priceCents,
+          currency: suggestion.priceCents === null ? null : suggestion.currency,
+          purchasedOn: receipt ? scan.boughtOn : null,
+          purchasedFrom: receipt ? scan.shop : null,
+          serial: serial?.value ?? null,
+          tags: suggestion.tag ? [suggestion.tag] : [],
+          fields: suggestion.details.filter((d) => d !== serial).map((d) => ({ label: d.label, kind: "text", value: d.value })),
+        } as ItemInput),
+        id: newId(),
+        createdAt: created,
+        updatedAt: created,
+        photos: [],
+        files: [],
+      };
+      // A receipt is kept whole on each item; things get their part of the photo.
+      const path = receipt ? scan.photo : await standIn.crop(scan.photo, suggestion.box);
+      (receipt ? item.files : item.photos).push({
+        id: newId(),
+        itemId: item.id,
+        kind: receipt ? "file" : "photo",
+        label: receipt ? "Receipt" : null,
+        fileName: scan.fileName.replace(/\.[^.]+$/, "") + ".jpg",
+        path,
+        mime: "image/jpeg",
+        size: receipt ? 73_761 : path.length,
+        createdAt: created,
+      });
+      lib.items.push(item);
+      ids.push(item.id);
+    }
+    inbox.scans = inbox.scans.filter((s) => s !== scan);
+    return ids;
+  },
+
+  async deleteScan(id) {
+    inbox.find(id);
+    inbox.scans = inbox.scans.filter((s) => s.id !== id);
+  },
+
+  onScansChanged(callback) {
+    inbox.listeners.add(callback);
+    return () => inbox.listeners.delete(callback);
+  },
+
+  onFileDrop(handlers) {
+    let depth = 0;
+    const files = (e: DragEvent) => !!e.dataTransfer?.types.includes("Files");
+    const enter = (e: DragEvent) => {
+      if (!files(e)) return;
+      e.preventDefault();
+      if (depth++ === 0) handlers.over(e.dataTransfer?.items.length ?? 1);
+    };
+    const over = (e: DragEvent) => {
+      if (files(e)) e.preventDefault();
+    };
+    const leave = (e: DragEvent) => {
+      if (!files(e)) return;
+      if (--depth <= 0) {
+        depth = 0;
+        handlers.leave();
+      }
+    };
+    const drop = (e: DragEvent) => {
+      if (!files(e)) return;
+      e.preventDefault();
+      depth = 0;
+      handlers.drop([...(e.dataTransfer?.files ?? [])].map((f) => f.name));
+    };
+    window.addEventListener("dragenter", enter);
+    window.addEventListener("dragover", over);
+    window.addEventListener("dragleave", leave);
+    window.addEventListener("drop", drop);
+    return () => {
+      window.removeEventListener("dragenter", enter);
+      window.removeEventListener("dragover", over);
+      window.removeEventListener("dragleave", leave);
+      window.removeEventListener("drop", drop);
+    };
   },
 
   async ollamaStatus() {

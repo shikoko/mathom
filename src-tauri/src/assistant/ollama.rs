@@ -11,6 +11,8 @@ use reqwest::Client;
 use serde::Serialize;
 use serde_json::{Value, json};
 
+use super::reading::Ask;
+
 /// Where Ollama listens: `OLLAMA_HOST` if it's set, like Ollama itself reads it.
 pub fn base_url() -> String {
     url_from(std::env::var("OLLAMA_HOST").ok().as_deref())
@@ -226,6 +228,68 @@ impl Tally {
     }
 }
 
+/// Asks a model on this computer what's on a photo. Returns its answer.
+/// A model that isn't loaded yet takes a while to start, and a computer
+/// without a fast graphics card reads slowly, so it gets a long time.
+pub async fn chat(http: &Client, model: &str, ask: &Ask, photo: &str) -> Result<String, String> {
+    chat_at(http, &base_url(), model, ask, photo).await
+}
+
+async fn chat_at(
+    http: &Client,
+    base: &str,
+    model: &str,
+    ask: &Ask,
+    photo: &str,
+) -> Result<String, String> {
+    // Ollama's guide suggests putting the shape in the words as well.
+    let prompt = format!(
+        "{}\n\nAnswer with JSON in this shape:\n{}",
+        ask.prompt, ask.schema
+    );
+    let response = http
+        .post(format!("{base}/api/chat"))
+        .json(&json!({
+            "model": model,
+            "stream": false,
+            "format": ask.schema,
+            "options": { "temperature": 0 },
+            "messages": [
+                { "role": "system", "content": ask.system },
+                { "role": "user", "content": prompt, "images": [photo] }
+            ]
+        }))
+        .timeout(Duration::from_secs(600))
+        .send()
+        .await
+        .map_err(|e| {
+            if e.is_timeout() {
+                "Ollama took more than ten minutes. A smaller model reads faster.".to_string()
+            } else {
+                not_reached(e)
+            }
+        })?;
+    let status = response.status();
+    let text = response.text().await.unwrap_or_default();
+    if status.as_u16() == 404 {
+        return Err(format!(
+            "Ollama hasn't got {model} any more. Pick another model in Settings."
+        ));
+    }
+    if !status.is_success() {
+        return Err(format!(
+            "Ollama couldn't read the photo: {}",
+            error_in(&text).unwrap_or_else(|| status.to_string())
+        ));
+    }
+    let body: Value = serde_json::from_str(&text)
+        .map_err(|_| "Ollama sent an answer MATHOM couldn't read.".to_string())?;
+    body["message"]["content"]
+        .as_str()
+        .map(String::from)
+        .ok_or_else(|| "Ollama sent an empty answer.".to_string())
+}
+
 async fn get_json(http: &Client, url: &str, timeout: Duration) -> Result<Value, String> {
     let response = http
         .get(url)
@@ -303,5 +367,87 @@ mod tests {
         tally.add(&json!({ "status": "verifying sha256 digest" }));
         assert!(tally.add(&json!({ "status": "success" })));
         assert_eq!(tally.progress().completed, 7000);
+    }
+
+    /// Answers one request with `status` and `body`, and hands back what was asked.
+    fn stub(status: u16, body: &'static str) -> (String, std::thread::JoinHandle<String>) {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let handle = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = Vec::new();
+            let mut buf = [0u8; 65536];
+            loop {
+                let n = stream.read(&mut buf).unwrap();
+                request.extend_from_slice(&buf[..n]);
+                let text = String::from_utf8_lossy(&request);
+                if let Some(head_end) = text.find("\r\n\r\n") {
+                    let length = text[..head_end]
+                        .lines()
+                        .find_map(|l| {
+                            l.to_ascii_lowercase()
+                                .strip_prefix("content-length:")
+                                .map(|v| v.trim().parse::<usize>().unwrap())
+                        })
+                        .unwrap_or(0);
+                    if request.len() >= head_end + 4 + length {
+                        break;
+                    }
+                }
+            }
+            write!(
+                stream,
+                "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+            String::from_utf8_lossy(&request).into_owned()
+        });
+        (base, handle)
+    }
+
+    fn ask() -> Ask {
+        Ask::new(
+            &[],
+            "EUR",
+            super::super::reading::BoxOrder::XFirst,
+            (100, 80),
+        )
+    }
+
+    #[test]
+    fn asks_ollama_about_a_photo() {
+        let (base, server) = stub(
+            200,
+            r#"{"model":"qwen3-vl:8b","message":{"role":"assistant","content":"{\"title\":\"Shelf\",\"items\":[]}"},"done":true}"#,
+        );
+        crate::assistant::install_crypto();
+        let http = Client::new();
+        let answer =
+            tauri::async_runtime::block_on(chat_at(&http, &base, "qwen3-vl:8b", &ask(), "QUJD"))
+                .unwrap();
+        assert_eq!(answer, r#"{"title":"Shelf","items":[]}"#);
+        let request = server.join().unwrap();
+        assert!(request.starts_with("POST /api/chat"), "{request}");
+        let body: Value =
+            serde_json::from_str(&request[request.find("\r\n\r\n").unwrap() + 4..]).unwrap();
+        assert_eq!(body["model"], "qwen3-vl:8b");
+        assert_eq!(body["stream"], false);
+        assert_eq!(body["format"]["required"][4], "items");
+        assert_eq!(body["messages"][1]["images"], json!(["QUJD"]));
+    }
+
+    #[test]
+    fn says_when_ollama_hasnt_got_the_model() {
+        let (base, _server) = stub(404, r#"{"error":"model 'gone' not found"}"#);
+        crate::assistant::install_crypto();
+        let http = Client::new();
+        let error = tauri::async_runtime::block_on(chat_at(&http, &base, "gone", &ask(), "QUJD"))
+            .unwrap_err();
+        assert_eq!(
+            error,
+            "Ollama hasn't got gone any more. Pick another model in Settings."
+        );
     }
 }

@@ -211,6 +211,94 @@ export interface AssistantTest {
   millis: number;
 }
 
+export type ScanState = "scanning" | "done" | "failed";
+
+/** Where something is on a photo, as fractions of its width and height. */
+export interface PhotoBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** Something the assistant knows about a thing, like "Brand: Marshall". */
+export interface Detail {
+  label: string;
+  value: string;
+  /** Read off the photo, not guessed. */
+  seen: boolean;
+}
+
+/** Something the assistant found on a photo that could become an item. */
+export interface Suggestion {
+  id: string;
+  name: string;
+  box: PhotoBox | null;
+  details: Detail[];
+  priceCents: number | null;
+  /** The price was printed on the photo, or typed in; not guessed. */
+  priceSeen: boolean;
+  currency: string;
+  tag: string | null;
+  placeId: string | null;
+  /** From the home down to the place. */
+  placePath: Crumb[];
+  /** Why the assistant picked that place. */
+  placeWhy: string | null;
+  /** How sure it is of what the thing is: 1 not sure, 3 sure. */
+  sure: 1 | 2 | 3;
+  /** A question for the owner. */
+  ask: string | null;
+  /** Small, cheap or throwaway: it starts unticked. */
+  leaveOut: boolean;
+}
+
+/** A photo the assistant looked at, waiting in the inbox. */
+export type ScanKind = "things" | "receipt";
+
+export interface Scan {
+  id: string;
+  fileName: string;
+  /** Path of the copy that was scanned, for `fileUrl`. */
+  photo: string;
+  width: number;
+  height: number;
+  state: ScanState;
+  error: string | null;
+  /** What the assistant says the photo shows. */
+  title: string | null;
+  /** A photo of things, or of a receipt whose lines are the things bought. */
+  kind: ScanKind;
+  /** The shop on a receipt. */
+  shop: string | null;
+  /** The day on a receipt, `YYYY-MM-DD`. */
+  boughtOn: string | null;
+  model: string | null;
+  millis: number | null;
+  createdAt: string;
+  suggestions: Suggestion[];
+}
+
+export interface SuggestionInput {
+  name: string;
+  placeId: string | null;
+  priceCents: number | null;
+  details: Detail[];
+}
+
+export interface ScansStarted {
+  scans: Scan[];
+  /** Files that couldn't be scanned, and why. */
+  problems: string[];
+}
+
+/** What happens while files are dragged over the window. */
+export interface FileDrop {
+  over(count: number): void;
+  leave(): void;
+  drop(paths: string[]): void;
+}
+
 /** Everything the screens need from the library. */
 export interface Api {
   /** True when running in a browser with sample data instead of the app. */
@@ -257,4 +345,21 @@ export interface Api {
   forgetKey(provider: ProviderId): Promise<AssistantSettings>;
   /** Checks, for free, that the assistant can reach its model. */
   testAssistant(): Promise<AssistantTest>;
+
+  /** What waits in the inbox, oldest first. */
+  scans(): Promise<Scan[]>;
+  /** Asks for photos to scan. Empty when the user cancels. */
+  pickPhotosToScan(): Promise<string[]>;
+  /** Puts photos in the inbox and starts the assistant on each. */
+  scanPhotos(paths: string[]): Promise<ScansStarted>;
+  /** Tries a failed scan again. */
+  rescan(id: string): Promise<Scan>;
+  editSuggestion(id: string, input: SuggestionInput): Promise<Scan>;
+  /** Adds the ticked suggestions as items and takes the scan out of the inbox. Resolves with the new items' ids. */
+  settleScan(id: string, add: string[]): Promise<string[]>;
+  deleteScan(id: string): Promise<void>;
+  /** Calls back whenever a scan finishes or fails. Returns a function that stops it. */
+  onScansChanged(callback: () => void): () => void;
+  /** Calls back as files are dragged over and dropped on the window. Returns a function that stops it. */
+  onFileDrop(handlers: FileDrop): () => void;
 }

@@ -140,6 +140,12 @@ export function modelName(providerId: ProviderId | null, model: string | null): 
   return provider(providerId).models.find((m) => m.id === model)?.name ?? model;
 }
 
+/** Any model's name as people know it, whichever provider it's from. */
+export function anyModelName(model: string | null): string {
+  if (!model) return "";
+  return PROVIDERS.flatMap((p) => p.models).find((m) => m.id === model)?.name ?? model;
+}
+
 /** "6.2 GB" */
 export function gigabytes(bytes: number): string {
   return `${(bytes / 1e9).toFixed(1)} GB`;

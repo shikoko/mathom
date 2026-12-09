@@ -53,6 +53,13 @@ describe("motionFor", () => {
     expect(motionFor(updates, { name: "settings", page: "about" })).toBe("none");
     expect(motionFor(home, updates)).toBe("screen");
   });
+
+  it("doesn't move between the photos in the inbox", () => {
+    const one: Route = { name: "inbox", scanId: "a" };
+    expect(motionFor({ name: "inbox", scanId: null }, one)).toBe("none");
+    expect(motionFor(one, { name: "inbox", scanId: "b" })).toBe("none");
+    expect(motionFor(home, one)).toBe("screen");
+  });
 });
 
 describe("morphFrames", () => {
