@@ -11,15 +11,9 @@
 
   let {
     ondraw,
-    onsample,
-    loading = false,
   }: {
     /** Opens the plan to draw the first room. */
     ondraw: () => void;
-    /** Loads the sample home to look around. */
-    onsample: () => void;
-    /** The sample is on its way. */
-    loading?: boolean;
   } = $props();
 
   // A few rooms to explain each step with.
@@ -53,7 +47,6 @@
         </p>
         <div class="actions">
           <button class="btn primary" onclick={() => firstRun.start()}>Get started</button>
-          <button class="btn" onclick={onsample} disabled={loading}>Look around a sample home</button>
         </div>
       </div>
     </div>
@@ -84,9 +77,6 @@
           </li>
         {/each}
       </ol>
-      <p class="sample" in:fade={{ duration: 300, delay: 600 }}>
-        Or <button class="link" onclick={onsample} disabled={loading}>look around a sample home</button> first.
-      </p>
     </div>
   {/if}
 </div>
@@ -246,23 +236,5 @@
     align-items: center;
     min-height: 36px;
     margin-top: 10px;
-  }
-
-  .sample {
-    font-size: 14px;
-    color: var(--muted);
-  }
-
-  .link {
-    border: 0;
-    padding: 0;
-    background: none;
-    font: inherit;
-    color: var(--accent);
-    cursor: pointer;
-  }
-
-  .link:hover:not(:disabled) {
-    text-decoration: underline;
   }
 </style>

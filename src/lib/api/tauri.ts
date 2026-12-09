@@ -55,8 +55,6 @@ export const tauriApi: Api = {
   openAttachment: (id) => invoke("open_attachment", { id }),
   openLink: (url) => invoke("open_link", { url }),
   search: (query) => invoke("search", { query }),
-  loadSample: () => invoke("load_sample"),
-  clearSample: () => invoke("clear_sample"),
   // Photos in the vault are served decrypted, by id, while it's open.
   fileUrl: (path) => (path.startsWith(VAULT_PATH) ? convertFileSrc(path.slice(VAULT_PATH.length), "vault") : convertFileSrc(path)),
   setWindowLook: (background, light) => invoke("set_window_look", { background, light }),
