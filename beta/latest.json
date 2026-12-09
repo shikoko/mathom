@@ -1,39 +1,39 @@
 {
-  "version": "0.1.0-beta.53",
-  "notes": "A beta of what's coming, built from develop. MATHOM offers it to people who get beta versions (Settings → Updates → Get beta versions). It may have rough edges: [tell us](https://github.com/shikoko/mathom/issues/new) if something's wrong.\n## What's Changed\n* Show where an item is on a map across its page by @shikoko in https://github.com/shikoko/mathom/pull/55\n\n\n**Full Changelog**: https://github.com/shikoko/mathom/compare/v0.1.0-beta.52...v0.1.0-beta.53",
-  "pub_date": "2026-12-09T23:31:57.406Z",
+  "version": "0.1.0-beta.54",
+  "notes": "A beta of what's coming, built from develop. MATHOM offers it to people who get beta versions (Settings → Updates → Get beta versions). It may have rough edges: [tell us](https://github.com/shikoko/mathom/issues/new) if something's wrong.\n## What's Changed\n* Show the whole corner grips on widgets while arranging by @shikoko in https://github.com/shikoko/mathom/pull/54\n\n\n**Full Changelog**: https://github.com/shikoko/mathom/compare/v0.1.0-beta.53...v0.1.0-beta.54",
+  "pub_date": "2026-12-09T23:55:02.770Z",
   "platforms": {
     "windows-x86_64": {
-      "url": "https://github.com/shikoko/mathom/releases/download/v0.1.0-beta.53/Mathom_0.1.0-beta.53_x64-setup.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSUEV5cjFTODhOU0trY0Y5dnBtQnYvcG9sYi9iclh3clhBeitXdjdxVktxV3lpbnVJRHNzQnFUWncyZjFVOWdHQjFyM1QyNGRTSFF3cm1LbzV1TWpjTW1HY0RTdGlqMEF3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2ODU5MDgwCWZpbGU6TWF0aG9tXzAuMS4wLWJldGEuNTNfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjAuMS4wLWJldGEuNTMKbjkrZzVBZFoydjFXam44V3ZFcDZkSWlnSHlTTEtReWF6S0RQZnVMY0dlSVM4ZzlCanI2NDlyVExTbEkxWGU3UGFndFprNEJYZlo1U0J4K2cvTzhGQkE9PQo="
+      "url": "https://github.com/shikoko/mathom/releases/download/v0.1.0-beta.54/Mathom_0.1.0-beta.54_x64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSUEV5cjFTODhOU0NqK0RySktTZUZSZjNYU1YxKzk4U21xVlQybE5iTHpHNENFeTRZTXZmWlVRamtJZENpd2VRcEpuQmFLc3Z3c3RXNTN6VDZlRUdwVzEybkxnTi8zR2dZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2ODYwMjI2CWZpbGU6TWF0aG9tXzAuMS4wLWJldGEuNTRfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjAuMS4wLWJldGEuNTQKQS9zV3p1UHFQNklHTnBFRDA0V24yS05Ndm1LMG8vVGxSZ1ZneTh4Z0UxZ3NRT1VaK1pFNVVScHBlcGRjcDdEdnRocFhYSGphWElMcFUzV0pvb1JWQnc9PQo="
     },
     "windows-x86_64-nsis": {
-      "url": "https://github.com/shikoko/mathom/releases/download/v0.1.0-beta.53/Mathom_0.1.0-beta.53_x64-setup.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSUEV5cjFTODhOU0trY0Y5dnBtQnYvcG9sYi9iclh3clhBeitXdjdxVktxV3lpbnVJRHNzQnFUWncyZjFVOWdHQjFyM1QyNGRTSFF3cm1LbzV1TWpjTW1HY0RTdGlqMEF3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2ODU5MDgwCWZpbGU6TWF0aG9tXzAuMS4wLWJldGEuNTNfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjAuMS4wLWJldGEuNTMKbjkrZzVBZFoydjFXam44V3ZFcDZkSWlnSHlTTEtReWF6S0RQZnVMY0dlSVM4ZzlCanI2NDlyVExTbEkxWGU3UGFndFprNEJYZlo1U0J4K2cvTzhGQkE9PQo="
+      "url": "https://github.com/shikoko/mathom/releases/download/v0.1.0-beta.54/Mathom_0.1.0-beta.54_x64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSUEV5cjFTODhOU0NqK0RySktTZUZSZjNYU1YxKzk4U21xVlQybE5iTHpHNENFeTRZTXZmWlVRamtJZENpd2VRcEpuQmFLc3Z3c3RXNTN6VDZlRUdwVzEybkxnTi8zR2dZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2ODYwMjI2CWZpbGU6TWF0aG9tXzAuMS4wLWJldGEuNTRfeDY0LXNldHVwLmV4ZQl2ZXJzaW9uOjAuMS4wLWJldGEuNTQKQS9zV3p1UHFQNklHTnBFRDA0V24yS05Ndm1LMG8vVGxSZ1ZneTh4Z0UxZ3NRT1VaK1pFNVVScHBlcGRjcDdEdnRocFhYSGphWElMcFUzV0pvb1JWQnc9PQo="
     },
     "windows-aarch64": {
-      "url": "https://github.com/shikoko/mathom/releases/download/v0.1.0-beta.53/Mathom_0.1.0-beta.53_arm64-setup.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSUEV5cjFTODhOU05nUDJVNUdoMmd4bHA2RlpYZEVCVFltYzhoakxSSjVuWmZUaFhnemE1cnFmZ3J5Y1hWbkRkUjZUbStlUi9WUGx5THVtUVFJbVNaWElpUXRkMGdCYlFFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2ODU4OTc5CWZpbGU6TWF0aG9tXzAuMS4wLWJldGEuNTNfYXJtNjQtc2V0dXAuZXhlCXZlcnNpb246MC4xLjAtYmV0YS41MwpSY0JUYTJ5V2RNYk5mMEdzQWh2MWd0NURXTnd0d2p2Y01zWmxwcFY2dUVDaVFjeEp1RndzOFBnTjBHTGEzOVZrSVdkaFIxdjhEVUNHWTRsUVNLVGpCQT09Cg=="
+      "url": "https://github.com/shikoko/mathom/releases/download/v0.1.0-beta.54/Mathom_0.1.0-beta.54_arm64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSUEV5cjFTODhOU0kyMW9qQnNDL3BPeWdQVWl3RWRsYTNxRThsOEpwUHNKNHRWNU12UTlSUTVxTTQveHB5ZWcxUXphaHgzNFFESkJoRkNkRnBORm1NemIzVEh1UTBTblFRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2ODYwMjYyCWZpbGU6TWF0aG9tXzAuMS4wLWJldGEuNTRfYXJtNjQtc2V0dXAuZXhlCXZlcnNpb246MC4xLjAtYmV0YS41NApBTHdYYkdwWit2enRacDQreHZzdldlNFl5bVZTQndhbDA4UVpJNEtyd0RhTURiNFVOalBHV0NZVlhBYVFjaUhRRzZMU2NFYUZVczNweXd1cDdHZmlCQT09Cg=="
     },
     "windows-aarch64-nsis": {
-      "url": "https://github.com/shikoko/mathom/releases/download/v0.1.0-beta.53/Mathom_0.1.0-beta.53_arm64-setup.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSUEV5cjFTODhOU05nUDJVNUdoMmd4bHA2RlpYZEVCVFltYzhoakxSSjVuWmZUaFhnemE1cnFmZ3J5Y1hWbkRkUjZUbStlUi9WUGx5THVtUVFJbVNaWElpUXRkMGdCYlFFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2ODU4OTc5CWZpbGU6TWF0aG9tXzAuMS4wLWJldGEuNTNfYXJtNjQtc2V0dXAuZXhlCXZlcnNpb246MC4xLjAtYmV0YS41MwpSY0JUYTJ5V2RNYk5mMEdzQWh2MWd0NURXTnd0d2p2Y01zWmxwcFY2dUVDaVFjeEp1RndzOFBnTjBHTGEzOVZrSVdkaFIxdjhEVUNHWTRsUVNLVGpCQT09Cg=="
+      "url": "https://github.com/shikoko/mathom/releases/download/v0.1.0-beta.54/Mathom_0.1.0-beta.54_arm64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSUEV5cjFTODhOU0kyMW9qQnNDL3BPeWdQVWl3RWRsYTNxRThsOEpwUHNKNHRWNU12UTlSUTVxTTQveHB5ZWcxUXphaHgzNFFESkJoRkNkRnBORm1NemIzVEh1UTBTblFRPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2ODYwMjYyCWZpbGU6TWF0aG9tXzAuMS4wLWJldGEuNTRfYXJtNjQtc2V0dXAuZXhlCXZlcnNpb246MC4xLjAtYmV0YS41NApBTHdYYkdwWit2enRacDQreHZzdldlNFl5bVZTQndhbDA4UVpJNEtyd0RhTURiNFVOalBHV0NZVlhBYVFjaUhRRzZMU2NFYUZVczNweXd1cDdHZmlCQT09Cg=="
     },
     "darwin-aarch64": {
-      "url": "https://github.com/shikoko/mathom/releases/download/v0.1.0-beta.53/Mathom.app.tar.gz",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSUEV5cjFTODhOU1AzZ1NsaTVrRjdLZjhDVDBPT0orRndYZTlNejU5RE9vNzRTSi9qa0s2TVkxRGdOdldrYnpRTzdGc1grL2tKVk5JTGIvU3RMaFpCeHFHem1ZVXVJdFFBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2ODU4OTg3CWZpbGU6TWF0aG9tLmFwcC50YXIuZ3oJdmVyc2lvbjowLjEuMC1iZXRhLjUzCkJZbGpTMWJZaVB0b3g0NWlKdzdibzYxaDE2T1JIRDlGS09QSjF1QzVQczhzcXZVS1BDV2U1R1lHVVFQaWE5ajRuaUEvTTBUdWVKdTArLyttVmo2VkJBPT0K"
+      "url": "https://github.com/shikoko/mathom/releases/download/v0.1.0-beta.54/Mathom.app.tar.gz",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSUEV5cjFTODhOU0VFUTlZK0dibkxRNkpWZTZqRXhXeFYvbDBUMlI5cU1KMjlOeUY5QTNHRVdqMDNpOGpEaXJZUCtHN1FFY3RhMml3eTRMVklia0JoakNjTDNzSFdKYUFJPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2ODYwNDQ5CWZpbGU6TWF0aG9tLmFwcC50YXIuZ3oJdmVyc2lvbjowLjEuMC1iZXRhLjU0ClYxbWM0Rk02Q0RGaXVFRVFLT1RHUG1Lb0x3eC9IM1ZvdFFNaGJ4eHRnTkNWRTRVMzh4azEwcTNRMlNrSDRuaUM4dnhSNUNYWFlRYVBUWWt0eGVqL0JnPT0K"
     },
     "darwin-x86_64": {
-      "url": "https://github.com/shikoko/mathom/releases/download/v0.1.0-beta.53/Mathom.app.tar.gz",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSUEV5cjFTODhOU1AzZ1NsaTVrRjdLZjhDVDBPT0orRndYZTlNejU5RE9vNzRTSi9qa0s2TVkxRGdOdldrYnpRTzdGc1grL2tKVk5JTGIvU3RMaFpCeHFHem1ZVXVJdFFBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2ODU4OTg3CWZpbGU6TWF0aG9tLmFwcC50YXIuZ3oJdmVyc2lvbjowLjEuMC1iZXRhLjUzCkJZbGpTMWJZaVB0b3g0NWlKdzdibzYxaDE2T1JIRDlGS09QSjF1QzVQczhzcXZVS1BDV2U1R1lHVVFQaWE5ajRuaUEvTTBUdWVKdTArLyttVmo2VkJBPT0K"
+      "url": "https://github.com/shikoko/mathom/releases/download/v0.1.0-beta.54/Mathom.app.tar.gz",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSUEV5cjFTODhOU0VFUTlZK0dibkxRNkpWZTZqRXhXeFYvbDBUMlI5cU1KMjlOeUY5QTNHRVdqMDNpOGpEaXJZUCtHN1FFY3RhMml3eTRMVklia0JoakNjTDNzSFdKYUFJPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2ODYwNDQ5CWZpbGU6TWF0aG9tLmFwcC50YXIuZ3oJdmVyc2lvbjowLjEuMC1iZXRhLjU0ClYxbWM0Rk02Q0RGaXVFRVFLT1RHUG1Lb0x3eC9IM1ZvdFFNaGJ4eHRnTkNWRTRVMzh4azEwcTNRMlNrSDRuaUM4dnhSNUNYWFlRYVBUWWt0eGVqL0JnPT0K"
     },
     "linux-x86_64": {
-      "url": "https://github.com/shikoko/mathom/releases/download/v0.1.0-beta.53/Mathom_0.1.0-beta.53_amd64.AppImage",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSUEV5cjFTODhOU0VRNC9tRjBhck9pVGQrNDRvNHdkZVUzejRTSGJvQnVQbXNScHZnUzRYeDIwZnR3VDY3MTBjVjRydXFZVkJyeld5V0lTTTRON2l3S3RPUmg5cWRvc0F3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2ODU4Nzg2CWZpbGU6TWF0aG9tXzAuMS4wLWJldGEuNTNfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjEuMC1iZXRhLjUzCm5iWnF1MFNWRGtNK2tOVUhQdFRGbU9vVVRkRm9LY2tpbDJwZDBYOVdqeG9ZWmNIdEZyQnFxU3hsdkFoTXQ1Rit5dnBaeUhEN3hBZGd4MkZKNG5Ca0R3PT0K"
+      "url": "https://github.com/shikoko/mathom/releases/download/v0.1.0-beta.54/Mathom_0.1.0-beta.54_amd64.AppImage",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSUEV5cjFTODhOU001VTJzK1I1ejlld1diTVZ3NU1ud3JMMkdkZiszQ3JQWWkwak1XcG1mNGJkb29pUGJ0Wmxhenh2dm01SFlob2FRQWx5MjViY1laK28wYlpXdDhORGdNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2ODU5ODUyCWZpbGU6TWF0aG9tXzAuMS4wLWJldGEuNTRfYW1kNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjEuMC1iZXRhLjU0CmpJTGp3VUJ3b3QvK2syMHhWZmliUVZrTllPU1pUWmVvdmQ4a0MzUmhzL05TMTFzaGo0a1BkTGV2Und6dHMxcXZZcThzeDQzYzRqREo1ckRuZTYxUEFRPT0K"
     },
     "linux-aarch64": {
-      "url": "https://github.com/shikoko/mathom/releases/download/v0.1.0-beta.53/Mathom_0.1.0-beta.53_aarch64.AppImage",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSUEV5cjFTODhOU0N4WS91Y3pVZ1VDdjU5T09DZ2xkQnA5ZzJERWtXV2pMQWxNQ0d3OTM0b0c3UTFIUnpPS2JOQ29ZRGJ1eEpRRlE0QkdaQXJRRnZJL1JybkdscHcvNFF3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2ODU4NjgwCWZpbGU6TWF0aG9tXzAuMS4wLWJldGEuNTNfYWFyY2g2NC5BcHBJbWFnZQl2ZXJzaW9uOjAuMS4wLWJldGEuNTMKeVVvTk9lM1lKdmhlbmlBZ293OXcvZEs2RDdxeXNTVVpKRjBiRzNHZHBpS0s4SVpWbkNsdmdvcWFicDNHdVFVTXF1cUd1ejl0VllIeU5pc1JoTy9EQ2c9PQo="
+      "url": "https://github.com/shikoko/mathom/releases/download/v0.1.0-beta.54/Mathom_0.1.0-beta.54_aarch64.AppImage",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSUEV5cjFTODhOU0NQeDVYSkJzQjhzL2ovYzhlalB3UkdkajI0dG1seThqclRsMEY4WmRGblFVbE9UV25pcy9wQlh2MVFyL1NIaUdNU3hwTldnWFJBbmJTSWhHaFVScHdBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2ODU5ODM2CWZpbGU6TWF0aG9tXzAuMS4wLWJldGEuNTRfYWFyY2g2NC5BcHBJbWFnZQl2ZXJzaW9uOjAuMS4wLWJldGEuNTQKdlpvL0toMnRmekJzVVpDM3pKSjVKbU41dDAxaDc2akZSWERaTW1veVUwcEtxMzc1SG9RVFhEbzBMb0ZSWUhHL3BWOGNjbSttYTJ5K0xtalAzQnRFQmc9PQo="
     }
   }
 }
