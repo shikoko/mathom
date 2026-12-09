@@ -20,6 +20,10 @@ documents, and renewals and reminders.
   other branches. Don't commit to it by hand.
 - Name each branch for the kind of work, then what it's about: `feature/…`,
   `fix/…`, `docs/…`, like `feature/inventory-list`. Never with "claude" in it.
+- Label every pull request into `develop` with one of `fix`, `feature` or
+  `breaking`: it decides the next version, and the Labels check asks for it.
+  Every merge into `develop` is a beta and every merge into `main` a release
+  (CONTRIBUTING.md, "Releases and updates").
 
 ## Keeping history clean
 
