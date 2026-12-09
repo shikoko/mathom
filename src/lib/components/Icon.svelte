@@ -15,8 +15,8 @@
     | "chevron"
     | "plan"
     | "expand"
-    | "theme"
-    | "arrange";
+    | "arrange"
+    | "settings";
 </script>
 
 <script lang="ts">
@@ -38,8 +38,8 @@
     <path d="M12 2l9 5v10l-9 5-9-5V7z" /><path d="M3 7l9 5 9-5" /><path d="M12 12v10" />
   {:else if name === "list"}
     <path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" />
-  {:else if name === "theme"}
-    <circle cx="12" cy="12" r="8" /><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor" />
+  {:else if name === "settings"}
+    <path d="M4 7h9M19 7h1M4 17h1M11 17h9" /><circle cx="16" cy="7" r="2.5" /><circle cx="8" cy="17" r="2.5" />
   {:else if name === "search"}
     <circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" />
   {:else if name === "plus"}

@@ -38,6 +38,8 @@
     "active": true,
     "targets": "all",
     "category": "Productivity",
+    "publisher": "Bogdan Roatis",
+    "copyright": "Copyright © 2026 Bogdan Roatis",
     "shortDescription": "Your things, documents and renewals",
     "longDescription": "Mathom keeps an inventory of what you own and where it is, with photos, receipts and warranty dates.",
     "icon": [
@@ -46,6 +48,22 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "macOS": {
+      "dmg": {
+        "windowSize": { "width": 660, "height": 400 },
+        "appPosition": { "x": 180, "y": 190 },
+        "applicationFolderPosition": { "x": 480, "y": 190 }
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": ["https://github.com/shikoko/mathom/releases/latest/download/latest.json"],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDQ4MERDRjRCRjUyQTEzNEYKUldSUEV5cjFTODhOU0g2MmVkR09mYTBPWDRlTHJBam9HRk5nZXQ0Q3gwQmJSMXpMR3l5VFlla3EK",
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import { app } from "./lib/app.svelte";
   import Dock from "./lib/components/Dock.svelte";
   import Toasts from "./lib/components/Toasts.svelte";
@@ -10,8 +11,13 @@
   import Items from "./lib/screens/Items.svelte";
   import Places from "./lib/screens/Places.svelte";
   import Search from "./lib/screens/Search.svelte";
+  import Settings from "./lib/screens/Settings.svelte";
+  import { updates } from "./lib/updates.svelte";
 
   let main: HTMLElement;
+
+  // Look for new versions a little after starting, and now and then after that.
+  onMount(() => void updates.start());
 
   // Start each screen at the top.
   $effect(() => {
@@ -64,6 +70,8 @@
         <ItemForm id={route.id} />
       {:else if route.name === "search"}
         <Search query={route.query} />
+      {:else if route.name === "settings"}
+        <Settings />
       {:else}
         <Places />
       {/if}

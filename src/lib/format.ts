@@ -100,6 +100,17 @@ export function addedLabel(timestamp: string, today = new Date(), locale?: strin
   });
 }
 
+/** How long ago something happened, from `then` and `now` in milliseconds: "just now",
+ *  "5 minutes ago", "2 hours ago". */
+export function ago(then: number, now = Date.now()): string {
+  const minutes = Math.floor((now - then) / 60_000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${plural(minutes, "minute")} ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 48) return `${plural(hours, "hour")} ago`;
+  return `${plural(Math.floor(hours / 24), "day")} ago`;
+}
+
 /** A short countdown: weeks from two weeks out, days before that. */
 export function countdown(days: number): { value: string; unit: string } {
   if (days >= 14) return { value: String(Math.round(days / 7)), unit: "wk" };
