@@ -14,6 +14,7 @@ mod places;
 mod scans;
 mod search;
 mod seed;
+mod stats;
 mod store;
 
 pub use error::{Error, Result};

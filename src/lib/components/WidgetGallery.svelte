@@ -6,7 +6,7 @@
   import { fade, fly } from "svelte/transition";
   import { app } from "../app.svelte";
   import { board } from "../board.svelte";
-  import { KINDS, WIDGETS, type WidgetKind } from "../widgets";
+  import { GROUPS, KINDS, WIDGETS, type WidgetKind } from "../widgets";
   import Icon from "./Icon.svelte";
 
   let {
@@ -29,6 +29,12 @@
   };
 
   const kinds = KINDS.filter((k) => k !== "house");
+  /** Each section starts with its wide widgets, so a row doesn't end in a hole. */
+  const wide = (kind: WidgetKind) => WIDGETS[kind].size.w >= 4;
+  const sections = GROUPS.map((group) => ({
+    group,
+    kinds: kinds.filter((k) => WIDGETS[k].group === group).sort((a, b) => Number(wide(b)) - Number(wide(a))),
+  })).filter((s) => s.kinds.length);
 
   /** How far the pointer moves before a press becomes a drag. */
   const DRAG = 6;
@@ -58,31 +64,35 @@
     <button class="btn icon" title="Close" aria-label="Close" onclick={onclose}><Icon name="close" /></button>
   </header>
 
-  <div class="grid">
-    {#each kinds as kind (kind)}
-      {@const spec = WIDGETS[kind]}
-      {@const size = sizeOf(kind)}
-      {@const on = board.has(kind)}
-      <button
-        class="choice"
-        disabled={on}
-        onclick={() => add(kind)}
-        onpointerdown={(e) => (press = e.button === 0 ? { kind, x: e.clientX, y: e.clientY } : null)}
-        onpointermove={pull}
-      >
-        <div class="stage">
-          <div class="preview card" style:width="{size.width}px" style:height="{size.height}px" inert>
-            {@render preview(kind, size)}
+  {#each sections as section (section.group)}
+    <h2 class="label group">{section.group}</h2>
+    <div class="grid">
+      {#each section.kinds as kind (kind)}
+        {@const spec = WIDGETS[kind]}
+        {@const size = sizeOf(kind)}
+        {@const on = board.has(kind)}
+        <button
+          class="choice"
+          class:wide={wide(kind)}
+          disabled={on}
+          onclick={() => add(kind)}
+          onpointerdown={(e) => (press = e.button === 0 ? { kind, x: e.clientX, y: e.clientY } : null)}
+          onpointermove={pull}
+        >
+          <div class="stage">
+            <div class="preview card" style:width="{size.width}px" style:height="{size.height}px" inert>
+              {@render preview(kind, size)}
+            </div>
           </div>
-        </div>
-        <div class="about">
-          <div class="name">{spec.name}<span class="mono size">{spec.size.w} × {spec.size.h}</span></div>
-          <p>{spec.about}</p>
-        </div>
-        <span class="action" class:on>{#if on}On Home{:else}<Icon name="plus" size={14} />Add{/if}</span>
-      </button>
-    {/each}
-  </div>
+          <div class="about">
+            <div class="name">{spec.name}<span class="mono size">{spec.size.w} × {spec.size.h}</span></div>
+            <p>{spec.about}</p>
+          </div>
+          <span class="action" class:on>{#if on}On Home{:else}<Icon name="plus" size={14} />Add{/if}</span>
+        </button>
+      {/each}
+    </div>
+  {/each}
 </div>
 
 <style>
@@ -132,7 +142,22 @@
   .grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    grid-auto-flow: dense;
     gap: 12px;
+  }
+
+  .group {
+    margin: 24px 0 10px;
+    font-weight: 400;
+  }
+
+  header + .group {
+    margin-top: 0;
+  }
+
+  /* Wide widgets take two columns, so they show at the size they're added at. */
+  .choice.wide {
+    grid-column: span 2;
   }
 
   .choice {

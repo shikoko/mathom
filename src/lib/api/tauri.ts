@@ -23,6 +23,7 @@ function stopper(started: Promise<() => void>): () => void {
 export const tauriApi: Api = {
   preview: false,
   overview: () => invoke("overview"),
+  homeStats: () => invoke("home_stats"),
   places: () => invoke("places"),
   createPlace: (input) => invoke("create_place", { input }),
   updatePlace: (id, changes) => invoke("update_place", { id, changes }),

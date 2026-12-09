@@ -375,3 +375,72 @@ fn attachments_are_copied_into_the_library() {
     assert!(matches!(store.item(&laptop.id), Err(Error::NotFound(_))));
     assert!(store.search("laptop").unwrap().items.is_empty());
 }
+
+#[test]
+fn home_stats_add_up_the_library() {
+    let (_dir, mut store) = sample();
+    let stats = store.home_stats(today()).unwrap();
+    assert_eq!(stats.item_count, 12);
+    assert_eq!(stats.currency, "EUR");
+
+    assert_eq!(stats.rooms.len(), 7);
+    let office = place_id(&store, "Office");
+    let room = |stats: &mathom_core::HomeStats, id: &str| {
+        stats.rooms.iter().find(|r| r.id == id).unwrap().clone()
+    };
+    let o = room(&stats, &office);
+    assert_eq!((o.count, o.value_cents, o.without_photo), (4, 300_200, 4));
+    let bathroom = room(&stats, &place_id(&store, "Bathroom"));
+    assert_eq!((bathroom.count, bathroom.value_cents), (0, 0));
+
+    // A year ahead, and what ended in the last 90 days (none in the sample).
+    assert_eq!(
+        names(&stats.warranties),
+        ["Cordless drill", "Laptop", "Vacuum cleaner", "Projector"]
+    );
+    assert_eq!(stats.value.total_cents, 706_700);
+    assert_eq!(stats.value.with_receipt_cents, 0);
+    assert_eq!(stats.value.under_warranty_cents, 419_400);
+
+    let missing = |stats: &mathom_core::HomeStats, kind: mathom_core::GapKind| {
+        stats.gaps.iter().find(|g| g.kind == kind).unwrap().clone()
+    };
+    let photo = missing(&stats, mathom_core::GapKind::Photo);
+    assert_eq!(photo.missing, 12);
+    assert_eq!(
+        names(&photo.some),
+        ["Winter jacket", "Espresso machine", "Road bike"]
+    );
+    assert_eq!(missing(&stats, mathom_core::GapKind::Receipt).missing, 12);
+    assert_eq!(missing(&stats, mathom_core::GapKind::Price).missing, 0);
+    assert_eq!(missing(&stats, mathom_core::GapKind::Place).missing, 0);
+    assert!(stats.photos.is_empty());
+
+    // A photo and a receipt for the laptop.
+    let outside = TempDir::new().unwrap();
+    let front = outside.path().join("front.jpg");
+    let receipt = outside.path().join("invoice-0412.pdf");
+    fs::write(&front, b"not really a jpeg").unwrap();
+    fs::write(&receipt, b"%PDF-1.7").unwrap();
+    let laptop = store.search("laptop").unwrap().items.remove(0);
+    store
+        .add_attachment(&laptop.id, AttachmentKind::Photo, &front)
+        .unwrap();
+    store
+        .add_attachment(&laptop.id, AttachmentKind::File, &receipt)
+        .unwrap();
+
+    let stats = store.home_stats(today()).unwrap();
+    assert_eq!(names(&stats.photos), ["Laptop"]);
+    assert!(stats.photos[0].cover.is_some());
+    assert_eq!(stats.value.with_receipt_cents, 149_900);
+    assert_eq!(missing(&stats, mathom_core::GapKind::Photo).missing, 11);
+    assert_eq!(missing(&stats, mathom_core::GapKind::Receipt).missing, 11);
+    assert_eq!(room(&stats, &office).without_photo, 3);
+
+    // The same picks all day.
+    assert_eq!(
+        names(&store.home_stats(today()).unwrap().photos),
+        names(&stats.photos)
+    );
+}

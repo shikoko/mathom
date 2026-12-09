@@ -176,6 +176,38 @@ export interface SearchResults {
   places: Place[];
 }
 
+/** What the Home widgets show, worked out from the whole library at once. */
+export interface HomeStats {
+  currency: string;
+  itemCount: number;
+  /** Every room in plan order, with what's in it at any depth. */
+  rooms: RoomStats[];
+  /** Warranties that ended in the last 90 days or end in the next year, soonest first. */
+  warranties: ItemSummary[];
+  /** Up to 24 things with a photo, the same ones all day. */
+  photos: ItemSummary[];
+  /** What's missing from things: how many lack each detail, and the newest few. */
+  gaps: Gap[];
+  /** Prices in the library's currency, added up. */
+  value: { totalCents: number; withReceiptCents: number; underWarrantyCents: number };
+}
+
+export interface RoomStats {
+  id: string;
+  count: number;
+  valueCents: number;
+  withoutPhoto: number;
+}
+
+export type GapKind = "photo" | "receipt" | "price" | "place";
+
+export interface Gap {
+  kind: GapKind;
+  missing: number;
+  /** The newest few things missing it. */
+  some: ItemSummary[];
+}
+
 /** Where the assistant runs: on this computer through Ollama, or with a provider. */
 export type ProviderId = "ollama" | "anthropic" | "openai" | "gemini";
 
@@ -311,6 +343,8 @@ export interface Api {
   /** True when running in a browser with sample data instead of the app. */
   readonly preview: boolean;
   overview(): Promise<Overview>;
+  /** The figures the Home widgets show. */
+  homeStats(): Promise<HomeStats>;
   places(): Promise<Place[]>;
   createPlace(input: NewPlace): Promise<Place>;
   updatePlace(id: string, changes: PlaceChanges): Promise<Place>;
