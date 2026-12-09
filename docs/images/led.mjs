@@ -17,7 +17,7 @@ const BOARD = [
   ["DOCUMENTS", "NEXT"],
   ["RENEWALS", "LATER"],
   ["SYNC", "LATER"],
-  ["INSTALLERS", "LATER"],
+  ["INSTALLERS", "BETA"],
 ];
 
 // The Ion theme's colours, with Sodium's amber for the roadworks.
@@ -27,7 +27,7 @@ const TEXT = "#f7f9ff";
 const ACCENT = "#38d9ff";
 const AMBER = "#ffb21e";
 const DIM = "#5d6573";
-const STATUS = { WORKS: ACCENT, BUILDING: AMBER, NEXT: TEXT, LATER: DIM };
+const STATUS = { WORKS: ACCENT, BETA: ACCENT, BUILDING: AMBER, NEXT: TEXT, LATER: DIM };
 
 // Five columns by seven rows, top row first. M, A, T, H and O match the
 // wordmark's.

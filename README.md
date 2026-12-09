@@ -16,6 +16,7 @@
   <a href="#work-in-progress"><b>Work in progress</b></a> ·
   <a href="#what-it-does"><b>What it does</b></a> ·
   <a href="#see-it"><b>Screenshots</b></a> ·
+  <a href="#install"><b>Install</b></a> ·
   <a href="#build-from-source"><b>Build from source</b></a> ·
   <a href="#roadmap"><b>Roadmap</b></a> ·
   <a href="CONTRIBUTING.md"><b>Contributing</b></a>
@@ -30,14 +31,14 @@ time, and it changes most days.
   bug.
 - **Things will move.** Screens, names and how things work can change from one
   week to the next.
-- **There are no installers yet.** To try it,
-  [build it from source](#build-from-source).
+- **There are betas, not releases yet.** Every change becomes a beta you can
+  [install](#install), and it updates itself to the next one.
 - **Don't keep the only copy of anything important in it yet.** Your library
   is upgraded as the app changes, but keep a backup of its folder (see
   [Where your data lives](#where-your-data-lives)).
 
 <p align="center">
-  <img src="docs/images/progress.svg" width="480" alt="A departures board of where things stand. Inventory: works. Search: works. House plan: works. 3D house: building. Documents: next. Renewals: later. Sync: later. Installers: later.">
+  <img src="docs/images/progress.svg" width="480" alt="A departures board of where things stand. Inventory: works. Search: works. House plan: works. 3D house: building. Documents: next. Renewals: later. Sync: later. Installers: beta.">
 </p>
 
 ## What MATHOM is
@@ -120,6 +121,37 @@ One folder holds `mathom.db` and a `files/` folder with every photo and file:
 To back it up today, copy that folder while MATHOM is closed. The library isn't
 encrypted yet, so keep it somewhere only you can read; encryption comes with
 backup and sync.
+
+## Install
+
+Download MATHOM for your system from the newest release on the
+[releases page](https://github.com/shikoko/mathom/releases). For now they're
+all betas, marked **Pre-release**.
+
+| System  | File                                                                   |
+| ------- | ---------------------------------------------------------------------- |
+| Windows | `_x64-setup.exe`, or `_arm64-setup.exe` for Windows on ARM             |
+| macOS   | `_universal.dmg`, for Apple Silicon and Intel Macs                     |
+| Linux   | `_amd64.AppImage`, or `_aarch64.AppImage` for ARM; make it executable |
+
+MATHOM looks for new versions shortly after it starts and every six hours, and
+downloads one as soon as it's found; restarting installs it. It only asks
+GitHub for the newest version: nothing about your library is sent. **Settings**
+can turn that off, and choose between betas (a new version with each change)
+and releases. A beta gets betas until you turn that off.
+
+The installers aren't code-signed yet, so the first time:
+
+- **Windows:** if SmartScreen warns you, choose **More info → Run anyway**.
+- **macOS, "Mathom Not Opened":** click **Done**, then open **System Settings →
+  Privacy & Security**, scroll down to **Security** and click **Open Anyway**
+  next to Mathom. On macOS 14 and earlier, you can instead Control-click the app
+  in Applications and choose **Open**.
+- **macOS, "is damaged":** move it to Applications and run
+  `xattr -cr /Applications/Mathom.app` once in Terminal.
+
+Each installer is attested by the workflow that built it, so you can check it
+came from this repository: `gh attestation verify <file> -R shikoko/mathom`.
 
 ## Build from source
 
@@ -213,7 +245,8 @@ laid out.
   raises the floor plan into walls and rooms.
 - **Backup and sync:** encrypted, to a folder you choose or a service like
   Google Drive, so the library can be on more than one computer.
-- **Releases:** installers for Windows, macOS and Linux, with updates.
+- **Releases:** the first stable release, and installers signed for Windows
+  and macOS, so they open without a warning.
 
 Ideas and bug reports are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
