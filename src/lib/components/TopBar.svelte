@@ -5,7 +5,7 @@
   import { paths, router } from "../router.svelte";
   import Icon from "./Icon.svelte";
   import Logo from "./Logo.svelte";
-  import ThemeMenu from "./ThemeMenu.svelte";
+  import { updates } from "../updates.svelte";
   import WindowControls from "./WindowControls.svelte";
 
   let { onAdd }: { onAdd: () => void } = $props();
@@ -24,7 +24,26 @@
     {/if}
   </div>
   <div class="right">
-    <ThemeMenu />
+    {#if updates.ready && updates.available}
+      <button
+        class="btn update"
+        onclick={() => void updates.restart()}
+        disabled={updates.restarting}
+        title="MATHOM {updates.available.version} is downloaded. Restarting installs it."
+      >
+        <span class="led" aria-hidden="true"></span>
+        {updates.restarting ? "Restarting…" : "Restart to update"}
+      </button>
+    {/if}
+    <a
+      href={paths.settings()}
+      class="btn icon settings"
+      title="Settings"
+      aria-label="Settings"
+      aria-current={router.current.name === "settings" ? "page" : undefined}
+    >
+      <Icon name="settings" />
+    </a>
     {#if router.current.name !== "search" && !app.editingPlan}
       <a href={paths.search()} class="find" aria-keyshortcuts="/ {mac ? 'Meta+K' : 'Control+K'}">
         <Icon name="search" size={15} stroke={2} />
@@ -113,6 +132,37 @@
 
   .find span {
     flex: 1;
+  }
+
+  .settings {
+    /* Slides over when the search pill beside it comes and goes (see app.css). */
+    view-transition-name: settings-button;
+    width: 40px;
+    height: 40px;
+    background: transparent;
+    color: var(--muted);
+  }
+
+  .settings:hover,
+  .settings[aria-current="page"] {
+    color: var(--text);
+  }
+
+  .settings[aria-current="page"] {
+    background: var(--surface-2);
+  }
+
+  .update {
+    height: 40px;
+    color: var(--text-strong);
+  }
+
+  /* One lit cell: something's waiting for you. */
+  .update .led {
+    width: 6px;
+    height: 6px;
+    background: var(--accent);
+    box-shadow: 0 0 8px var(--accent);
   }
 
   kbd {

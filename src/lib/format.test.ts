@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   addedLabel,
+  ago,
   countdown,
   daysUntil,
   money,
@@ -95,5 +96,16 @@ describe("nameList", () => {
     expect(nameList(["Kitchen", "Hallway"])).toBe("Kitchen and Hallway");
     expect(nameList(["Kitchen", "Hallway", "Garage"])).toBe("Kitchen, Hallway and Garage");
     expect(nameList(["Kitchen", "Hallway", "Garage", "Office"])).toBe("Kitchen, Hallway and 2 more");
+  });
+});
+
+describe("ago", () => {
+  const now = Date.UTC(2026, 11, 9, 12, 0);
+  it("says how long ago, in the biggest whole unit", () => {
+    expect(ago(now - 20_000, now)).toBe("just now");
+    expect(ago(now - 60_000, now)).toBe("1 minute ago");
+    expect(ago(now - 59 * 60_000, now)).toBe("59 minutes ago");
+    expect(ago(now - 3 * 3_600_000, now)).toBe("3 hours ago");
+    expect(ago(now - 3 * 86_400_000, now)).toBe("3 days ago");
   });
 });

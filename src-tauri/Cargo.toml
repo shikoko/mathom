@@ -22,6 +22,8 @@ serde_json.workspace = true
 tauri = { version = "2", features = ["protocol-asset"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
+# Installs new versions from the project's GitHub releases.
+tauri-plugin-updater = "2"
 
 [target.'cfg(windows)'.dependencies]
 # The same version Tauri uses, so window handles match.

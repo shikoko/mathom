@@ -8,6 +8,7 @@ Thanks for helping. Bug reports, ideas and fixes are all welcome.
 - [Branches and history](#branches-and-history)
 - [Commits](#commits)
 - [Checks to run](#checks-to-run)
+- [Releases and updates](#releases-and-updates)
 - [How the code is laid out](#how-the-code-is-laid-out)
 - [Style](#style)
 
@@ -46,6 +47,8 @@ on the approach first.
 4. Run the [checks](#checks-to-run).
 5. Rebase onto the latest `develop` and open a pull request into **`develop`**,
    saying what it changes and why, with a screenshot for anything you can see.
+   A maintainer labels it `fix`, `feature` or `breaking`, which decides the
+   next version (see [Releases and updates](#releases-and-updates)).
 
 The checks run on every pull request (for a first pull request, once a
 maintainer lets them), but please run them yourself before you open one.
@@ -98,6 +101,79 @@ cargo test --workspace                       # the core, against real SQLite
 `cargo clippy` needs a built interface (or at least a `dist/` folder), because
 the desktop crate embeds it: run `pnpm build` first.
 
+CI (`.github/workflows/ci.yml`) runs them on every pull request and on each
+merge into `develop`, with the Rust checks on Linux, macOS and Windows, on
+GitHub's standard runners (free for public repositories).
+
+## Releases and updates
+
+The **Build** workflow (`.github/workflows/build.yml`) makes the installers,
+on GitHub's standard runners:
+
+- **Windows:** `_x64-setup.exe`, and `_arm64-setup.exe` for Windows on ARM
+- **macOS:** `_universal.dmg`, one app for Apple Silicon and Intel Macs
+- **Linux:** `_amd64.AppImage`, and `_aarch64.AppImage` for ARM, built on
+  Ubuntu 22.04 so they run on systems at least that new
+
+There are two update lanes:
+
+- **Beta:** every merge into `develop` (except one of only documentation) is
+  published as a GitHub pre-release, like `v0.2.0-beta.4`. Copies of MATHOM
+  with **Settings → Get beta versions** on read `beta/latest.json` on the
+  `updates` branch, which each new beta and each new release points at itself
+  (`.github/scripts/beta-channel.sh`). The newest five betas are kept. A copy
+  that's a beta gets betas until it's turned off.
+- **Stable:** every merge of `develop` into `main` is a release, published as
+  GitHub's latest release with a `latest.json` that every copy reads
+  (`plugins.updater.endpoints` in `src-tauri/tauri.conf.json`).
+
+Nobody sets the version by hand: it comes from the labels on the pull requests
+merged into `develop` since the last release
+(`.github/scripts/next-version.mjs`), and the **Labels** check asks each pull
+request into `develop` for one:
+
+| Label      | The next release |
+| ---------- | ---------------- |
+| `fix`      | 0.2.0 → 0.2.1    |
+| `feature`  | 0.2.0 → 0.3.0    |
+| `breaking` | 0.2.0 → 1.0.0    |
+
+The biggest change since the last release decides. Betas are named after the
+release they lead to and the number of pull requests merged since the last
+one, like `0.3.0-beta.3`. Before the first release, the version is the one in
+`package.json`. The version in `Cargo.toml` and `tauri.conf.json` is only for
+builds on your own computer.
+
+To make a release, open a pull request from `develop` into `main` and merge it
+with a merge commit. Notes for it can go in `docs/release-notes/v<version>.md`;
+without them, the release lists the pull requests merged. The release is made
+as a draft with its installers and `latest.json`, then published, so nobody is
+offered it before it can be installed. A failed build publishes nothing:
+**Re-run failed jobs** on its run.
+
+To try a branch before it's merged, run **Actions → Build → Run workflow** on
+it and download the installers from the run's **Artifacts**. They aren't
+signed for updates, so they install by hand but aren't offered as an update.
+
+Each installer of a beta or a release is attested as it's built: anyone can
+check that this workflow made it, from that commit, with
+`gh attestation verify <file> -R shikoko/mathom`.
+
+**Signing.** Updates are installed only if they're signed with the key whose
+public half is `plugins.updater.pubkey` in `tauri.conf.json`. The private key
+is the `TAURI_SIGNING_PRIVATE_KEY` secret of the `release` environment, which
+only `main` and `develop` can use (it has no password, so there's no
+`TAURI_SIGNING_PRIVATE_KEY_PASSWORD`). Without it, builds still work, but
+can't be installed as updates. A fork that publishes its own releases needs
+its own key (`pnpm tauri signer generate -w ~/.tauri/mathom.key`), its own
+endpoints in `tauri.conf.json` and `src-tauri/src/updates.rs`, and the secret.
+
+The installers aren't code-signed for Windows or macOS yet, so Windows
+SmartScreen asks before running the setup (**More info → Run anyway**), and
+macOS asks before opening the app the first time (**System Settings → Privacy
+& Security → Open Anyway**; if it says the app is damaged, run
+`xattr -cr /Applications/Mathom.app` once).
+
 ## How the code is laid out
 
 ```
@@ -130,7 +206,9 @@ change to a command usually needs a matching change there.
 - **Sample and test data** are made up: no real people, addresses, serial
   numbers or receipts, and no photos you don't have the rights to share.
 - **Nothing is sent anywhere** that the user hasn't set up. The app works
-  offline, with no account and no telemetry.
+  offline, with no account and no telemetry. The one exception is the update
+  check, which only asks GitHub for the newest version, and can be turned off
+  in Settings.
 - **Code** follows what's already there: Rust is formatted with `cargo fmt` and
   passes `cargo clippy`; the interface passes `pnpm check`. Comments say why,
   not what.

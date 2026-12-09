@@ -1,0 +1,418 @@
+name: Build
+
+# The installers for Windows and macOS, and an AppImage for Linux, signed for automatic
+# updates:
+# - on every merge into develop, as a beta of the next version, like 0.2.0-beta.4: published
+#   as a GitHub pre-release, and offered to the copies of MATHOM that get betas (through the
+#   beta channel, .github/scripts/beta-channel.sh). A merge of only documentation isn't built;
+# - on every merge into main, as a release: published as the latest GitHub release, which
+#   offers it to everyone;
+# - for any branch, by hand (Actions → Build → Run workflow), to try it before it's merged
+#   (the run's Artifacts, unsigned), and for a pull request that changes how they're made.
+#   These aren't published.
+# The next version comes from the labels of the pull requests merged since the last release
+# (.github/scripts/next-version.mjs).
+#
+# Every job runs on GitHub's standard runners, which are free for public repositories.
+on:
+  push:
+    branches: [develop, main]
+  pull_request:
+    paths:
+      - .github/workflows/build.yml
+      - src-tauri/tauri.conf.json
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # A newer build of a branch replaces one still going, but a release always finishes.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-24.04
+    # Every job stops after about twice its longest run, so one that hangs frees its runner
+    # instead of holding it for GitHub's six hours.
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      build: ${{ steps.changes.outputs.build }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The whole history, every branch and the tags: the last release, and what's been
+          # merged since. main is there as origin/main, for a release that's still being
+          # published (below).
+          fetch-depth: 0
+
+      # A merge into develop of only words and pictures (Markdown, docs/, the licence, the
+      # pull request template) would be a beta just like the one before: it isn't built. What
+      # changed is counted since the last beta or release that was published, not since the
+      # push before: each merge cancels the build of the one before, so a merge of only
+      # documentation right after merges of code would otherwise build nothing, and the code
+      # would have no beta.
+      - name: Anything to build?
+        id: changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+          DEVELOP: ${{ github.ref == 'refs/heads/develop' && github.event_name == 'push' }}
+        run: |
+          published=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" --jq '[.[] | select((.draft | not) and (.tag_name | test("^v[0-9]")))][0].target_commitish // empty' 2>/dev/null || true)
+          since=$BEFORE
+          if [ -n "$published" ] && git cat-file -e "$published^{commit}" 2>/dev/null; then
+            since=$published
+          fi
+          changed=$(git diff --name-only "$since" "$GITHUB_SHA" 2>/dev/null || true)
+          if [ "$DEVELOP" = true ] && [ -n "$changed" ] && ! grep -qvE '(\.md$|^docs/|^LICENSE$|^\.github/pull_request_template\.md$)' <<<"$changed"; then
+            echo "::notice::Only documentation changed: no beta."
+            echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # A beta counts from the last release, or from a release that's been merged into main
+      # and is still being built: its tag only appears when it's published, and what's merged
+      # into develop in that time comes after it (next-version.mjs says how).
+      - name: Next version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ github.ref == 'refs/heads/main' }}
+        run: |
+          if [ "$RELEASE" = true ]; then
+            version=$(node .github/scripts/next-version.mjs)
+          else
+            version=$(node .github/scripts/next-version.mjs --beta)
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: ${{ matrix.name }}
+    needs: version
+    if: needs.version.outputs.build == 'true'
+    runs-on: ${{ matrix.os }}
+    # A build without its cache can take twice as long as one with it.
+    timeout-minutes: 60
+    # Releases (builds of main) and betas (builds of develop) get the signing key from the
+    # "release" environment, which only main and develop can use. Other builds use
+    # "test-build", which has no secrets, so they're unsigned (they install by hand, but not
+    # as updates).
+    environment: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop') && 'release' || 'test-build' }}
+    # To attest where the installers came from (below): a token to sign with, and where the
+    # attestations are kept.
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS
+            os: macos-latest
+            # One app that runs natively on both Apple Silicon and Intel Macs.
+            target: universal-apple-darwin
+            rust-targets: aarch64-apple-darwin,x86_64-apple-darwin
+            bundles: app,dmg
+            files: |
+              target/universal-apple-darwin/release/bundle/dmg/*.dmg
+              target/universal-apple-darwin/release/bundle/macos/*.app.tar.gz
+              target/universal-apple-darwin/release/bundle/macos/*.app.tar.gz.sig
+          - name: Windows
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            rust-targets: x86_64-pc-windows-msvc
+            bundles: nsis
+            files: |
+              target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe
+              target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe.sig
+          # For Windows on ARM (Snapdragon laptops, Windows on a Mac with Apple Silicon), built
+          # on an ARM runner: the same setup, as _arm64-setup.exe.
+          - name: Windows ARM
+            os: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            rust-targets: aarch64-pc-windows-msvc
+            bundles: nsis
+            files: |
+              target/aarch64-pc-windows-msvc/release/bundle/nsis/*-setup.exe
+              target/aarch64-pc-windows-msvc/release/bundle/nsis/*-setup.exe.sig
+          # An AppImage, which runs on most Linux systems with a C library as new as the
+          # Ubuntu it's built on or newer (so the oldest Ubuntu there's a runner for), and
+          # updates itself.
+          - name: Linux
+            os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            rust-targets: x86_64-unknown-linux-gnu
+            bundles: appimage
+            files: |
+              target/x86_64-unknown-linux-gnu/release/bundle/appimage/*.AppImage
+              target/x86_64-unknown-linux-gnu/release/bundle/appimage/*.AppImage.sig
+          # The same for ARM Linux (a Raspberry Pi 4 or 5 with a 64-bit system, ARM laptops),
+          # on an ARM runner of the same Ubuntu: _aarch64.AppImage.
+          - name: Linux ARM
+            os: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
+            rust-targets: aarch64-unknown-linux-gnu
+            bundles: appimage
+            files: |
+              target/aarch64-unknown-linux-gnu/release/bundle/appimage/*.AppImage
+              target/aarch64-unknown-linux-gnu/release/bundle/appimage/*.AppImage.sig
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust-targets }}
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      - name: Linux libraries
+        if: runner.os == 'Linux'
+        timeout-minutes: 20
+        # With retries, and another mirror if Ubuntu's on Azure can't be reached.
+        run: .github/scripts/linux-libraries.sh
+
+      - run: pnpm install --frozen-lockfile
+
+      # With the signing key secret set, the installers are signed for automatic updates too.
+      - name: Build the installers
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          # On a build server (CI=true) Tauri leaves out the disk image's window: where MATHOM
+          # and Applications sit, which Finder sets up. Keep it.
+          TAURI_BUNDLER_DMG_IGNORE_CI: "true"
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          # The AppImage is made with linuxdeploy, itself an AppImage: unpacked to run, as the
+          # runner has no FUSE to mount it.
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: |
+          config=$(node -e '
+            const config = { version: process.env.VERSION, bundle: {} };
+            if (process.env.TAURI_SIGNING_PRIVATE_KEY) config.bundle.createUpdaterArtifacts = true;
+            console.log(JSON.stringify(config));
+          ')
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "::warning::No TAURI_SIGNING_PRIVATE_KEY: the installers aren't signed for updates."
+          fi
+          pnpm tauri build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} --config "$config"
+
+      # The disk image opens on a window showing MATHOM and Applications side by side: Finder
+      # keeps that window's settings in a .DS_Store, which isn't there when that part was
+      # skipped.
+      - name: Check the disk image's window
+        if: runner.os == 'macOS'
+        run: |
+          dmg=$(ls target/${{ matrix.target }}/release/bundle/dmg/*.dmg)
+          volume=$(hdiutil attach -nobrowse -readonly "$dmg" | grep -o '/Volumes/.*$')
+          ls -la "$volume" || true
+          if [ -f "$volume/.DS_Store" ]; then ok=1; else ok=0; fi
+          hdiutil detach "$volume" -quiet || hdiutil detach "$volume" -force -quiet
+          if [ "$ok" = 0 ]; then
+            echo "::error::The disk image has no window settings: it would open as a plain Finder window."
+            exit 1
+          fi
+
+      # Where each file came from: a signed statement (an attestation) that this workflow
+      # built it, from this commit, which anyone can check against the file they downloaded:
+      #   gh attestation verify Mathom_0.2.0_x64-setup.exe -R shikoko/mathom
+      # For betas and releases, which are published.
+      - name: Attest where the installers came from
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'
+        uses: actions/attest@v4
+        with:
+          subject-path: ${{ matrix.files }}
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mathom-${{ matrix.target }}
+          path: ${{ matrix.files }}
+          if-no-files-found: error
+
+  # Builds of develop: a beta. It's published as a pre-release (which GitHub's "latest"
+  # skips, so only the copies that get betas are offered it), with what was merged since the
+  # beta before, and the beta channel points at it. The newest few betas are kept. Like a
+  # release, it's made as a draft with all its files, then published: a published release's
+  # files can't change once releases are immutable.
+  beta:
+    name: Beta
+    if: github.ref == 'refs/heads/develop'
+    needs: [version, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: v${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+          pattern: mathom-*
+          merge-multiple: true
+
+      - name: Gather the installers
+        run: |
+          mkdir installers
+          find artifacts -type f -exec mv -t installers {} +
+          ls -l installers
+
+      - name: Publish the beta
+        run: |
+          if ! ls installers/*.sig >/dev/null 2>&1; then
+            echo "::error::The installers aren't signed for updates (is the TAURI_SIGNING_PRIVATE_KEY secret in the release environment, and may develop use it?), so they can't be a beta."
+            exit 1
+          fi
+          existing=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq "[.[] | select(.tag_name == \"$TAG\") | {id, draft}]")
+          if [ "$(jq '[.[] | select(.draft | not)] | length' <<<"$existing")" != 0 ]; then
+            echo "::notice::$TAG is out already: this build was run again."
+            echo "AGAIN=true" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          # A draft left by an earlier try is replaced (drafts aren't public and have no tag yet).
+          for id in $(jq -r '.[].id' <<<"$existing"); do
+            echo "Replacing the earlier draft of $TAG"
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"
+          done
+          # What's in it: what was merged since the beta before (or the last release).
+          previous=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '[.[] | select((.draft | not) and (.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+(-beta\\.[0-9]+)?$")))] | sort_by(.created_at) | last | .tag_name // empty')
+          since=()
+          if [ -n "$previous" ]; then since=(--notes-start-tag "$previous"); fi
+          gh release create "$TAG" installers/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --prerelease \
+            --draft \
+            --title "MATHOM $TAG" \
+            --notes "A beta of what's coming, built from develop. MATHOM offers it to people who get beta versions (Settings → Updates → Get beta versions). It may have rough edges: [tell us](https://github.com/$GITHUB_REPOSITORY/issues/new) if something's wrong." \
+            --generate-notes "${since[@]}"
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
+
+      - name: Point the beta channel at it
+        if: env.AGAIN != 'true'
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '{body, assets: [.assets[] | {name}]}' > release.json
+          node .github/scripts/latest-json.mjs "$GITHUB_REPOSITORY" "$TAG" release.json installers latest.json
+          .github/scripts/beta-channel.sh latest.json
+
+      - name: Keep the newest betas
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '[.[] | select(.prerelease and (.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+-beta\\.[0-9]+$")))] | sort_by(.created_at) | reverse | .[5:] | .[].tag_name' |
+            while read -r old; do
+              echo "Removing $old"
+              gh release delete "$old" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes
+            done
+
+  # Builds of main: the GitHub release of the next version, with the installers attached.
+  # It's made as a draft, given its latest.json, then published: publishing it is what offers
+  # the update to everyone, so they never see it without its latest.json. The beta channel
+  # points at it too.
+  release:
+    name: Release
+    if: github.ref == 'refs/heads/main'
+    needs: [version, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: v${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+          pattern: mathom-*
+          merge-multiple: true
+
+      # The build jobs' files come in their bundle folders (dmg/, macos/, nsis/, appimage/):
+      # gather them in one folder, as the release's files.
+      - name: Gather the installers
+        run: |
+          mkdir installers
+          find artifacts -type f -exec mv -t installers {} +
+          ls -l installers
+
+      # A draft left by an earlier try at this version is replaced (drafts aren't public and
+      # have no tag yet). A version that's already been published is left alone.
+      - name: Create draft release
+        run: |
+          existing=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq "[.[] | select(.tag_name == \"$TAG\") | {id, draft}]")
+          if [ "$(jq '[.[] | select(.draft | not)] | length' <<<"$existing")" != 0 ]; then
+            echo "::error::$TAG has already been released."
+            exit 1
+          fi
+          for id in $(jq -r '.[].id' <<<"$existing"); do
+            echo "Replacing the earlier draft of $TAG"
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"
+          done
+          # The notes written for this version, or else GitHub's list of what was merged.
+          notes=(--generate-notes)
+          if [ -f "docs/release-notes/$TAG.md" ]; then
+            notes=(--notes-file "docs/release-notes/$TAG.md")
+          fi
+          gh release create "$TAG" installers/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --draft \
+            "${notes[@]}" \
+            --title "MATHOM $TAG"
+
+      # latest.json tells MATHOM about the new version once the draft is published.
+      - name: Add the update manifest
+        run: |
+          # The draft's notes and the names GitHub gave its files.
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" \
+            --jq "[.[] | select(.tag_name == \"$TAG\")][0] | {body, assets: [.assets[] | {name}]}" \
+            > release.json
+          node .github/scripts/latest-json.mjs "$GITHUB_REPOSITORY" "$TAG" release.json installers latest.json "docs/release-notes/$TAG.md"
+          if [ ! -f latest.json ]; then
+            echo "::error::No latest.json (the installers aren't signed for updates): $TAG is left as a draft."
+            exit 1
+          fi
+          gh release upload "$TAG" latest.json --repo "$GITHUB_REPOSITORY"
+
+      # Published with its latest.json in place: from now on, everyone is offered it.
+      - name: Publish the release
+        run: |
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          echo "::notice::$TAG is released."
+
+      # A release is newer than its betas: the copies that get betas are offered it too.
+      - name: Point the beta channel at it
+        run: .github/scripts/beta-channel.sh latest.json
+
+      # What everyone is offered now, read back the way MATHOM reads it: the latest release is
+      # this one, its latest.json is this version's, and every platform's file downloads.
+      - name: Check what was published
+        run: .github/scripts/check-release.sh "$TAG"

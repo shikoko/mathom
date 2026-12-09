@@ -248,13 +248,13 @@ p {
 /* Opening search: the house glides from Home into place beside the results
    as one drawing (motion.ts lines its floor up on both screens) while each
    room's name moves on its own, the "Where did I put…" pill grows into the
-   search box, the top bar and the dock stay put (the theme button slides
+   search box, the top bar and the dock stay put (the settings button slides
    into the pill's place), and the rest of the screen fades across. The
    names are set on the house (Home, Search), the room names, the pill and
-   box, the top bar, the theme button and the dock; src/lib/motion.ts starts
+   box, the top bar, the settings button and the dock; src/lib/motion.ts starts
    the transition. */
 
-::view-transition-group(theme-menu) {
+::view-transition-group(settings-button) {
   animation-duration: 460ms;
   animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
 }

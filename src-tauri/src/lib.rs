@@ -2,6 +2,7 @@ mod commands;
 mod frame;
 #[cfg(windows)]
 mod snap;
+mod updates;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -16,6 +17,8 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(updates::Pending::default())
         .setup(|app| {
             let data_dir = data_dir(app)?;
             let mut store = Store::open(&data_dir)?;
@@ -48,9 +51,19 @@ pub fn run() {
             commands::open_link,
             commands::search,
             frame::place_maximise,
+            updates::can_update_app,
+            updates::check_for_update,
+            updates::download_update,
+            updates::restart_to_update,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Mathom");
+        .build(tauri::generate_context!())
+        .expect("error while running Mathom")
+        .run(|app, event| {
+            // A downloaded update that wasn't restarted for is installed as MATHOM quits.
+            if let tauri::RunEvent::Exit = event {
+                updates::install_on_quit(app);
+            }
+        });
 }
 
 /// `MATHOM_DATA_DIR` wins. Otherwise the app's data folder, with a separate
