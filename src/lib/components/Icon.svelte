@@ -17,7 +17,9 @@
     | "expand"
     | "arrange"
     | "settings"
-    | "check";
+    | "check"
+    | "lock"
+    | "unlock";
 </script>
 
 <script lang="ts">
@@ -80,6 +82,10 @@
     <path d="M5 12.5l4.5 4.5L19 7.5" />
   {:else if name === "pin"}
     <path d="M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11z" /><circle cx="12" cy="10" r="2" />
+  {:else if name === "lock"}
+    <rect x="5" y="11" width="14" height="10" rx="1.5" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /><path d="M12 15v2" />
+  {:else if name === "unlock"}
+    <rect x="5" y="11" width="14" height="10" rx="1.5" /><path d="M8 11V7a4 4 0 0 1 7.6-1.7" /><path d="M12 15v2" />
   {/if}
 </svg>
 

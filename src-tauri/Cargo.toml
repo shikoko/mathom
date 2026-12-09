@@ -35,11 +35,18 @@ tokio = { version = "1", features = ["sync"] }
 tempfile = "3"
 
 [target.'cfg(windows)'.dependencies]
+# Turns a Windows Hello signature into the key that opens the vault.
+sha2 = "0.10"
 # The same version Tauri uses, so window handles match.
 windows = { version = "0.62", features = [
+  "Foundation",
+  "Security_Credentials",
+  "Security_Cryptography",
+  "Storage_Streams",
   "Win32_Foundation",
   "Win32_Graphics_Gdi",
   "Win32_System_LibraryLoader",
+  "Win32_System_WinRT",
   "Win32_UI_HiDpi",
   "Win32_UI_Input_KeyboardAndMouse",
   "Win32_UI_Shell",

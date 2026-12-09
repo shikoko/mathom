@@ -22,7 +22,7 @@ export function movesAroundSearch(from: Route, to: Route): boolean {
  */
 export function motionFor(from: Route, to: Route): "search" | "screen" | "none" {
   if (movesAroundSearch(from, to)) return "search";
-  if (from.name === to.name && from.name !== "item") return "none";
+  if (from.name === to.name && from.name !== "item" && from.name !== "vault-item") return "none";
   return "screen";
 }
 

@@ -184,34 +184,14 @@ impl Store {
         source: &Path,
     ) -> Result<Attachment> {
         self.ensure_item(item_id)?;
-        let file_name = source
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "file".to_string());
-        let meta = fs::metadata(source)
-            .map_err(|_| Error::invalid(format!("Couldn't read {file_name}.")))?;
-        if !meta.is_file() {
-            return Err(Error::invalid(format!("{file_name} isn't a file.")));
-        }
-        let mime = mime_guess::from_path(source)
-            .first()
-            .map(|m| m.essence_str().to_string());
-        if kind == AttachmentKind::Photo
-            && !mime.as_deref().is_some_and(|m| m.starts_with("image/"))
-        {
-            return Err(Error::invalid(format!("{file_name} isn't a picture.")));
-        }
+        let Source {
+            file_name,
+            size,
+            mime,
+        } = Source::check(kind, source)?;
 
         let id = new_id();
-        let extension = source
-            .extension()
-            .and_then(|e| e.to_str())
-            .map(str::to_ascii_lowercase)
-            .filter(|e| e.len() <= 10 && e.chars().all(|c| c.is_ascii_alphanumeric()));
-        let stored = match extension {
-            Some(extension) => format!("{id}.{extension}"),
-            None => id.clone(),
-        };
+        let stored = stored_name(&id, source);
         let relative = format!("{FILES_DIR}/{item_id}/{stored}");
         let target = self.resolve(&relative);
         if let Some(dir) = target.parent() {
@@ -224,7 +204,6 @@ impl Store {
             AttachmentKind::Photo => None,
         };
         let created_at = now();
-        let size = i64::try_from(meta.len()).unwrap_or(i64::MAX);
         let insert = self.conn.execute(
             "INSERT INTO attachments (id, item_id, kind, label, file_name, path, mime, size, position, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8,
@@ -313,7 +292,7 @@ impl Store {
         found.map(|_| ()).ok_or(Error::NotFound("item"))
     }
 
-    fn touch_item(&self, id: &str) -> Result<()> {
+    pub(crate) fn touch_item(&self, id: &str) -> Result<()> {
         self.conn.execute(
             "UPDATE items SET updated_at = ?2 WHERE id = ?1",
             params![id, now()],
@@ -322,7 +301,55 @@ impl Store {
     }
 }
 
-const ATTACHMENT_COLUMNS: &str =
+/// A photo or file about to be added, checked.
+pub(crate) struct Source {
+    pub file_name: String,
+    pub size: i64,
+    pub mime: Option<String>,
+}
+
+impl Source {
+    pub fn check(kind: AttachmentKind, source: &Path) -> Result<Source> {
+        let file_name = source
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "file".to_string());
+        let meta = fs::metadata(source)
+            .map_err(|_| Error::invalid(format!("Couldn't read {file_name}.")))?;
+        if !meta.is_file() {
+            return Err(Error::invalid(format!("{file_name} isn't a file.")));
+        }
+        let mime = mime_guess::from_path(source)
+            .first()
+            .map(|m| m.essence_str().to_string());
+        if kind == AttachmentKind::Photo
+            && !mime.as_deref().is_some_and(|m| m.starts_with("image/"))
+        {
+            return Err(Error::invalid(format!("{file_name} isn't a picture.")));
+        }
+        Ok(Source {
+            file_name,
+            size: i64::try_from(meta.len()).unwrap_or(i64::MAX),
+            mime,
+        })
+    }
+}
+
+/// The name a copy is stored under: its id, with the original's extension
+/// when it has a sensible one.
+pub(crate) fn stored_name(id: &str, original: &Path) -> String {
+    let extension = original
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase)
+        .filter(|e| e.len() <= 10 && e.chars().all(|c| c.is_ascii_alphanumeric()));
+    match extension {
+        Some(extension) => format!("{id}.{extension}"),
+        None => id.to_string(),
+    }
+}
+
+pub(crate) const ATTACHMENT_COLUMNS: &str =
     "id, item_id, kind, label, file_name, path, mime, size, created_at";
 
 /// An [`ItemInput`] that has passed validation.
@@ -497,7 +524,7 @@ pub(crate) fn insert_item(
     search::reindex_item(conn, index, id)
 }
 
-fn write_fields(conn: &Connection, item_id: &str, fields: &[ItemField]) -> Result<()> {
+pub(crate) fn write_fields(conn: &Connection, item_id: &str, fields: &[ItemField]) -> Result<()> {
     conn.execute("DELETE FROM item_fields WHERE item_id = ?1", [item_id])?;
     let mut stmt = conn.prepare(
         "INSERT INTO item_fields (id, item_id, label, kind, value, position)
@@ -533,7 +560,7 @@ fn fields_of(conn: &Connection, item_id: &str) -> Result<Vec<ItemField>> {
     Ok(fields)
 }
 
-fn write_tags(conn: &Connection, item_id: &str, tags: &[String]) -> Result<()> {
+pub(crate) fn write_tags(conn: &Connection, item_id: &str, tags: &[String]) -> Result<()> {
     conn.execute("DELETE FROM item_tags WHERE item_id = ?1", [item_id])?;
     let mut stmt = conn.prepare("INSERT INTO item_tags (item_id, tag) VALUES (?1, ?2)")?;
     for tag in tags {

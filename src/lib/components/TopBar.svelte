@@ -7,6 +7,7 @@
   import Logo from "./Logo.svelte";
   import { updates } from "../updates.svelte";
   import { inbox } from "../assistant/inbox.svelte";
+  import VaultButton from "../vault/VaultButton.svelte";
   import WindowControls from "./WindowControls.svelte";
 
   let { onAdd }: { onAdd: () => void } = $props();
@@ -48,6 +49,7 @@
         {#if inbox.count}<span class="mono count">{inbox.count}</span>{/if}
       </a>
     {/if}
+    {#if !app.editingPlan}<VaultButton />{/if}
     <a
       href={paths.settings()}
       class="btn icon settings"

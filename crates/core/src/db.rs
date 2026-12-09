@@ -12,12 +12,16 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/005_room_outlines.sql"),
     include_str!("../migrations/006_scans.sql"),
     include_str!("../migrations/007_zones.sql"),
+    include_str!("../migrations/008_vault.sql"),
 ];
 
 pub fn configure(conn: &Connection) -> Result<()> {
     conn.pragma_update_and_check(None, "journal_mode", "WAL", |row| row.get::<_, String>(0))?;
     conn.pragma_update(None, "foreign_keys", "ON")?;
     conn.pragma_update(None, "synchronous", "NORMAL")?;
+    // Deleted rows are overwritten, not just unlinked, so an item moved into
+    // the vault doesn't linger in free pages of the file.
+    conn.pragma_update(None, "secure_delete", "ON")?;
     conn.busy_timeout(std::time::Duration::from_secs(5))?;
     Ok(())
 }

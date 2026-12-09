@@ -33,6 +33,12 @@ impl Store {
         Ok(store)
     }
 
+    /// A store over a connection that's already set up, like the vault's
+    /// in-memory copy.
+    pub(crate) fn from_parts(conn: Connection, data_dir: PathBuf) -> Self {
+        Store { conn, data_dir }
+    }
+
     pub fn data_dir(&self) -> &Path {
         &self.data_dir
     }
@@ -49,7 +55,12 @@ impl Store {
             .fold(self.data_dir.clone(), |path, part| path.join(part))
     }
 
+    /// The same as a string. Files in the vault aren't on disk as they are,
+    /// so their paths pass through unchanged for the shell to serve.
     pub(crate) fn resolve_string(&self, relative: &str) -> String {
+        if relative.starts_with(crate::vault::VAULT_PATH) {
+            return relative.to_string();
+        }
         self.resolve(relative).to_string_lossy().into_owned()
     }
 
