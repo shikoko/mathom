@@ -6,12 +6,16 @@
   import { api, type ItemSummary, type Overview, type Place, type PlanInput, type Point, type Rect } from "../api";
   import { app } from "../app.svelte";
   import House, { type HousePin } from "../components/House.svelte";
+  import FirstRun from "../components/FirstRun.svelte";
+  import FirstSteps from "../components/FirstSteps.svelte";
   import Icon from "../components/Icon.svelte";
   import LevelStack from "../components/LevelStack.svelte";
   import RoomColour from "../components/RoomColour.svelte";
+  import SampleStrip from "../components/SampleStrip.svelte";
   import Thumb from "../components/Thumb.svelte";
   import WidgetGallery from "../components/WidgetGallery.svelte";
   import { addedLabel, countdown, daysUntil, money, plural, roomName, withinRoom } from "../format";
+  import { firstRun } from "../firstRun.svelte";
   import { drawn } from "../motion";
   import {
     clampToRoom,
@@ -29,6 +33,7 @@
   import { paths } from "../router.svelte";
   import {
     COLS,
+    DEFAULT_BOARD,
     ROWS,
     WIDGETS,
     fits,
@@ -540,6 +545,40 @@
     app.changed();
   }
 
+  // Getting started. Before there are rooms Home is the welcome and then
+  // the first steps; once there are rooms, the steps stand beside the house
+  // until the first thing is added. Until then the other widgets have
+  // nothing to show, so they wait and come in with it.
+  const onboarding = $derived(
+    !!overview && !overview.sample && overview.itemCount === 0 && !firstRun.stepsHidden && !board.arranging,
+  );
+  const startingHouse = DEFAULT_BOARD.find((w) => w.kind === "house")!;
+  const stepsCells: Cells = { x: startingHouse.w, y: 0, w: COLS - startingHouse.w, h: ROWS };
+
+  let loadingSample = $state(false);
+
+  async function loadSample() {
+    loadingSample = true;
+    await attempt(() => api.loadSample());
+    loadingSample = false;
+    app.homeLevel = null;
+    app.homeRoom = null;
+    app.changed();
+  }
+
+  async function clearSample() {
+    const cleared = await attempt(async () => {
+      await api.clearSample();
+      return true;
+    });
+    if (!cleared) return;
+    // Starting your own picks up at the first steps.
+    firstRun.start();
+    app.homeLevel = null;
+    app.homeRoom = null;
+    app.changed();
+  }
+
   async function addLevel() {
     const name = newLevel.trim();
     if (!name || !home || !addingLevel) return;
@@ -646,12 +685,11 @@
 
 <div class="home" class:editing class:arranging={board.arranging} class:resizing>
   {#if overview && !(rooms.length || editing || levels.length)}
-    <div class="setup">
-      <h1>Start with your home</h1>
-      <p>Draw its rooms, then add the furniture and boxes in them. Everything you own gets a place.</p>
-      <button class="btn primary" onclick={startEditing}>Draw rooms</button>
-    </div>
+    <FirstRun ondraw={startEditing} onsample={loadSample} loading={loadingSample} />
   {:else}
+    {#if overview?.sample && !editing}
+      <SampleStrip onclear={clearSample} />
+    {/if}
     <div class="board" bind:this={boardEl} bind:clientWidth={boardW} bind:clientHeight={boardH}>
       {#if board.arranging}
         <!-- The grid's cells, so you can see where things will land. -->
@@ -683,7 +721,7 @@
         ></div>
       {/if}
 
-      {#each board.widgets as widget (widget.kind)}
+      {#each onboarding ? [startingHouse] : board.widgets as widget (widget.kind)}
         {#if !editing || widget.kind === "house"}
           {@const box = boxFor(widget)}
           <!-- While arranging, a widget is a thing you pick up: it takes focus,
@@ -733,6 +771,28 @@
           </section>
         {/if}
       {/each}
+
+      {#if onboarding && !editing}
+        {@const box = boxOf(stepsCells)}
+        <section
+          class="tile card"
+          aria-label="First steps"
+          style:left="{box.left}px"
+          style:top="{box.top}px"
+          style:width="{box.width}px"
+          style:height="{box.height}px"
+          in:fade={{ duration: 200 }}
+        >
+          <FirstSteps
+            rooms={overview?.roomCount ?? 0}
+            holders={places.filter((p) => p.kind === "furniture" || p.kind === "container").length}
+            items={overview?.itemCount ?? 0}
+            room={rooms[0]?.id ?? null}
+            ondraw={startEditing}
+            compact={box.height < 420}
+          />
+        </section>
+      {/if}
     </div>
 
     {#if editing}
@@ -1656,22 +1716,6 @@
   .pill.more {
     padding: 0 12px;
     color: var(--muted);
-  }
-
-  .setup {
-    align-self: center;
-    max-width: 380px;
-    padding: 80px 0;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 12px;
-    text-align: center;
-  }
-
-  .setup p {
-    color: var(--muted);
-    margin-bottom: 8px;
   }
 
   /* Widgets. Each is a card that shows what fits its size. */
