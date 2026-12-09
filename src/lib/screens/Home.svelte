@@ -926,7 +926,7 @@
 
 <!-- The house, with its levels beside it and its name in the corner. -->
 {#snippet houseTile()}
-  <div class="stage" class:with-levels={levels.length > 0 || editing} class:stacked={levels.length > 0 && !editing}>
+  <div class="stage" class:with-levels={levels.length > 0 || editing} class:stacked={levels.length > 0 || editing}>
     {#key levelId}
       <div class="level-view" data-morph="house" in:slide={{ dir: climb, entering: true }} out:slide={{ dir: climb, entering: false }}>
         {#if !overview}
@@ -980,17 +980,21 @@
     {#if levels.length && !editing}
       <LevelStack {levels} {places} current={levelId} onpick={showLevel} />
     {:else if editing}
-      <nav class="levels" aria-label="Levels">
-        {@render levelAdder("above")}
-        {#each [...levels].reverse() as l (l.id)}
-          <button class="level" aria-pressed={l.id === levelId} onclick={() => showLevel(l.id)}>
-            <span class="mark"></span>{l.name}
-          </button>
-        {:else}
-          <span class="level implicit" aria-current="true"><span class="mark"></span>Ground floor</span>
-        {/each}
-        {@render levelAdder("below")}
-      </nav>
+      <!-- The same stack as on Home, with a spare level above and below for adding one. -->
+      <div class="stack-slot">
+        <LevelStack
+          {levels}
+          {places}
+          current={levelId}
+          onpick={showLevel}
+          onadd={(where) => {
+            addingLevel = where;
+            newLevel = "";
+          }}
+          adding={addingLevel}
+          namer={levelNamer}
+        />
+      </div>
     {/if}
 
     {#if !editing && !board.arranging}
@@ -1127,29 +1131,20 @@
   {/if}
 {/snippet}
 
-{#snippet levelAdder(where: "above" | "below")}
-  {#if addingLevel === where}
-    <!-- svelte-ignore a11y_autofocus -->
-    <input
-      class="field level-input"
-      bind:value={newLevel}
-      autofocus
-      placeholder={where === "above" ? "Like First floor" : "Like Basement"}
-      aria-label="Name of the new level {where}"
-      onkeydown={(e) => keys(e, addLevel, () => (addingLevel = null))}
-      onblur={() => {
-        if (!newLevel.trim()) addingLevel = null;
-      }}
-    />
-  {:else}
-    <button
-      class="level add"
-      onclick={() => {
-        addingLevel = where;
-        newLevel = "";
-      }}><Icon name="plus" size={14} />Level {where}</button
-    >
-  {/if}
+<!-- Names a new level, on the spare level above or below the stack. -->
+{#snippet levelNamer(where: "above" | "below")}
+  <!-- svelte-ignore a11y_autofocus -->
+  <input
+    class="field level-input"
+    bind:value={newLevel}
+    autofocus
+    placeholder={where === "above" ? "Like First floor" : "Like Basement"}
+    aria-label="Name of the new level {where}"
+    onkeydown={(e) => keys(e, addLevel, () => (addingLevel = null))}
+    onblur={() => {
+      if (!newLevel.trim()) addingLevel = null;
+    }}
+  />
 {/snippet}
 
 
@@ -1545,63 +1540,18 @@
     color: var(--muted);
   }
 
-  .levels {
+  /* In the editor the stack sits in from the plan's edge, and the level on
+     screen keeps its name out beside it. */
+  .stack-slot {
     position: absolute;
-    left: 0;
-    top: 50%;
-    transform: translateY(-50%);
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 2px;
-    max-width: 180px;
+    top: 0;
+    bottom: 0;
+    left: 16px;
+    width: var(--stack-width);
   }
 
-  .editing .levels {
-    left: 12px;
-  }
-
-  .level {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-height: 30px;
-    padding: 0 10px 0 4px;
-    border: 0;
-    border-radius: var(--radius-s);
-    background: transparent;
-    color: var(--faint);
-    font-size: 13px;
-    text-align: left;
-  }
-
-  button.level:hover {
-    color: var(--text);
-    background: var(--surface-2);
-  }
-
-  .mark {
-    width: 3px;
-    height: 14px;
-    border-radius: 2px;
-    background: var(--surface-4);
-  }
-
-  .level[aria-pressed="true"],
-  .level.implicit {
-    color: var(--text-strong);
-  }
-
-  .level[aria-pressed="true"] .mark,
-  .level.implicit .mark {
-    background: var(--accent);
-  }
-
-  .level.add {
-    gap: 6px;
-    padding-left: 2px;
-    color: var(--faint);
-    font-size: 12px;
+  .editing .stage.stacked {
+    --levels-width: calc(var(--stack-width) + 140px);
   }
 
   .level-input {
