@@ -1,0 +1,250 @@
+/* What the assistant's setup and page share: rows in cards, numbered steps,
+   status lights, the LED download bar and the on/off switch. Everything is
+   under .assistant, the class the page's root carries. */
+
+.assistant {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.assistant .section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 22px;
+}
+
+.assistant .lead {
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.assistant .lead strong {
+  font-weight: 500;
+  color: var(--text-strong);
+}
+
+.assistant .rows {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 0;
+}
+
+.assistant .rows > * + * {
+  box-shadow: 0 -1px 0 var(--surface-1);
+}
+
+.assistant .row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 64px;
+  padding: 12px 16px;
+}
+
+.assistant .row.off {
+  opacity: 0.5;
+}
+
+.assistant .row .text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 14px;
+  color: var(--text);
+}
+
+.assistant .row .text strong {
+  font-weight: 500;
+  color: var(--text-strong);
+}
+
+.assistant .hint {
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.assistant .hint.failed {
+  color: var(--danger);
+}
+
+.assistant .row .btn {
+  flex: none;
+  background: var(--surface-3);
+}
+
+.assistant .row .btn:hover:not(:disabled) {
+  background: var(--surface-4);
+}
+
+.assistant .link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+
+.assistant .link:hover {
+  text-decoration: underline;
+}
+
+.assistant .num {
+  flex: none;
+  width: 22px;
+  font-size: 11px;
+  color: var(--faint);
+}
+
+.assistant .num.done {
+  color: var(--accent);
+}
+
+.assistant .ok {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--accent);
+}
+
+/* A status light: green when it works, red when it didn't, dark otherwise. */
+.assistant .led {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  background: var(--surface-5);
+}
+
+.assistant .led.good {
+  background: var(--ok);
+  box-shadow: 0 0 8px var(--ok);
+}
+
+.assistant .led.lit {
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent);
+}
+
+.assistant .led.failed {
+  background: var(--danger);
+}
+
+/* A download, as a row of LED cells that light up as it goes. */
+.assistant .bar {
+  display: flex;
+  gap: 2px;
+  margin-top: 8px;
+}
+
+.assistant .bar i {
+  flex: 1;
+  height: 6px;
+  background: var(--surface-4);
+}
+
+.assistant .bar i.on {
+  background: var(--accent);
+}
+
+.assistant .amount {
+  flex: none;
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.assistant .models {
+  flex: none;
+  background: var(--surface-1);
+}
+
+.assistant .models button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 1px;
+  height: 44px;
+  padding: 0 12px;
+}
+
+.assistant .models .cost {
+  font-size: 10.5px;
+  color: var(--faint);
+}
+
+.assistant .models [aria-pressed="true"] .cost {
+  color: var(--accent);
+}
+
+.assistant .key-input {
+  flex: none;
+  width: 260px;
+  height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--surface-3);
+  color: var(--text-strong);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.assistant .key-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.assistant .switch {
+  appearance: none;
+  flex: none;
+  position: relative;
+  width: 40px;
+  height: 22px;
+  margin: 0;
+  border-radius: var(--radius-s);
+  background: var(--surface-4);
+  cursor: pointer;
+  transition: background 160ms ease;
+}
+
+.assistant .switch::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  width: 14px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--muted);
+  transition:
+    transform 160ms ease,
+    background 160ms ease;
+}
+
+.assistant .switch:checked {
+  background: var(--accent-floor);
+}
+
+.assistant .switch:checked::after {
+  transform: translateX(18px);
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent);
+}
+
+.assistant .switch:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.assistant .switch:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

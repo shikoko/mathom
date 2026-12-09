@@ -16,7 +16,11 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 chrono.workspace = true
+futures-util = "0.3"
+keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
 mathom-core.workspace = true
+reqwest = { version = "0.13", default-features = false, features = ["json", "stream", "rustls-no-provider", "system-proxy"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
 serde.workspace = true
 serde_json.workspace = true
 tauri = { version = "2", features = ["protocol-asset"] }
@@ -24,6 +28,9 @@ tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
 # Installs new versions from the project's GitHub releases.
 tauri-plugin-updater = "2"
+
+[dev-dependencies]
+tempfile = "3"
 
 [target.'cfg(windows)'.dependencies]
 # The same version Tauri uses, so window handles match.

@@ -1,6 +1,6 @@
-import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
-import type { Api, AttachmentKind, PickedFile } from "./types";
+import type { Api, AttachmentKind, DownloadProgress, PickedFile } from "./types";
 
 const PICTURES = ["jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "avif", "bmp", "tif", "tiff"];
 
@@ -37,4 +37,18 @@ export const tauriApi: Api = {
   openLink: (url) => invoke("open_link", { url }),
   search: (query) => invoke("search", { query }),
   fileUrl: (path) => convertFileSrc(path),
+
+  assistant: () => invoke("assistant"),
+  ollamaStatus: () => invoke("ollama_status"),
+  ollamaDownload(model, onProgress) {
+    const progress = new Channel<DownloadProgress>();
+    progress.onmessage = onProgress;
+    return invoke("ollama_download", { model, progress });
+  },
+  ollamaStopDownload: () => invoke("ollama_stop_download"),
+  checkKey: (provider, key) => invoke("check_key", { provider, key }),
+  turnOnAssistant: (provider, model, key = null) => invoke("turn_on_assistant", { provider, model, key }),
+  setAssistant: (changes) => invoke("set_assistant", { changes }),
+  forgetKey: (provider) => invoke("forget_key", { provider }),
+  testAssistant: () => invoke("test_assistant"),
 };

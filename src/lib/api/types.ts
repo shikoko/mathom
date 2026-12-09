@@ -169,6 +169,48 @@ export interface SearchResults {
   places: Place[];
 }
 
+/** Where the assistant runs: on this computer through Ollama, or with a provider. */
+export type ProviderId = "ollama" | "anthropic" | "openai" | "gemini";
+
+/** A saved key: enough of it to tell it apart, and where it's kept. */
+export interface KeyInfo {
+  hint: string;
+  kept: "keychain" | "file";
+}
+
+export interface AssistantSettings {
+  on: boolean;
+  provider: ProviderId | null;
+  model: string | null;
+  keys: Partial<Record<ProviderId, KeyInfo>>;
+}
+
+export interface OllamaModel {
+  name: string;
+  /** Bytes on disk. */
+  size: number;
+  /** Whether it can look at pictures. */
+  vision: boolean;
+}
+
+export interface OllamaStatus {
+  running: boolean;
+  version: string | null;
+  models: OllamaModel[];
+}
+
+/** How far a model download has got, in bytes across all its parts. */
+export interface DownloadProgress {
+  status: string;
+  completed: number;
+  total: number;
+}
+
+export interface AssistantTest {
+  model: string;
+  millis: number;
+}
+
 /** Everything the screens need from the library. */
 export interface Api {
   /** True when running in a browser with sample data instead of the app. */
@@ -198,4 +240,21 @@ export interface Api {
   search(query: string): Promise<SearchResults>;
   /** A URL the web view can load a stored photo from. */
   fileUrl(path: string): string;
+
+  /** What the assistant is set to. */
+  assistant(): Promise<AssistantSettings>;
+  /** Whether Ollama is running here, and which models it has. */
+  ollamaStatus(): Promise<OllamaStatus>;
+  /** Downloads a model into Ollama. Rejects with "Stopped" when stopped. */
+  ollamaDownload(model: string, onProgress: (progress: DownloadProgress) => void): Promise<void>;
+  ollamaStopDownload(): Promise<void>;
+  /** Checks a key for free without saving it; resolves with the models it can use. */
+  checkKey(provider: ProviderId, key: string): Promise<string[]>;
+  /** Turns the assistant on, saving the key in the system's keychain when one is given. */
+  turnOnAssistant(provider: ProviderId, model: string, key?: string | null): Promise<AssistantSettings>;
+  setAssistant(changes: { on?: boolean; model?: string }): Promise<AssistantSettings>;
+  /** Takes a provider's key out of the keychain; the assistant turns off if it used it. */
+  forgetKey(provider: ProviderId): Promise<AssistantSettings>;
+  /** Checks, for free, that the assistant can reach its model. */
+  testAssistant(): Promise<AssistantTest>;
 }

@@ -5,6 +5,8 @@
   import { fly } from "svelte/transition";
   import { api } from "../api";
   import { app } from "../app.svelte";
+  import AssistantPage from "../assistant/AssistantPage.svelte";
+  import { assistant } from "../assistant/assistant.svelte";
   import Corners from "../components/Corners.svelte";
   import { ago } from "../format";
   import { paths } from "../router.svelte";
@@ -14,29 +16,39 @@
   /** The page to show, from the address: #/settings/<page>. */
   let { page = null }: { page?: string | null } = $props();
 
-  /** The pages, each with the word or two that says how it's set. A lit one
-   * has news, like a new version: yellow, as on its page. */
-  const pages = $derived([
+  /**
+   * The pages, each with the word or two that says how it's set. Its light is
+   * the accent when something's on (the assistant), or yellow when there's
+   * news (a new version), as on its page.
+   */
+  const pages: { id: string; name: string; note: string; status: string; light: "on" | "news" | null }[] = $derived([
     {
       id: "appearance",
       name: "Appearance",
       note: "Theme and colours",
       status: THEMES.find((t) => t.id === theme.current)?.name ?? "",
-      lit: false,
+      light: null,
+    },
+    {
+      id: "assistant",
+      name: "AI assistant",
+      note: "Scans photos, receipts and manuals and suggests items",
+      status: assistant.settings ? assistant.summary : "",
+      light: assistant.settings?.on ? "on" : null,
     },
     {
       id: "updates",
       name: "Updates",
       note: "New versions, and whether to get betas",
       status: updates.ready && updates.available ? "Update ready" : updates.downloading ? "Downloading" : updates.beta ? "Beta" : "Stable",
-      lit: (updates.ready && !!updates.available) || !!updates.downloading,
+      light: (updates.ready && updates.available) || updates.downloading ? "news" : null,
     },
     {
       id: "about",
       name: "About",
       note: "Version, licence and source",
       status: updates.version ?? (app.preview ? "Preview" : ""),
-      lit: false,
+      light: null,
     },
   ]);
 
@@ -56,6 +68,7 @@
 
   // Once, as Settings opens.
   onMount(() => {
+    if (!assistant.settings) assistant.load().catch(() => {});
     if (updates.supported && !updates.checking && (updates.checkedAt === null || Date.now() - updates.checkedAt > STALE)) {
       void updates.check();
     }
@@ -137,8 +150,8 @@
         <a href={paths.settings(p.id)} class="item" aria-current={here.id === p.id ? "page" : undefined}>
           {#if here.id === p.id}<Corners arm={9} />{/if}
           <span class="item-name">{p.name}</span>
-          <span class="item-status mono" class:lit={p.lit}>
-            {#if p.lit}<span class="dot" aria-hidden="true"></span>{/if}
+          <span class="item-status mono {p.light ?? ''}">
+            {#if p.light}<span class="dot" aria-hidden="true"></span>{/if}
             {p.status}
           </span>
         </a>
@@ -178,6 +191,8 @@
             {/each}
           </div>
         </section>
+      {:else if here.id === "assistant"}
+        <AssistantPage />
       {:else if here.id === "updates"}
         <section aria-labelledby="update-status">
           <h3 id="update-status" class="label">Status</h3>
@@ -312,15 +327,24 @@
     color: var(--faint);
   }
 
-  .item-status.lit {
-    color: var(--notice);
+  .item-status.on {
+    --light: var(--accent);
+  }
+
+  .item-status.news {
+    --light: var(--notice);
+  }
+
+  .item-status.on,
+  .item-status.news {
+    color: var(--light);
   }
 
   .dot {
     width: 6px;
     height: 6px;
-    background: var(--notice);
-    box-shadow: 0 0 6px var(--notice);
+    background: var(--light);
+    box-shadow: 0 0 6px var(--light);
   }
 
   .page {

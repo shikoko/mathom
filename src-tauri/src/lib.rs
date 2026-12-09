@@ -1,3 +1,4 @@
+mod assistant;
 mod commands;
 mod frame;
 #[cfg(windows)]
@@ -29,6 +30,7 @@ pub fn run() {
             app.asset_protocol_scope()
                 .allow_directory(store.files_dir(), true)?;
             app.manage(AppState(Mutex::new(store)));
+            app.manage(assistant::Assistant::new(&data_dir));
             frame::open_main(app)?;
             Ok(())
         })
@@ -51,6 +53,15 @@ pub fn run() {
             commands::open_link,
             commands::search,
             frame::place_maximise,
+            assistant::assistant,
+            assistant::ollama_status,
+            assistant::ollama_download,
+            assistant::ollama_stop_download,
+            assistant::check_key,
+            assistant::turn_on_assistant,
+            assistant::set_assistant,
+            assistant::forget_key,
+            assistant::test_assistant,
             updates::can_update_app,
             updates::check_for_update,
             updates::download_update,

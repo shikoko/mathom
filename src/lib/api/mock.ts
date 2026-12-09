@@ -6,8 +6,10 @@ import sample from "../../../seed/sample.json";
 import { isCustom, isSwatch } from "../colours";
 import { boxAround, isSimple, polygonArea } from "../shape";
 import { words } from "../search-words";
+import { provider as providerInfo } from "../assistant/catalogue";
 import type {
   Api,
+  AssistantSettings,
   Attachment,
   AttachmentKind,
   Crumb,
@@ -292,6 +294,20 @@ function pickFiles(kind: AttachmentKind): Promise<File[]> {
   });
 }
 
+/**
+ * The assistant in the preview: Ollama is "running" with a model that can't
+ * see pictures, a download takes a few seconds, and a key works if it looks
+ * like one of that provider's.
+ */
+const ai = {
+  settings: { on: false, provider: null, model: null, keys: {} } as AssistantSettings,
+  models: [{ name: "llama3.1:8b", size: 4.9e9, vision: false }],
+  stop: false,
+};
+const KEY_STARTS: Record<string, string> = { anthropic: "sk-ant-", openai: "sk-", gemini: "AIza" };
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const copy = (settings: AssistantSettings): AssistantSettings => structuredClone(settings);
+
 export const mockApi: Api = {
   preview: true,
 
@@ -522,4 +538,63 @@ export const mockApi: Api = {
   },
 
   fileUrl: (path) => path,
+
+  async assistant() {
+    return copy(ai.settings);
+  },
+
+  async ollamaStatus() {
+    await pause(300);
+    return { running: true, version: "0.13.2", models: ai.models.map((m) => ({ ...m })) };
+  },
+
+  async ollamaDownload(model, onProgress) {
+    const total = model.includes(":4b") ? 3.3e9 : 6.2e9;
+    ai.stop = false;
+    for (let done = 0; done <= total; done += total / 60) {
+      if (ai.stop) throw "Stopped";
+      onProgress({ status: "pulling", completed: done, total });
+      await pause(70);
+    }
+    onProgress({ status: "success", completed: total, total });
+    ai.models.push({ name: model, size: total, vision: true });
+  },
+
+  async ollamaStopDownload() {
+    ai.stop = true;
+  },
+
+  async checkKey(provider, key) {
+    await pause(700);
+    const info = providerInfo(provider);
+    if (!key.trim().startsWith(KEY_STARTS[provider]) || key.trim().length < 20) {
+      throw `That key wasn't accepted. ${info.maker} said: invalid API key`;
+    }
+    return info.models.map((m) => m.id);
+  },
+
+  async turnOnAssistant(provider, model, key) {
+    if (key) ai.settings.keys[provider] = { hint: `${key.slice(0, 8)}…${key.slice(-4)}`, kept: "keychain" };
+    if (provider !== "ollama" && !ai.settings.keys[provider]) throw `Add a key for ${providerInfo(provider).maker} first.`;
+    ai.settings = { ...ai.settings, on: true, provider, model };
+    return copy(ai.settings);
+  },
+
+  async setAssistant(changes) {
+    if (changes.on !== undefined) ai.settings.on = changes.on;
+    if (changes.model !== undefined) ai.settings.model = changes.model;
+    return copy(ai.settings);
+  },
+
+  async forgetKey(provider) {
+    delete ai.settings.keys[provider];
+    if (ai.settings.provider === provider) ai.settings = { ...ai.settings, on: false, provider: null, model: null };
+    return copy(ai.settings);
+  },
+
+  async testAssistant() {
+    await pause(600);
+    if (!ai.settings.model) throw "Pick where the assistant runs first.";
+    return { model: ai.settings.model, millis: 640 };
+  },
 };
