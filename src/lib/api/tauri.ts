@@ -51,6 +51,8 @@ export const tauriApi: Api = {
   openAttachment: (id) => invoke("open_attachment", { id }),
   openLink: (url) => invoke("open_link", { url }),
   search: (query) => invoke("search", { query }),
+  loadSample: () => invoke("load_sample"),
+  clearSample: () => invoke("clear_sample"),
   fileUrl: (path) => convertFileSrc(path),
 
   assistant: () => invoke("assistant"),

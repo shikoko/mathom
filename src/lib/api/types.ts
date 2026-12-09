@@ -166,6 +166,8 @@ export interface Overview {
   /** Warranties ending within 90 days, soonest first. */
   endingSoon: ItemSummary[];
   recent: ItemSummary[];
+  /** The library holds the sample home, loaded to look around. */
+  sample: boolean;
 }
 
 export interface SearchResults {
@@ -331,6 +333,10 @@ export interface Api {
   /** Opens a link field's web address in the browser. */
   openLink(url: string): Promise<void>;
   search(query: string): Promise<SearchResults>;
+  /** Puts the sample home into an empty library to look around. */
+  loadSample(): Promise<void>;
+  /** Takes the sample home out again, and anything added to it. */
+  clearSample(): Promise<void>;
   /** A URL the web view can load a stored photo from. */
   fileUrl(path: string): string;
 

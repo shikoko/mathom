@@ -566,7 +566,7 @@ pub(crate) fn guess_label(file_name: &str) -> Option<String> {
     Some(label.to_string())
 }
 
-fn remove_dir(path: &Path) -> Result<()> {
+pub(crate) fn remove_dir(path: &Path) -> Result<()> {
     match fs::remove_dir_all(path) {
         Err(error) if error.kind() != ErrorKind::NotFound => Err(error.into()),
         _ => Ok(()),

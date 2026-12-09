@@ -152,3 +152,15 @@ pub async fn open_link(app: AppHandle, url: String) -> Result<()> {
 pub async fn search(state: State<'_, AppState>, query: String) -> Result<SearchResults> {
     with(&state, |s| s.search(&query))
 }
+
+/// Puts the sample home into a new, empty library to look around.
+#[tauri::command]
+pub async fn load_sample(state: State<'_, AppState>) -> Result<()> {
+    with(&state, |s| s.load_sample(today()))
+}
+
+/// Takes the sample home back out, leaving an empty library.
+#[tauri::command]
+pub async fn clear_sample(state: State<'_, AppState>) -> Result<()> {
+    with(&state, |s| s.clear_sample())
+}

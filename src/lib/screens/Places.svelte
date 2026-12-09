@@ -7,6 +7,8 @@
   import { drawn } from "../motion";
   import { paths } from "../router.svelte";
 
+  let { addTo = null }: { addTo?: string | null } = $props();
+
   let places = $state<Place[]>([]);
   let renaming = $state<string | null>(null);
   let draft = $state("");
@@ -14,10 +16,16 @@
   let newKind = $state<PlaceKind>("room");
   let newName = $state("");
 
+  // Asked to add inside a place, the form opens there as soon as it loads.
+  let opened = false;
+
   $effect(() => {
     void app.version;
     api.places().then((p) => {
       places = p;
+      const parent = !opened && addTo ? p.find((place) => place.id === addTo) : undefined;
+      opened = true;
+      if (parent) startAdd(parent);
       drawn();
     }, app.fail);
   });

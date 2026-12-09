@@ -82,7 +82,7 @@
       {:else if route.name === "inbox"}
         <Inbox scanId={route.scanId} />
       {:else}
-        <Places />
+        <Places addTo={route.addTo} />
       {/if}
     {/key}
   </main>

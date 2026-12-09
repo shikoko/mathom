@@ -221,7 +221,8 @@ pnpm tauri dev
 
 That runs the app with a sample home. Development builds keep their library in
 a `dev` folder inside the data folder above, so they never touch your real
-one.
+one. To see the first run, the way a fresh install starts, point
+`MATHOM_DATA_DIR` at an empty folder and set `MATHOM_SAMPLE_DATA=0`.
 
 To make an installer for the system you're on:
 
@@ -232,7 +233,8 @@ pnpm tauri build
 It ends up in `target/release/bundle/`.
 
 To work on the interface without building the app, `pnpm dev` serves it at
-http://localhost:1420 in a browser, on in-memory sample data.
+http://localhost:1420 in a browser, on in-memory sample data
+(http://localhost:1420/?empty starts it empty instead).
 [CONTRIBUTING.md](CONTRIBUTING.md) has the checks to run and how the code is
 laid out.
 

@@ -10,7 +10,7 @@ export type Route =
   | { name: "add"; placeId: string | null }
   | { name: "edit"; id: string }
   | { name: "search"; query: string }
-  | { name: "places" }
+  | { name: "places"; addTo: string | null }
   | { name: "settings"; page: string | null }
   | { name: "inbox"; scanId: string | null };
 
@@ -29,7 +29,7 @@ export function parse(hash: string): Route {
     case "search":
       return { name: "search", query: params.get("q") ?? "" };
     case "places":
-      return { name: "places" };
+      return { name: "places", addTo: params.get("add") };
     case "settings":
       return { name: "settings", page: id ? decodeURIComponent(id) : null };
     case "inbox":
@@ -62,7 +62,8 @@ export const paths = {
   add: (placeId?: string | null) => (placeId ? `#/add?place=${encodeURIComponent(placeId)}` : "#/add"),
   edit: (id: string) => `#/item/${encodeURIComponent(id)}/edit`,
   search: (query = "") => (query ? `#/search?q=${encodeURIComponent(query)}` : "#/search"),
-  places: () => "#/places",
+  /** With a place, opens the form for adding a place inside it. */
+  places: (addTo?: string | null) => (addTo ? `#/places?add=${encodeURIComponent(addTo)}` : "#/places"),
   settings: (page?: string) => (page ? `#/settings/${encodeURIComponent(page)}` : "#/settings"),
   inbox: (scanId?: string | null) => (scanId ? `#/inbox/${encodeURIComponent(scanId)}` : "#/inbox"),
 };

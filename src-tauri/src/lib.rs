@@ -23,7 +23,7 @@ pub fn run() {
         .setup(|app| {
             let data_dir = data_dir(app)?;
             let mut store = Store::open(&data_dir)?;
-            if cfg!(debug_assertions) || std::env::var_os("MATHOM_SAMPLE_DATA").is_some() {
+            if sample_data() {
                 store.seed_sample(commands::today())?;
             }
             store.stop_unfinished_scans()?;
@@ -56,6 +56,8 @@ pub fn run() {
             commands::open_attachment,
             commands::open_link,
             commands::search,
+            commands::load_sample,
+            commands::clear_sample,
             frame::place_maximise,
             assistant::assistant,
             assistant::ollama_status,
@@ -85,6 +87,16 @@ pub fn run() {
                 updates::install_on_quit(app);
             }
         });
+}
+
+/// Whether an empty library starts with the sample home: development builds do
+/// unless `MATHOM_SAMPLE_DATA=0`, which shows the first run like a fresh install,
+/// and any other value of it seeds a release build too.
+fn sample_data() -> bool {
+    match std::env::var_os("MATHOM_SAMPLE_DATA") {
+        Some(value) => value != "0",
+        None => cfg!(debug_assertions),
+    }
 }
 
 /// `MATHOM_DATA_DIR` wins. Otherwise the app's data folder, with a separate

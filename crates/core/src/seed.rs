@@ -1,5 +1,7 @@
 //! Sample data for development and demos. The same file feeds the browser
-//! preview in `src/lib/api/mock.ts`, so both show the same home.
+//! preview in `src/lib/api/mock.ts`, so both show the same home. A new
+//! library can also load it to look around, and clear it again to start
+//! its own.
 
 use std::collections::HashMap;
 
@@ -7,13 +9,17 @@ use chrono::{Duration, NaiveDate, SecondsFormat, Utc};
 use rusqlite::{Connection, params};
 use serde::Deserialize;
 
-use crate::items::{insert_item, validate};
+use crate::items::{insert_item, remove_dir, validate};
 use crate::model::{ItemField, ItemInput, PlaceKind};
 use crate::places::insert_place;
 use crate::store::{PlaceIndex, new_id};
 use crate::{Error, Result, Store};
 
 const SAMPLE: &str = include_str!("../../../seed/sample.json");
+
+/// The setting that's there while the library holds a sample loaded to look
+/// around, so the app can say so and offer to clear it.
+const SAMPLE_SETTING: &str = "sample";
 
 #[derive(Deserialize)]
 struct Sample {
@@ -130,6 +136,64 @@ impl Store {
         }
         tx.commit()?;
         Ok(true)
+    }
+}
+
+impl Store {
+    /// Loads the sample home into an empty library to look around, marked
+    /// as the sample so it can be cleared again. A library that has any
+    /// rooms or items is left alone.
+    pub fn load_sample(&mut self, today: NaiveDate) -> Result<()> {
+        if !self.seed_sample(today)? {
+            return Err(Error::invalid(
+                "The sample home only goes into an empty library.",
+            ));
+        }
+        self.conn.execute(
+            "INSERT OR REPLACE INTO settings (key, value) VALUES (?1, '1')",
+            [SAMPLE_SETTING],
+        )?;
+        Ok(())
+    }
+
+    /// Whether the library holds a sample loaded to look around.
+    pub fn is_sample(&self) -> Result<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM settings WHERE key = ?1)",
+            [SAMPLE_SETTING],
+            |r| r.get(0),
+        )?)
+    }
+
+    /// Empties a library that holds the loaded sample, back to a home with
+    /// nothing in it: every item and place goes, with anything added while
+    /// looking around.
+    pub fn clear_sample(&mut self) -> Result<()> {
+        if !self.is_sample()? {
+            return Err(Error::invalid("There's no sample home to clear."));
+        }
+        let items: Vec<String> = self
+            .conn
+            .prepare("SELECT id FROM items")?
+            .query_map([], |r| r.get(0))?
+            .collect::<std::result::Result<_, _>>()?;
+        let tx = self.conn.transaction()?;
+        // Tags, fields and attachments go with their items.
+        tx.execute("DELETE FROM items", [])?;
+        tx.execute("DELETE FROM item_search", [])?;
+        // Places can only go once nothing is inside them: leaves first.
+        while tx.execute(
+            "DELETE FROM places WHERE kind <> 'home' AND id NOT IN \
+             (SELECT parent_id FROM places WHERE parent_id IS NOT NULL)",
+            [],
+        )? > 0
+        {}
+        tx.execute("DELETE FROM settings WHERE key = ?1", [SAMPLE_SETTING])?;
+        tx.commit()?;
+        for id in items {
+            remove_dir(&self.files_dir().join(id))?;
+        }
+        Ok(())
     }
 }
 
