@@ -375,13 +375,22 @@
     }
   }
 
+  /** Where the next room goes: beside the others, where the plan shows a spare tile. */
+  const spare = $derived(editing && rooms.length > 0 ? freeSpot(rooms) : null);
+
+  function startRoom() {
+    newRoom = "";
+    addingRoom = true;
+  }
+
   async function addRoom() {
     const name = newRoom.trim();
     const parentId = levelId ?? home?.id;
     if (!name || !parentId) return;
+    const rect = spare ?? freeSpot(rooms);
     const added = await attempt(async () => {
       const place = await api.createPlace({ parentId, kind: "room", name });
-      return api.setPlan(place.id, { rect: freeSpot(rooms) });
+      return api.setPlan(place.id, { rect });
     });
     if (!added) return;
     newRoom = "";
@@ -587,26 +596,7 @@
 
     {#if editing}
       <div class="toolbar">
-        {#if rooms.length === 0}
-          <!-- The first room is added on the plan itself. -->
-        {:else if addingRoom}
-          <div class="group">
-            <!-- svelte-ignore a11y_autofocus -->
-            <input
-              class="field"
-              bind:value={newRoom}
-              autofocus
-              placeholder="Room name, like Pantry"
-              aria-label="Name of the new room"
-              onkeydown={(e) => keys(e, addRoom, cancelRoom)}
-            />
-            <button class="btn" onclick={cancelRoom}>Cancel</button>
-            <button class="btn primary" onclick={addRoom} disabled={!newRoom.trim()}>Add</button>
-          </div>
-        {:else}
-          <button class="btn" onclick={() => ((newRoom = ""), (addingRoom = true))}><Icon name="plus" />Add room</button>
-        {/if}
-
+        <!-- Rooms are added on the plan itself, on the spare tile beside the others. -->
         {#if picked && !addingRoom}
           {#key picked.id}
             <div class="group">
@@ -718,6 +708,9 @@
             onselect={(id) => (selected = id)}
             onmove={moveRoom}
             onpinmove={movePin}
+            {spare}
+            spareLit={addingRoom}
+            {spareTile}
           />
           {#if editing && rooms.length === 0}
             <form class="first-room" onsubmit={(e) => (e.preventDefault(), addRoom())}>
@@ -856,6 +849,31 @@
         <p class="none">Things you add show up here.</p>
       {/each}
     </div>
+  {/if}
+{/snippet}
+
+<!-- The spare tile on the plan: a button to add a room there, then its name. -->
+{#snippet spareTile(size: { width: number; height: number })}
+  {#if addingRoom}
+    <div class="spare-form">
+      <!-- svelte-ignore a11y_autofocus -->
+      <input
+        class="field"
+        bind:value={newRoom}
+        autofocus
+        placeholder="Room name, like Pantry"
+        aria-label="Name of the new room"
+        onkeydown={(e) => keys(e, addRoom, cancelRoom)}
+        onblur={() => {
+          if (!newRoom.trim()) cancelRoom();
+        }}
+      />
+      <p class="keys mono"><kbd>Enter</kbd> add <kbd>Esc</kbd> cancel</p>
+    </div>
+  {:else}
+    <button class="spare-add" onclick={startRoom} title="Add a room here">
+      <Icon name="plus" />{#if size.width >= 110}<span>Add room</span>{/if}
+    </button>
   {/if}
 {/snippet}
 
@@ -1209,6 +1227,62 @@
   .first-room .btn.primary,
   .toolbar .btn.primary {
     height: 36px;
+  }
+
+  /* The spare tile beside the rooms: all of it is the button. */
+  .spare-add {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    border-radius: 2px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 13px;
+    transition:
+      background 0.2s ease,
+      color 0.2s ease;
+  }
+
+  .spare-add:hover,
+  .spare-add:focus-visible {
+    background: color-mix(in srgb, var(--surface-3) 55%, transparent);
+    color: var(--text-strong);
+  }
+
+  .spare-form {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 8px 6px;
+    border-radius: var(--radius);
+    background: var(--surface-2);
+  }
+
+  .spare-form .field {
+    width: 200px;
+  }
+
+  .keys {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+
+  kbd {
+    padding: 1px 5px;
+    border-radius: var(--radius-s);
+    background: var(--surface-3);
+    color: var(--text);
+    font: inherit;
   }
 
   .empty-level {
