@@ -90,9 +90,6 @@ class Library {
   items: ItemRow[] = [];
   currency = sample.currency;
 
-  /** The sample was loaded to look around, as a new library can. */
-  sample = false;
-
   constructor() {
     this.addPlace(null, "home", "Home", [null, null, null, null]);
     // "?empty" in the address starts with nothing, like a fresh install.
@@ -679,7 +676,6 @@ export const mockApi: Api = {
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
         .slice(0, 5)
         .map((i) => lib.summary(i)),
-      sample: lib.sample,
     };
   },
 
@@ -895,21 +891,6 @@ export const mockApi: Api = {
   async openAttachment(id) {
     const file = lib.items.flatMap((i) => [...i.photos, ...i.files]).find((a) => a.id === id);
     if (file) window.open(file.path, "_blank");
-  },
-
-  async loadSample() {
-    if (lib.items.length || lib.places.some((p) => p.kind !== "home")) {
-      throw "The sample home only goes into an empty library.";
-    }
-    lib.fillSample();
-    lib.sample = true;
-  },
-
-  async clearSample() {
-    if (!lib.sample) throw "There's no sample home to clear.";
-    lib.items = [];
-    lib.places = lib.places.filter((p) => p.kind === "home");
-    lib.sample = false;
   },
 
   async search(query) {

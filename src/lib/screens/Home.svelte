@@ -20,7 +20,6 @@
   import Icon from "../components/Icon.svelte";
   import LevelStack from "../components/LevelStack.svelte";
   import RoomColour from "../components/RoomColour.svelte";
-  import SampleStrip from "../components/SampleStrip.svelte";
   import Thumb from "../components/Thumb.svelte";
   import WidgetGallery from "../components/WidgetGallery.svelte";
   import { addedLabel, countdown, daysUntil, money, plural, roomName, withinRoom } from "../format";
@@ -570,34 +569,10 @@
   // until the first thing is added. Until then the other widgets have
   // nothing to show, so they wait and come in with it.
   const onboarding = $derived(
-    !!overview && !overview.sample && overview.itemCount === 0 && !firstRun.stepsHidden && !board.arranging,
+    !!overview && overview.itemCount === 0 && !firstRun.stepsHidden && !board.arranging,
   );
   const startingHouse = DEFAULT_BOARD.find((w) => w.kind === "house")!;
   const stepsCells: Cells = { x: startingHouse.w, y: 0, w: COLS - startingHouse.w, h: ROWS };
-
-  let loadingSample = $state(false);
-
-  async function loadSample() {
-    loadingSample = true;
-    await attempt(() => api.loadSample());
-    loadingSample = false;
-    app.homeLevel = null;
-    app.homeRoom = null;
-    app.changed();
-  }
-
-  async function clearSample() {
-    const cleared = await attempt(async () => {
-      await api.clearSample();
-      return true;
-    });
-    if (!cleared) return;
-    // Starting your own picks up at the first steps.
-    firstRun.start();
-    app.homeLevel = null;
-    app.homeRoom = null;
-    app.changed();
-  }
 
   async function addLevel() {
     const name = newLevel.trim();
@@ -706,11 +681,8 @@
 
 <div class="home" class:editing class:arranging={board.arranging} class:resizing>
   {#if overview && !(rooms.length || editing || levels.length)}
-    <FirstRun ondraw={startEditing} onsample={loadSample} loading={loadingSample} />
+    <FirstRun ondraw={startEditing} />
   {:else}
-    {#if overview?.sample && !editing}
-      <SampleStrip onclear={clearSample} />
-    {/if}
     <div class="board" bind:this={boardEl} bind:clientWidth={boardW} bind:clientHeight={boardH}>
       {#if board.arranging}
         <!-- The grid's cells, so you can see where things will land. -->

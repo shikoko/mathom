@@ -44,7 +44,6 @@ impl Store {
             currency,
             ending_soon,
             recent,
-            sample: self.is_sample()?,
         })
     }
 

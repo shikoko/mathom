@@ -70,8 +70,6 @@ pub fn run() {
             commands::open_attachment,
             commands::open_link,
             commands::search,
-            commands::load_sample,
-            commands::clear_sample,
             ai_apps::ai_apps,
             ai_apps::set_ai_apps,
             frame::place_maximise,
@@ -133,14 +131,13 @@ pub fn run() {
         });
 }
 
-/// Whether an empty library starts with the sample home: development builds do
-/// unless `MATHOM_SAMPLE_DATA=0`, which shows the first run like a fresh install,
-/// and any other value of it seeds a release build too.
+/// Whether an empty library starts with the sample home, to have something
+/// to work on: only development builds do, unless `MATHOM_SAMPLE_DATA=0`,
+/// which shows the first run like a fresh install. Releases always start
+/// empty.
 fn sample_data() -> bool {
-    match std::env::var_os("MATHOM_SAMPLE_DATA") {
-        Some(value) => value != "0",
-        None => cfg!(debug_assertions),
-    }
+    cfg!(debug_assertions)
+        && std::env::var_os("MATHOM_SAMPLE_DATA").is_none_or(|value| value != "0")
 }
 
 /// `mathom mcp`: the server AI apps start to read the library. It opens no
