@@ -17,6 +17,8 @@
   import Settings from "./lib/screens/Settings.svelte";
   import ThemeMaker from "./lib/screens/ThemeMaker.svelte";
   import { updates } from "./lib/updates.svelte";
+  import Vault from "./lib/vault/Vault.svelte";
+  import { insideVault, vault } from "./lib/vault/state.svelte";
 
   let main: HTMLElement;
 
@@ -25,6 +27,12 @@
   onMount(() => {
     void updates.start();
     inbox.start();
+    vault.start();
+  });
+
+  // The vault closes when you leave it.
+  $effect(() => {
+    if (vault.open && !insideVault(router.current)) void vault.lock();
   });
 
   // Start each screen at the top.
@@ -36,7 +44,12 @@
   /** A sensible place for a new item, from what's on screen. */
   function addItem() {
     const route = router.current;
-    if (route.name === "add" || route.name === "edit") return;
+    if (route.name === "add" || route.name === "edit" || route.name === "vault-add" || route.name === "vault-edit") return;
+    // Inside the open vault, a new item goes into the vault.
+    if (insideVault(route) && vault.open) {
+      go(paths.vaultAdd());
+      return;
+    }
     go(paths.add(route.name === "items" ? route.placeId : route.name === "home" ? app.homeRoom : null));
   }
 
@@ -84,6 +97,14 @@
         <Inbox scanId={route.scanId} />
       {:else if route.name === "theme"}
         <ThemeMaker id={route.id} from={route.from} />
+      {:else if route.name === "vault"}
+        <Vault move={route.move} />
+      {:else if route.name === "vault-item"}
+        {#if vault.open}<ItemDetail id={route.id} vault />{:else}<Vault />{/if}
+      {:else if route.name === "vault-add"}
+        {#if vault.open}<ItemForm placeId={route.placeId} vault />{:else}<Vault />{/if}
+      {:else if route.name === "vault-edit"}
+        {#if vault.open}<ItemForm id={route.id} vault />{:else}<Vault />{/if}
       {:else}
         <Places addTo={route.addTo} />
       {/if}

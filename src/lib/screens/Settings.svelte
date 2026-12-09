@@ -14,6 +14,8 @@
   import { THEMES, theme, themeName } from "../theme.svelte";
   import { customThemes, describe, fromFile, toFile } from "../theming/custom.svelte";
   import { isBeta, updates } from "../updates.svelte";
+  import VaultPage from "../vault/VaultPage.svelte";
+  import { vault } from "../vault/state.svelte";
 
   /** The page to show, from the address: #/settings/<page>. */
   let { page = null }: { page?: string | null } = $props();
@@ -37,6 +39,13 @@
       note: "Scans photos and receipts and suggests items",
       status: assistant.settings ? assistant.summary : "",
       light: assistant.settings?.on ? "on" : null,
+    },
+    {
+      id: "vault",
+      name: "Vault",
+      note: "Encrypted things, kept out of lists and search",
+      status: !vault.status ? "" : !vault.setUp ? "Not set up" : vault.open ? "Open" : "Locked",
+      light: vault.open ? "on" : null,
     },
     {
       id: "updates",
@@ -320,6 +329,8 @@
         </section>
       {:else if here.id === "assistant"}
         <AssistantPage />
+      {:else if here.id === "vault"}
+        <VaultPage />
       {:else if here.id === "updates"}
         <section aria-labelledby="update-status">
           <h3 id="update-status" class="label">Status</h3>

@@ -8,6 +8,9 @@ const PICTURES = ["jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "avif", "
 /** What the assistant can scan: what the core can turn upright and shrink. */
 const SCANNABLE = ["jpg", "jpeg", "png", "webp"];
 
+/** What a photo's path starts with when it's in the vault (VAULT_PATH in the core). */
+const VAULT_PATH = "vault:";
+
 /** Starts listening and hands back a function that stops, even before listening has begun. */
 function stopper(started: Promise<() => void>): () => void {
   let stopped = false;
@@ -54,7 +57,8 @@ export const tauriApi: Api = {
   search: (query) => invoke("search", { query }),
   loadSample: () => invoke("load_sample"),
   clearSample: () => invoke("clear_sample"),
-  fileUrl: (path) => convertFileSrc(path),
+  // Photos in the vault are served decrypted, by id, while it's open.
+  fileUrl: (path) => (path.startsWith(VAULT_PATH) ? convertFileSrc(path.slice(VAULT_PATH.length), "vault") : convertFileSrc(path)),
   setWindowLook: (background, light) => invoke("set_window_look", { background, light }),
   saveThemeFile: (name, text) => invoke("save_theme_file", { name, text }),
   openThemeFile: () => invoke("open_theme_file"),
@@ -97,4 +101,31 @@ export const tauriApi: Api = {
         else if (payload.type === "leave") handlers.leave();
       }),
     ),
+
+  vaultStatus: () => invoke("vault_status"),
+  createVault: (passphrase) => invoke("create_vault", { passphrase }),
+  unlockVault: (how) =>
+    invoke("unlock_vault", "passphrase" in how ? { passphrase: how.passphrase } : { recoveryKey: how.recoveryKey }),
+  unlockVaultWithDevice: () => invoke("unlock_vault_with_device"),
+  lockVault: () => invoke("lock_vault"),
+  touchVault: () => invoke("touch_vault"),
+  vaultItems: (filter = {}) => invoke("vault_items", { filter }),
+  vaultItem: (id) => invoke("vault_item", { id }),
+  vaultSearch: (query) => invoke("vault_search", { query }),
+  vaultPlaces: () => invoke("vault_places"),
+  createVaultItem: (input) => invoke("create_vault_item", { input }),
+  updateVaultItem: (id, input) => invoke("update_vault_item", { id, input }),
+  deleteVaultItem: (id) => invoke("delete_vault_item", { id }),
+  attachToVault: (itemId, kind, files) =>
+    invoke("add_vault_attachments", { itemId, kind, paths: files.map((f) => f.path) }),
+  removeVaultAttachment: (id) => invoke("remove_vault_attachment", { id }),
+  openVaultAttachment: (id) => invoke("open_vault_attachment", { id }),
+  moveIntoVault: (itemId) => invoke("move_into_vault", { id: itemId }),
+  moveOutOfVault: (id) => invoke("move_out_of_vault", { id }),
+  setVaultPassphrase: (passphrase) => invoke("set_vault_passphrase", { passphrase }),
+  renewVaultRecoveryKey: () => invoke("renew_vault_recovery_key"),
+  setVaultDevice: (on) => invoke("set_vault_device", { on }),
+  setVaultSettings: (settings) => invoke("set_vault_settings", { settings }),
+  deleteVault: () => invoke("delete_vault"),
+  onVaultChanged: (callback) => stopper(listen("vault-changed", () => callback())),
 };

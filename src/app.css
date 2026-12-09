@@ -254,10 +254,11 @@ p {
    search box, the top bar and the dock stay put (the inbox and settings
    buttons slide into the pill's place), and the rest of the screen fades
    across. The names are set on the house (Home, Search), the room names, the
-   pill and box, the top bar, the inbox and settings buttons and the dock;
-   src/lib/motion.ts starts the transition. */
+   pill and box, the top bar, the inbox, vault and settings buttons and the
+   dock; src/lib/motion.ts starts the transition. */
 
 ::view-transition-group(settings-button),
+::view-transition-group(vault-button),
 ::view-transition-group(inbox-button) {
   animation-duration: 460ms;
   animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);

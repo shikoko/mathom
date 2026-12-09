@@ -339,6 +339,30 @@ export interface FileDrop {
 }
 
 /** Everything the screens need from the library. */
+/** A way to open the vault. */
+export type VaultSlot = "passphrase" | "recovery" | "device";
+
+export interface VaultSettings {
+  /** Minutes without using the vault before it locks itself. */
+  lockAfter: number;
+  /** Keep the window out of screenshots and screen sharing while the vault is open. */
+  protectScreen: boolean;
+}
+
+export interface VaultStatus {
+  setUp: boolean;
+  open: boolean;
+  /** How it can be opened. */
+  slots: VaultSlot[];
+  /** What this computer offers besides typing. */
+  device: "windowsHello" | null;
+  settings: VaultSettings;
+  /** While it's open: how many items it holds. */
+  count: number | null;
+  /** While it's open: records that couldn't be decrypted. */
+  damaged: number;
+}
+
 export interface Api {
   /** True when running in a browser with sample data instead of the app. */
   readonly preview: boolean;
@@ -414,4 +438,41 @@ export interface Api {
   onScansChanged(callback: () => void): () => void;
   /** Calls back as files are dragged over and dropped on the window. Returns a function that stops it. */
   onFileDrop(handlers: FileDrop): () => void;
+
+  vaultStatus(): Promise<VaultStatus>;
+  /** Sets up the vault and opens it. Resolves with the recovery key, to show once. */
+  createVault(passphrase: string): Promise<string>;
+  unlockVault(how: { passphrase: string } | { recoveryKey: string }): Promise<VaultStatus>;
+  /** Opens the vault with Windows Hello. */
+  unlockVaultWithDevice(): Promise<VaultStatus>;
+  lockVault(): Promise<void>;
+  /** Keeps the vault open while it's being used. */
+  touchVault(): Promise<void>;
+  vaultItems(filter?: ItemFilter): Promise<ItemSummary[]>;
+  vaultItem(id: string): Promise<Item>;
+  vaultSearch(query: string): Promise<ItemSummary[]>;
+  /** Every place, counting only what's in the vault. */
+  vaultPlaces(): Promise<Place[]>;
+  createVaultItem(input: ItemInput): Promise<Item>;
+  updateVaultItem(id: string, input: ItemInput): Promise<Item>;
+  deleteVaultItem(id: string): Promise<void>;
+  /** Encrypts picked files into the vault as an item's photos or files. */
+  attachToVault(itemId: string, kind: AttachmentKind, files: PickedFile[]): Promise<Item>;
+  removeVaultAttachment(id: string): Promise<Item>;
+  /** Opens a decrypted copy, removed when the vault locks. */
+  openVaultAttachment(id: string): Promise<void>;
+  /** Moves an item from the library into the vault. Resolves with its id there. */
+  moveIntoVault(itemId: string): Promise<string>;
+  /** Moves an item back into the library. Resolves with its id there. */
+  moveOutOfVault(id: string): Promise<string>;
+  setVaultPassphrase(passphrase: string): Promise<void>;
+  /** Makes a new recovery key; the old one stops working. */
+  renewVaultRecoveryKey(): Promise<string>;
+  /** Turns opening with Windows Hello on or off. */
+  setVaultDevice(on: boolean): Promise<VaultStatus>;
+  setVaultSettings(settings: VaultSettings): Promise<VaultStatus>;
+  /** Deletes the vault and everything in it. */
+  deleteVault(): Promise<void>;
+  /** Calls back when the vault opens or locks, including by itself. Returns a function that stops it. */
+  onVaultChanged(callback: () => void): () => void;
 }

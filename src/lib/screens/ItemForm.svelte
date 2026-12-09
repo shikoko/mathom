@@ -21,9 +21,17 @@
   import { moneyInput, parseMoney, placeLabel, withinRoom } from "../format";
   import { drawn } from "../motion";
   import { furnitureOf, layoutPins, layoutRooms, layoutZones, levelsOf } from "../plan";
-  import { go, paths, swap } from "../router.svelte";
+  import { go, swap } from "../router.svelte";
+  import { inLibrary, inVault } from "../vault/state.svelte";
 
-  let { id = null, placeId = null }: { id?: string | null; placeId?: string | null } = $props();
+  let {
+    id = null,
+    placeId = null,
+    vault = false,
+  }: { id?: string | null; placeId?: string | null; vault?: boolean } = $props();
+
+  /** The library, or the vault for an item that's kept there. */
+  const source = $derived(vault ? inVault : inLibrary);
 
   type Builtin = "price" | "bought" | "from" | "serial" | "warranty" | "tags" | "notes";
   const BUILTINS: { key: Builtin; label: string }[] = [
@@ -83,7 +91,7 @@
   $effect(() => {
     const wanted = id;
     const start = untrack(() => placeId);
-    Promise.all([api.places(), api.overview(), wanted ? api.item(wanted) : null]).then(([p, o, found]) => {
+    Promise.all([api.places(), api.overview(), wanted ? source.item(wanted) : null]).then(([p, o, found]) => {
       places = p;
       currency = o.currency;
       if (found) fill(found);
@@ -268,7 +276,7 @@
     error = "";
     let saved: Item;
     try {
-      saved = item ? await api.updateItem(item.id, input) : await api.createItem(input);
+      saved = item ? await source.updateItem(item.id, input) : await source.createItem(input);
     } catch (e) {
       error = errorMessage(e);
       saving = false;
@@ -276,20 +284,20 @@
     }
     // The item is saved; a photo that can't be copied doesn't undo that.
     try {
-      for (const attachment of dropped) saved = await api.removeAttachment(attachment);
-      if (newPhotos.length) saved = await api.attach(saved.id, "photo", newPhotos);
-      if (newFiles.length) saved = await api.attach(saved.id, "file", newFiles);
+      for (const attachment of dropped) saved = await source.removeAttachment(attachment);
+      if (newPhotos.length) saved = await source.attach(saved.id, "photo", newPhotos);
+      if (newFiles.length) saved = await source.attach(saved.id, "file", newFiles);
     } catch (e) {
       app.fail(e);
     }
     app.changed();
-    if (!item) app.toast(`Added ${saved.name}`);
-    swap(paths.item(saved.id));
+    if (!item) app.toast(vault ? `Added ${saved.name} to the vault` : `Added ${saved.name}`);
+    swap(source.itemPath(saved.id));
   }
 
   function cancel() {
     if (history.length > 1) history.back();
-    else go(item ? paths.item(item.id) : paths.items());
+    else go(item ? source.itemPath(item.id) : source.backPath);
   }
 
   function onkeydown(event: KeyboardEvent) {
@@ -334,7 +342,10 @@
 
 <div class="screen">
   <div class="bar">
-    <button class="back" onclick={cancel}><Icon name="back" />Cancel</button>
+    <div class="start">
+      <button class="back" onclick={cancel}><Icon name="back" />Cancel</button>
+      {#if vault}<span class="in-vault mono"><Icon name="lock" size={13} stroke={2} />In the vault</span>{/if}
+    </div>
     <div class="actions">
       {#if error}<p class="error" role="alert">{error}</p>{/if}
       <button class="btn primary" onclick={save} disabled={saving || !name.trim()} aria-keyshortcuts="Control+Enter">Save</button>
@@ -567,6 +578,26 @@
 </div>
 
 <style>
+  .start {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+
+  /* Says where this item is kept, in the vault's colours. */
+  .in-vault {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 8px;
+    border-radius: var(--radius-s);
+    background: var(--accent-floor);
+    color: var(--accent);
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
   .screen {
     display: flex;
     flex-direction: column;

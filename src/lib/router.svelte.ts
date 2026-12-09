@@ -13,13 +13,27 @@ export type Route =
   | { name: "places"; addTo: string | null }
   | { name: "settings"; page: string | null }
   | { name: "inbox"; scanId: string | null }
-  | { name: "theme"; id: string | null; from: string | null };
+  | { name: "theme"; id: string | null; from: string | null }
+  | { name: "vault"; move: string | null }
+  | { name: "vault-item"; id: string }
+  | { name: "vault-add"; placeId: string | null }
+  | { name: "vault-edit"; id: string };
 
 export function parse(hash: string): Route {
   const [path, query = ""] = hash.replace(/^#\/?/, "").split("?");
   const [screen, id, action] = path.split("/");
   const params = new URLSearchParams(query);
   switch (screen) {
+    case "vault": {
+      // #/vault, #/vault/add, #/vault/item/<id> and #/vault/item/<id>/edit
+      const edit = path.split("/")[3] === "edit";
+      if (id === "add") return { name: "vault-add", placeId: params.get("place") };
+      if (id === "item" && action) {
+        const itemId = decodeURIComponent(action);
+        return edit ? { name: "vault-edit", id: itemId } : { name: "vault-item", id: itemId };
+      }
+      return { name: "vault", move: params.get("move") };
+    }
     case "items":
       return { name: "items", placeId: params.get("place") };
     case "item":
@@ -77,6 +91,11 @@ export const paths = {
   /** Changes a theme you made, or makes a new one starting from another theme. */
   theme: (id: string | null, from?: string | null) =>
     id ? `#/theme/${encodeURIComponent(id)}` : from ? `#/theme/new?from=${encodeURIComponent(from)}` : "#/theme/new",
+  /** The vault; with `move`, an item from the library to move into it once it's open. */
+  vault: (move?: string | null) => (move ? `#/vault?move=${encodeURIComponent(move)}` : "#/vault"),
+  vaultItem: (id: string) => `#/vault/item/${encodeURIComponent(id)}`,
+  vaultAdd: (placeId?: string | null) => (placeId ? `#/vault/add?place=${encodeURIComponent(placeId)}` : "#/vault/add"),
+  vaultEdit: (id: string) => `#/vault/item/${encodeURIComponent(id)}/edit`,
 };
 
 export function go(href: string) {

@@ -7,21 +7,26 @@
   import { drawn } from "../motion";
   import { furnitureOf, layoutPins, layoutRooms, layoutZones } from "../plan";
   import { go, paths } from "../router.svelte";
+  import { inLibrary, inVault } from "../vault/state.svelte";
 
-  let { id }: { id: string } = $props();
+  let { id, vault = false }: { id: string; vault?: boolean } = $props();
+
+  /** The library, or the vault for an item that's kept there. */
+  const source = $derived(vault ? inVault : inLibrary);
 
   let item = $state<Item | null>(null);
   let places = $state<Place[]>([]);
   let currency = $state("EUR");
   let missing = $state(false);
   let photoIndex = $state(0);
-  let confirming = $state(false);
+  /** What's waiting for a yes: deleting the item, or moving it in or out of the vault. */
+  let confirming = $state<"delete" | "move" | null>(null);
   let busy = $state(false);
 
   $effect(() => {
     void app.version;
     const wanted = id;
-    Promise.all([api.item(wanted), api.places(), api.overview()]).then(
+    Promise.all([source.item(wanted), api.places(), api.overview()]).then(
       ([found, p, o]) => {
         item = found;
         places = p;
@@ -78,7 +83,7 @@
     try {
       const picked = await api.pickFiles(kind);
       if (picked.length) {
-        const updated = await api.attach(item.id, kind, picked);
+        const updated = await source.attach(item.id, kind, picked);
         item = updated;
         if (kind === "photo") photoIndex = updated.photos.length - 1;
         app.changed();
@@ -92,7 +97,7 @@
 
   async function remove(attachment: Attachment) {
     try {
-      item = await api.removeAttachment(attachment.id);
+      item = await source.removeAttachment(attachment.id);
       photoIndex = Math.max(0, Math.min(photoIndex, item.photos.length - 1));
       app.changed();
     } catch (error) {
@@ -102,7 +107,7 @@
 
   async function open(attachment: Attachment) {
     try {
-      await api.openAttachment(attachment.id);
+      await source.openAttachment(attachment.id);
     } catch (error) {
       app.fail(error);
     }
@@ -111,11 +116,34 @@
   async function destroy() {
     if (!item) return;
     try {
-      await api.deleteItem(item.id);
+      await source.deleteItem(item.id);
       app.changed();
-      go(paths.items());
+      go(source.backPath);
     } catch (error) {
       app.fail(error);
+    }
+  }
+
+  /**
+   * Into the vault: that happens on the vault's own screen, which opens it
+   * (or sets it up) first. Out of it: straight away, back to the vault.
+   */
+  async function move() {
+    if (!item) return;
+    if (!vault) {
+      go(paths.vault(item.id));
+      return;
+    }
+    busy = true;
+    try {
+      await api.moveOutOfVault(item.id);
+      app.changed();
+      app.toast(`${item.name} is back in Items`);
+      go(paths.vault());
+    } catch (error) {
+      app.fail(error);
+    } finally {
+      busy = false;
     }
   }
 
@@ -130,23 +158,38 @@
 
 {#if missing}
   <div class="screen">
-    <a class="back" href={paths.items()}><Icon name="back" />Items</a>
+    <a class="back" href={source.backPath}><Icon name="back" />{source.backName}</a>
     <p class="empty">This item isn't here any more.</p>
   </div>
 {:else if item}
   <div class="screen">
     <div class="bar">
-      <a class="back" href={paths.items()}><Icon name="back" />Items</a>
-      {#if confirming}
+      <a class="back" href={source.backPath}><Icon name="back" />{source.backName}</a>
+      {#if confirming === "delete"}
         <div class="confirm" role="alert">
           <span>Delete {item.name} with its photos and files?</span>
-          <button class="btn" onclick={() => (confirming = false)}>Keep it</button>
+          <button class="btn" onclick={() => (confirming = null)}>Keep it</button>
           <button class="btn danger" onclick={destroy}>Delete</button>
+        </div>
+      {:else if confirming === "move"}
+        <div class="confirm" role="alert">
+          {#if vault}
+            <span>Take {item.name} out of the vault? It shows on Home, in Items and in search again.</span>
+            <button class="btn" onclick={() => (confirming = null)}>Keep it here</button>
+            <button class="btn" onclick={move} disabled={busy}>Take it out</button>
+          {:else}
+            <span>Move {item.name} into the vault? It's encrypted and leaves Home, Items and search.</span>
+            <button class="btn" onclick={() => (confirming = null)}>Keep it here</button>
+            <button class="btn primary" onclick={move}><Icon name="lock" size={15} stroke={2} />Move to vault</button>
+          {/if}
         </div>
       {:else}
         <div class="actions">
-          <a class="btn" href={paths.edit(item.id)}>Edit</a>
-          <button class="btn icon" aria-label="Delete item" title="Delete item" onclick={() => (confirming = true)}>
+          <button class="btn" onclick={() => (confirming = "move")} title={vault ? "Back into Items" : "Keep it encrypted, out of lists and search"}>
+            <Icon name={vault ? "unlock" : "lock"} size={15} stroke={2} />{vault ? "Take out of vault" : "Move to vault"}
+          </button>
+          <a class="btn" href={source.editPath(item.id)}>Edit</a>
+          <button class="btn icon" aria-label="Delete item" title="Delete item" onclick={() => (confirming = "delete")}>
             <Icon name="trash" />
           </button>
         </div>
@@ -188,10 +231,14 @@
 
       <section class="details" aria-label="Details">
         <div>
+          {#if vault}<span class="in-vault mono"><Icon name="lock" size={13} stroke={2} />In the vault</span>{/if}
           <h1><span data-hero="name">{item.name}</span></h1>
           {#if item.tags.length}
             <div class="tags">
-              {#each item.tags as tag}<a class="tag" href={paths.search(tag)}>{tag}</a>{/each}
+              <!-- Search is the library's; the vault's own list finds its tags. -->
+              {#each item.tags as tag}
+                {#if vault}<span class="tag">{tag}</span>{:else}<a class="tag" href={paths.search(tag)}>{tag}</a>{/if}
+              {/each}
             </div>
           {/if}
         </div>
@@ -262,7 +309,7 @@
               {#if levelName(item.placePath)}<div class="sub">{levelName(item.placePath)}</div>{/if}
               {#if !place}<div class="sub">Edit the item to say where it is.</div>{/if}
             </div>
-            {#if item.roomId}
+            {#if item.roomId && !vault}
               <button class="link" onclick={showInHouse}>Show in house</button>
             {/if}
           </div>
@@ -289,6 +336,21 @@
 {/if}
 
 <style>
+  /* Says where this item is kept, in the vault's colours. */
+  .in-vault {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 10px;
+    padding: 3px 8px;
+    border-radius: var(--radius-s);
+    background: var(--accent-floor);
+    color: var(--accent);
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
   .screen {
     display: flex;
     flex-direction: column;

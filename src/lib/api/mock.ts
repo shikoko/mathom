@@ -28,7 +28,10 @@ import type {
   PlaceKind,
   Point,
   Scan,
+  SearchResults,
   Suggestion,
+  VaultSettings,
+  VaultStatus,
 } from "./types";
 
 interface SamplePlace {
@@ -477,6 +480,159 @@ function pickPhotos(): Promise<File[]> {
     input.click();
   });
 }
+/** Live search over a store's items and the places, as the core does it. */
+function search(store: Library, query: string): SearchResults {
+  const terms = words(query);
+  if (terms.length === 0) return { query, items: [], places: [] };
+  const starts = (haystack: string[]) => terms.every((t) => haystack.some((w) => w.startsWith(t)));
+  const scored = store.items
+    .map((item) => {
+      const path = store.path(item.placeId).filter((c) => c.kind !== "home");
+      const all = words(
+        [
+          item.name,
+          ...item.tags,
+          ...path.map((c) => c.name),
+          item.notes,
+          item.serial,
+          item.purchasedFrom,
+          item.warrantyUntil ? "warranty" : "",
+          ...item.fields.map((f) => `${f.label} ${f.value}`),
+        ]
+          .filter(Boolean)
+          .join(" "),
+      );
+      if (!starts(all)) return null;
+      const nameHits = words(item.name).filter((w) => terms.some((t) => w.startsWith(t))).length;
+      return { item, score: nameHits };
+    })
+    .filter((hit) => hit !== null)
+    .sort((a, b) => b.score - a.score || store.byName(a.item, b.item));
+  const places = store
+    .treeOrder()
+    .map((id) => store.row(id))
+    .filter((row) => row.kind !== "home")
+    .filter((row) => {
+      const path = words(store.path(row.id).filter((c) => c.kind !== "home").map((c) => c.name).join(" "));
+      const own = words(row.name);
+      return starts(path) && terms.some((t) => own.some((w) => w.startsWith(t)));
+    })
+    .slice(0, 20)
+    .map((row) => store.place(row.id));
+  return { query, items: scored.slice(0, 50).map((hit) => store.summary(hit.item)), places };
+}
+
+/** Attaches picked files to an item in a store. */
+function attachTo(store: Library, itemId: string, kind: AttachmentKind, files: PickedFile[]): Item {
+  const item = store.find(itemId);
+  for (const { path } of files) {
+    const file = picked.get(path);
+    if (!file) continue;
+    const attachment: Attachment = {
+      id: newId(),
+      itemId,
+      kind,
+      label: kind === "file" && /receipt|invoice/i.test(file.name) ? "Receipt" : null,
+      fileName: file.name,
+      path,
+      mime: file.type || null,
+      size: file.size,
+      createdAt: now(),
+    };
+    (kind === "photo" ? item.photos : item.files).push(attachment);
+  }
+  item.updatedAt = now();
+  return store.detail(itemId);
+}
+
+function removeFrom(store: Library, id: string): Item {
+  const item = store.items.find((i) => [...i.photos, ...i.files].some((a) => a.id === id));
+  if (!item) throw "That file doesn't exist any more.";
+  item.photos = item.photos.filter((a) => a.id !== id);
+  item.files = item.files.filter((a) => a.id !== id);
+  return store.detail(item.id);
+}
+
+/**
+ * The vault in the preview. Nothing is encrypted here: it's only kept apart.
+ * It starts with no vault. With ?vault in the address it starts set up and
+ * locked, with a few things in it, and any passphrase of 8 characters or more
+ * opens it. With ?hello it offers Windows Hello.
+ */
+const previewParams = new URLSearchParams(location.search);
+// The vault's items, in a store that shares the library's places.
+const box = Object.create(lib) as Library;
+box.items = [];
+const vault = {
+  setUp: false,
+  open: false,
+  /** Null for the seeded vault, which takes any passphrase. */
+  passphrase: null as string | null,
+  recovery: "",
+  device: false,
+  settings: { lockAfter: 5, protectScreen: true } as VaultSettings,
+  listeners: new Set<() => void>(),
+  changed() {
+    for (const listener of vault.listeners) listener();
+  },
+  status(): VaultStatus {
+    return {
+      setUp: vault.setUp,
+      open: vault.open,
+      slots: vault.setUp ? ["passphrase", "recovery", ...(vault.device ? (["device"] as const) : [])] : [],
+      device: previewParams.has("hello") ? "windowsHello" : null,
+      settings: { ...vault.settings },
+      count: vault.open ? box.items.length : null,
+      damaged: 0,
+    };
+  },
+  check() {
+    if (!vault.open) throw "The vault is locked.";
+  },
+  newRecoveryKey() {
+    const alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+    const chars = Array.from(crypto.getRandomValues(new Uint8Array(32)), (n) => alphabet[n % 32]);
+    vault.recovery = Array.from({ length: 8 }, (_, g) => chars.slice(g * 4, g * 4 + 4).join("")).join("-");
+    return vault.recovery;
+  },
+  checkPassphrase(passphrase: string) {
+    if ([...passphrase].length < 8) throw "Use at least 8 characters. A few words work well.";
+  },
+  seed() {
+    vault.setUp = true;
+    vault.device = previewParams.has("hello");
+    vault.newRecoveryKey();
+    const added = new Date(Date.now() - 40 * 86_400_000).toISOString();
+    const things: [string, string, number | null, string[], string | null][] = [
+      ["Passports", "Bedroom/Wardrobe", null, ["Documents"], "Both renewed in 2024. Valid until 2034."],
+      ["Grandfather's watch", "Bedroom/Wardrobe", 2400, ["Heirloom"], "Serviced in Geneva, 2023."],
+      ["Emergency cash", "Office/Bookshelf/Cables box", 500, [], null],
+      ["Spare house keys", "Garage/Shelf unit/Tools box", null, ["Keys"], "Front door and the shed."],
+    ];
+    for (const [name, where, price, tags, notes] of things) {
+      box.items.push({
+        id: newId(),
+        name,
+        placeId: inbox.place(where.split("/")),
+        priceCents: price === null ? null : price * 100,
+        currency: null,
+        purchasedOn: null,
+        purchasedFrom: null,
+        serial: null,
+        warrantyUntil: null,
+        notes,
+        tags,
+        fields: [],
+        createdAt: added,
+        updatedAt: added,
+        photos: [],
+        files: [],
+      });
+    }
+  },
+};
+if (previewParams.has("vault")) vault.seed();
+
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const copy = (settings: AssistantSettings): AssistantSettings => structuredClone(settings);
 
@@ -704,24 +860,7 @@ export const mockApi: Api = {
   },
 
   async attach(itemId, kind, files) {
-    const item = lib.find(itemId);
-    for (const { path } of files) {
-      const file = picked.get(path);
-      if (!file) continue;
-      const attachment: Attachment = {
-        id: newId(),
-        itemId,
-        kind,
-        label: kind === "file" && /receipt|invoice/i.test(file.name) ? "Receipt" : null,
-        fileName: file.name,
-        path,
-        mime: file.type || null,
-        size: file.size,
-        createdAt: now(),
-      };
-      (kind === "photo" ? item.photos : item.files).push(attachment);
-    }
-    return lib.detail(itemId);
+    return attachTo(lib, itemId, kind, files);
   },
 
   async openLink(url) {
@@ -729,11 +868,7 @@ export const mockApi: Api = {
   },
 
   async removeAttachment(id) {
-    const item = lib.items.find((i) => [...i.photos, ...i.files].some((a) => a.id === id));
-    if (!item) throw "That file doesn't exist any more.";
-    item.photos = item.photos.filter((a) => a.id !== id);
-    item.files = item.files.filter((a) => a.id !== id);
-    return lib.detail(item.id);
+    return removeFrom(lib, id);
   },
 
   async openAttachment(id) {
@@ -757,44 +892,7 @@ export const mockApi: Api = {
   },
 
   async search(query) {
-    const terms = words(query);
-    if (terms.length === 0) return { query, items: [], places: [] };
-    const starts = (haystack: string[]) => terms.every((t) => haystack.some((w) => w.startsWith(t)));
-    const scored = lib.items
-      .map((item) => {
-        const path = lib.path(item.placeId).filter((c) => c.kind !== "home");
-        const all = words(
-          [
-            item.name,
-            ...item.tags,
-            ...path.map((c) => c.name),
-            item.notes,
-            item.serial,
-            item.purchasedFrom,
-            item.warrantyUntil ? "warranty" : "",
-            ...item.fields.map((f) => `${f.label} ${f.value}`),
-          ]
-            .filter(Boolean)
-            .join(" "),
-        );
-        if (!starts(all)) return null;
-        const nameHits = words(item.name).filter((w) => terms.some((t) => w.startsWith(t))).length;
-        return { item, score: nameHits };
-      })
-      .filter((hit) => hit !== null)
-      .sort((a, b) => b.score - a.score || lib.byName(a.item, b.item));
-    const places = lib
-      .treeOrder()
-      .map((id) => lib.row(id))
-      .filter((row) => row.kind !== "home")
-      .filter((row) => {
-        const path = words(lib.path(row.id).filter((c) => c.kind !== "home").map((c) => c.name).join(" "));
-        const own = words(row.name);
-        return starts(path) && terms.some((t) => own.some((w) => w.startsWith(t)));
-      })
-      .slice(0, 20)
-      .map((row) => lib.place(row.id));
-    return { query, items: scored.slice(0, 50).map((hit) => lib.summary(hit.item)), places };
+    return search(lib, query);
   },
 
   fileUrl: (path) => path,
@@ -1017,5 +1115,163 @@ export const mockApi: Api = {
     await pause(600);
     if (!ai.settings.model) throw "Pick where the assistant runs first.";
     return { model: ai.settings.model, millis: 640 };
+  },
+
+  async vaultStatus() {
+    return vault.status();
+  },
+
+  async createVault(passphrase) {
+    if (vault.setUp) throw "This library already has a vault.";
+    vault.checkPassphrase(passphrase);
+    await pause(600);
+    Object.assign(vault, { setUp: true, open: true, passphrase });
+    vault.changed();
+    return vault.newRecoveryKey();
+  },
+
+  async unlockVault(how) {
+    if (!vault.setUp) throw "There's no vault yet.";
+    await pause(500);
+    if ("passphrase" in how) {
+      const fits = vault.passphrase === null ? [...how.passphrase].length >= 8 : how.passphrase === vault.passphrase;
+      if (!fits) throw "That passphrase doesn't open the vault.";
+    } else if (how.recoveryKey.replace(/[\s-]/g, "").toUpperCase() !== vault.recovery.replace(/-/g, "")) {
+      throw "That recovery key doesn't open the vault.";
+    }
+    vault.open = true;
+    vault.changed();
+    return vault.status();
+  },
+
+  async unlockVaultWithDevice() {
+    if (!vault.device) throw "This computer isn't set up to open the vault.";
+    await pause(1400);
+    vault.open = true;
+    vault.changed();
+    return vault.status();
+  },
+
+  async lockVault() {
+    if (!vault.open) return;
+    vault.open = false;
+    vault.changed();
+  },
+
+  async touchVault() {},
+
+  async vaultItems(filter = {}) {
+    vault.check();
+    const inside = filter.placeId ? new Set(box.subtree(filter.placeId)) : null;
+    return box.items
+      .filter((i) => !inside || (i.placeId !== null && inside.has(i.placeId)))
+      .sort(box.byName)
+      .map((i) => box.summary(i));
+  },
+
+  async vaultItem(id) {
+    vault.check();
+    return box.detail(id);
+  },
+
+  async vaultSearch(query) {
+    vault.check();
+    return search(box, query).items;
+  },
+
+  async vaultPlaces() {
+    vault.check();
+    return box.treeOrder().map((id) => box.place(id));
+  },
+
+  async createVaultItem(input) {
+    vault.check();
+    const created = now();
+    const item: ItemRow = { ...box.clean(input), id: newId(), createdAt: created, updatedAt: created, photos: [], files: [] };
+    box.items.push(item);
+    return box.detail(item.id);
+  },
+
+  async updateVaultItem(id, input) {
+    vault.check();
+    Object.assign(box.find(id), box.clean(input), { updatedAt: now() });
+    return box.detail(id);
+  },
+
+  async deleteVaultItem(id) {
+    vault.check();
+    box.find(id);
+    box.items = box.items.filter((i) => i.id !== id);
+  },
+
+  async attachToVault(itemId, kind, files) {
+    vault.check();
+    return attachTo(box, itemId, kind, files);
+  },
+
+  async removeVaultAttachment(id) {
+    vault.check();
+    return removeFrom(box, id);
+  },
+
+  async openVaultAttachment(id) {
+    vault.check();
+    const file = box.items.flatMap((i) => [...i.photos, ...i.files]).find((a) => a.id === id);
+    if (file) window.open(file.path, "_blank");
+  },
+
+  async moveIntoVault(itemId) {
+    vault.check();
+    const item = lib.find(itemId);
+    lib.items = lib.items.filter((i) => i.id !== itemId);
+    const moved = { ...item, id: newId(), updatedAt: now() };
+    box.items.push(moved);
+    return moved.id;
+  },
+
+  async moveOutOfVault(id) {
+    vault.check();
+    const item = box.find(id);
+    box.items = box.items.filter((i) => i.id !== id);
+    const moved = { ...item, id: newId(), updatedAt: now() };
+    lib.items.push(moved);
+    return moved.id;
+  },
+
+  async setVaultPassphrase(passphrase) {
+    vault.check();
+    vault.checkPassphrase(passphrase);
+    await pause(400);
+    vault.passphrase = passphrase;
+  },
+
+  async renewVaultRecoveryKey() {
+    vault.check();
+    await pause(400);
+    return vault.newRecoveryKey();
+  },
+
+  async setVaultDevice(on) {
+    vault.check();
+    if (on) await pause(1200);
+    vault.device = on;
+    return vault.status();
+  },
+
+  async setVaultSettings(settings) {
+    if (settings.lockAfter < 1 || settings.lockAfter > 60) throw "The vault locks itself after 1 to 60 minutes.";
+    vault.settings = { ...settings };
+    return vault.status();
+  },
+
+  async deleteVault() {
+    Object.assign(vault, { setUp: false, open: false, passphrase: null, recovery: "", device: false });
+    box.items = [];
+    vault.changed();
+  },
+
+  onVaultChanged(callback) {
+    vault.listeners.add(callback);
+    return () => vault.listeners.delete(callback);
   },
 };
