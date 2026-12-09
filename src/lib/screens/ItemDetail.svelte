@@ -302,7 +302,7 @@
                 {zones}
                 raised={item.roomId ? [item.zoneId ?? item.roomId] : []}
                 {pins}
-                labels="raised"
+                labels="hover"
                 focus={zoomed ? (item.zoneId ?? item.roomId) : null}
                 locate={zoomed ? spot : null}
               />
