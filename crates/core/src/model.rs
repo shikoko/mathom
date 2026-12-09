@@ -307,6 +307,8 @@ pub struct Overview {
     /// Warranties that end within the next 90 days, soonest first.
     pub ending_soon: Vec<ItemSummary>,
     pub recent: Vec<ItemSummary>,
+    /// The library holds the sample home, loaded to look around.
+    pub sample: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
