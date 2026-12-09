@@ -78,6 +78,9 @@ export const tauriApi: Api = {
   forgetKey: (provider) => invoke("forget_key", { provider }),
   testAssistant: () => invoke("test_assistant"),
 
+  aiApps: () => invoke("ai_apps"),
+  setAiApps: (on) => invoke("set_ai_apps", { on }),
+
   scans: () => invoke("scans"),
   async pickPhotosToScan() {
     const picked = await open({

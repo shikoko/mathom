@@ -16,6 +16,10 @@ pub enum Error {
     Invalid(String),
     #[error("This data was saved by a newer version of Mathom. Update the app to open it.")]
     TooNew,
+    #[error("This library was made by an older version of MATHOM. Open MATHOM once to update it.")]
+    TooOld,
+    #[error("There's no MATHOM library here yet. Open MATHOM once to make one.")]
+    NoLibrary,
 }
 
 impl Error {

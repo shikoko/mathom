@@ -120,6 +120,11 @@ export interface Words {
   hidesFromScreenshots: boolean;
   /** The system's own settings, after "in": "Windows Settings", "System Settings". */
   systemSettings: string;
+  /**
+   * Where to type a command, after "in": "Terminal", "PowerShell". Commands
+   * shown on Windows are written for PowerShell.
+   */
+  terminal: string;
 }
 
 const WORDS: Record<Os, Words> = {
@@ -130,6 +135,7 @@ const WORDS: Record<Os, Words> = {
     deviceUnlock: null,
     hidesFromScreenshots: true,
     systemSettings: "System Settings",
+    terminal: "Terminal",
   },
   windows: {
     keyStore: "Windows Credential Manager",
@@ -138,6 +144,7 @@ const WORDS: Record<Os, Words> = {
     deviceUnlock: "Windows Hello",
     hidesFromScreenshots: true,
     systemSettings: "Windows Settings",
+    terminal: "PowerShell",
   },
   linux: {
     keyStore: "your desktop's keyring",
@@ -146,6 +153,7 @@ const WORDS: Record<Os, Words> = {
     deviceUnlock: null,
     hidesFromScreenshots: false,
     systemSettings: "your desktop's settings",
+    terminal: "a terminal",
   },
 };
 

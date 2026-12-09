@@ -82,6 +82,10 @@ something you choose to turn on.
   worth, warranties ending in the next 90 days, and what you added lately.
   Arrange them to suit you: drag to move them, resize them from their corners,
   and add or take them away.
+- **Your AI app, asking MATHOM.** Turn on AI apps in Settings, and Claude,
+  Cursor, Claude Code and other apps that speak MCP can look things up in your
+  library: "where's the drill?", "which warranties end this year?". They can
+  read it but never change it. See [Ask your AI app](#ask-your-ai-app).
 - **Themes.** Four dark colour themes (Ion, Ember, Sodium and Phosphor), or
   make your own, light or dark: pick a few colours and the rest follow, or set
   every colour yourself. Themes save as small files to share.
@@ -136,6 +140,26 @@ One folder holds `mathom.db` and a `files/` folder with every photo and file:
 To back it up today, copy that folder while MATHOM is closed. The library isn't
 encrypted yet, so keep it somewhere only you can read; encryption comes with
 backup and sync.
+
+## Ask your AI app
+
+MATHOM has an [MCP](https://modelcontextprotocol.io) server built in, so an AI
+app on your computer can look things up in your library while you chat with
+it. It's off until you turn on **AI apps** in Settings › AI assistant, which
+then shows what to paste into Claude, Cursor or Claude Code.
+
+- The app starts MATHOM as `mathom mcp` (on macOS, the `mathom` program inside
+  `Mathom.app/Contents/MacOS`) and talks to it over standard input and output.
+  Nothing listens on the network.
+- It can search, list places and what's in them, show an item, list
+  warranties ending between two days, and sum up the library. It opens the
+  library read-only, so it can't change anything, and turning AI apps off stops
+  it at once. Things in the vault are sealed, so it never sees them, even
+  while the vault is open.
+- What it reads goes to the AI app, which sends it to its own AI provider, as
+  with anything you tell that app.
+- Apps that only connect to servers on the internet, like ChatGPT, can't reach
+  it.
 
 ## Install
 
@@ -248,6 +272,9 @@ laid out.
   commands between the interface and the core.
 - **Core:** Rust (`crates/core/`), with no desktop dependencies so it can be
   tested on its own. It owns the database, the files and search.
+- **MCP server:** Rust (`crates/mcp/`), on the official
+  [Rust SDK](https://github.com/modelcontextprotocol/rust-sdk). The desktop
+  app runs it when it's started as `mathom mcp`.
 - **Interface:** [Svelte 5](https://svelte.dev/) and TypeScript (`src/`),
   built with Vite. The house is SVG, drawn from the floor plan.
 - **Storage:** SQLite (bundled, WAL mode) with an FTS5 index for search.

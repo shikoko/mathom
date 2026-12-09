@@ -180,6 +180,7 @@ macOS asks before opening the app the first time (**System Settings → Privacy
 crates/core/         Rust core: database, migrations, search, files
   migrations/        schema changes, applied in order
   tests/             tests against a real library in a temp folder
+crates/mcp/          the MCP server AI apps start as `mathom mcp`; read-only
 src-tauri/           Tauri shell: window, commands, permissions, icons
 src/                 Svelte interface
   lib/api/           typed calls into the core, and the browser stand-in
