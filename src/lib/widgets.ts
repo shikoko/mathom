@@ -1,0 +1,178 @@
+// Home is a board of widgets on a fixed grid, like a phone's home screen:
+// 12 columns by 8 rows that stretch with the window, so a layout fits any
+// window the same way. Widgets take whole cells and never overlap. The
+// house is one of them, the biggest by default, and can't be taken away.
+
+export const COLS = 12;
+export const ROWS = 8;
+
+export type WidgetKind = "house" | "totals" | "items" | "value" | "rooms" | "ending" | "recent";
+
+/** A spot on the grid, in cells. */
+export interface Cells {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface Widget extends Cells {
+  kind: WidgetKind;
+}
+
+export interface WidgetSpec {
+  name: string;
+  about: string;
+  /** The size it's added at. */
+  size: { w: number; h: number };
+  min: { w: number; h: number };
+  max: { w: number; h: number };
+}
+
+/** In the order the gallery shows them. */
+export const WIDGETS: Record<WidgetKind, WidgetSpec> = {
+  house: {
+    name: "House",
+    about: "Your home's plan, a level at a time.",
+    size: { w: 9, h: 8 },
+    min: { w: 4, h: 3 },
+    max: { w: COLS, h: ROWS },
+  },
+  totals: {
+    name: "Totals",
+    about: "How many things you own, what they're worth, and how many rooms hold them.",
+    size: { w: 3, h: 2 },
+    min: { w: 2, h: 1 },
+    max: { w: 6, h: 3 },
+  },
+  ending: {
+    name: "Ending soon",
+    about: "Warranties that run out in the next 90 days.",
+    size: { w: 3, h: 3 },
+    min: { w: 2, h: 2 },
+    max: { w: 6, h: ROWS },
+  },
+  recent: {
+    name: "Recently added",
+    about: "The last things you added.",
+    size: { w: 3, h: 3 },
+    min: { w: 2, h: 2 },
+    max: { w: 6, h: ROWS },
+  },
+  items: {
+    name: "Items",
+    about: "How many things you own.",
+    size: { w: 2, h: 1 },
+    min: { w: 1, h: 1 },
+    max: { w: 3, h: 2 },
+  },
+  value: {
+    name: "Total value",
+    about: "What everything you own cost, all together.",
+    size: { w: 2, h: 1 },
+    min: { w: 2, h: 1 },
+    max: { w: 3, h: 2 },
+  },
+  rooms: {
+    name: "Rooms",
+    about: "How many rooms your home has.",
+    size: { w: 2, h: 1 },
+    min: { w: 1, h: 1 },
+    max: { w: 3, h: 2 },
+  },
+};
+
+export const KINDS = Object.keys(WIDGETS) as WidgetKind[];
+
+/** A first look that keeps today's balance: the house, and the rest down the right. */
+export const DEFAULT_BOARD: Widget[] = [
+  { kind: "house", x: 0, y: 0, w: 9, h: 8 },
+  { kind: "totals", x: 9, y: 0, w: 3, h: 2 },
+  { kind: "ending", x: 9, y: 2, w: 3, h: 3 },
+  { kind: "recent", x: 9, y: 5, w: 3, h: 3 },
+];
+
+export function overlaps(a: Cells, b: Cells): boolean {
+  return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+}
+
+export function onBoard(c: Cells): boolean {
+  return c.x >= 0 && c.y >= 0 && c.w >= 1 && c.h >= 1 && c.x + c.w <= COLS && c.y + c.h <= ROWS;
+}
+
+/** Whether `c` can go on the board beside `others` (leave out the widget being moved). */
+export function fits(c: Cells, others: Cells[]): boolean {
+  return onBoard(c) && !others.some((o) => overlaps(c, o));
+}
+
+/** The first free spot for a widget of this size, reading the board like a page. */
+export function firstFree(w: number, h: number, others: Cells[]): Cells | null {
+  for (let y = 0; y + h <= ROWS; y++) {
+    for (let x = 0; x + w <= COLS; x++) {
+      if (fits({ x, y, w, h }, others)) return { x, y, w, h };
+    }
+  }
+  return null;
+}
+
+/**
+ * Where a new widget goes: the first spot that takes it at its usual size,
+ * or failing that at its smallest. Null when the board is too full.
+ */
+export function spotFor(kind: WidgetKind, others: Cells[]): Cells | null {
+  const { size, min } = WIDGETS[kind];
+  return firstFree(size.w, size.h, others) ?? firstFree(min.w, min.h, others);
+}
+
+/** Moving by whole cells, kept on the board. */
+export function moveCells(c: Cells, dx: number, dy: number): Cells {
+  return {
+    ...c,
+    x: Math.min(Math.max(c.x + dx, 0), COLS - c.w),
+    y: Math.min(Math.max(c.y + dy, 0), ROWS - c.h),
+  };
+}
+
+export type Corner = "nw" | "ne" | "sw" | "se";
+
+/**
+ * Resizing by whole cells from a corner: the opposite corner stays put, and
+ * the size stays within what the widget allows and on the board.
+ */
+export function resizeCells(c: Cells, corner: Corner, dw: number, dh: number, spec: WidgetSpec): Cells {
+  const west = corner.includes("w");
+  const north = corner.includes("n");
+  const right = c.x + c.w;
+  const bottom = c.y + c.h;
+  const roomW = west ? right : COLS - c.x;
+  const roomH = north ? bottom : ROWS - c.y;
+  const w = Math.min(Math.max(c.w + (west ? -dw : dw), spec.min.w), spec.max.w, roomW);
+  const h = Math.min(Math.max(c.h + (north ? -dh : dh), spec.min.h), spec.max.h, roomH);
+  return { x: west ? right - w : c.x, y: north ? bottom - h : c.y, w, h };
+}
+
+/**
+ * A saved board, checked: unknown or repeated widgets are dropped, sizes
+ * kept within their limits, and anything that no longer fits is left out.
+ * The house is always there; without room for it, the board starts over.
+ */
+export function checkBoard(saved: unknown): Widget[] {
+  if (!Array.isArray(saved)) return DEFAULT_BOARD.map((w) => ({ ...w }));
+  const board: Widget[] = [];
+  for (const raw of saved) {
+    const w = raw as Partial<Widget>;
+    if (!w || typeof w.kind !== "string" || !(w.kind in WIDGETS)) continue;
+    if (board.some((b) => b.kind === w.kind)) continue;
+    const spec = WIDGETS[w.kind];
+    const cells = {
+      x: Math.round(Number(w.x)),
+      y: Math.round(Number(w.y)),
+      w: Math.min(Math.max(Math.round(Number(w.w)), spec.min.w), spec.max.w),
+      h: Math.min(Math.max(Math.round(Number(w.h)), spec.min.h), spec.max.h),
+    };
+    if (Object.values(cells).some((n) => !Number.isFinite(n))) continue;
+    if (fits(cells, board)) board.push({ kind: w.kind, ...cells });
+  }
+  if (!board.some((w) => w.kind === "house")) return DEFAULT_BOARD.map((w) => ({ ...w }));
+  return board;
+}

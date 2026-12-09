@@ -15,7 +15,8 @@
     | "chevron"
     | "plan"
     | "expand"
-    | "theme";
+    | "theme"
+    | "arrange";
 </script>
 
 <script lang="ts">
@@ -66,6 +67,14 @@
     <path d="M4 4h16v16H4z" /><path d="M4 12h7v8M11 4v4M15 12h5" />
   {:else if name === "expand"}
     <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
+  {:else if name === "arrange"}
+    <rect x="3" y="4" width="7" height="7" rx="1" /><rect x="14" y="4" width="7" height="16" rx="1" /><rect
+      x="3"
+      y="15"
+      width="7"
+      height="5"
+      rx="1"
+    />
   {:else if name === "pin"}
     <path d="M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11z" /><circle cx="12" cy="10" r="2" />
   {/if}
