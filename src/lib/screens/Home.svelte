@@ -22,7 +22,7 @@
   import RoomColour from "../components/RoomColour.svelte";
   import Thumb from "../components/Thumb.svelte";
   import WidgetGallery from "../components/WidgetGallery.svelte";
-  import { addedLabel, countdown, daysUntil, money, plural, roomName, withinRoom } from "../format";
+  import { money, plural, withinRoom } from "../format";
   import { firstRun } from "../firstRun.svelte";
   import { drawn } from "../motion";
   import {
@@ -58,10 +58,14 @@
     type WidgetKind,
   } from "../widgets";
   import ByRoom from "../widgets/ByRoom.svelte";
+  import Ending from "../widgets/Ending.svelte";
+  import Figure from "../widgets/Figure.svelte";
   import Gaps from "../widgets/Gaps.svelte";
   import Heatmap from "../widgets/Heatmap.svelte";
   import Insurance from "../widgets/Insurance.svelte";
+  import Recent from "../widgets/Recent.svelte";
   import Rediscover from "../widgets/Rediscover.svelte";
+  import Totals from "../widgets/Totals.svelte";
   import Warranties from "../widgets/Warranties.svelte";
 
   const PILLS = 8;
@@ -1247,56 +1251,15 @@
 <!-- What each widget shows. `box` is its size on screen, so lists show as many rows as fit. -->
 {#snippet widgetBody(kind: WidgetKind, box: { width: number; height: number })}
   {#if kind === "totals"}
-    <div class="totals" class:wide={box.width > box.height * 2.4}>
-      <h2 class="label">Totals</h2>
-      <div class="readouts">
-        <div class="readout"><span class="label">Items</span><span class="mono">{overview?.itemCount ?? "–"}</span></div>
-        <div class="readout">
-          <span class="label">Value</span><span class="mono"
-            >{overview ? money(overview.totalValueCents, overview.currency) : "–"}</span
-          >
-        </div>
-        <div class="readout"><span class="label">Rooms</span><span class="mono">{overview?.roomCount ?? "–"}</span></div>
-      </div>
-    </div>
-  {:else if kind === "items" || kind === "value" || kind === "rooms"}
-    <div class="stat">
-      <h2 class="label">{WIDGETS[kind].name}</h2>
-      <div class="value mono">
-        {#if kind === "items"}{overview?.itemCount ?? "–"}
-        {:else if kind === "rooms"}{overview?.roomCount ?? "–"}
-        {:else}{overview ? money(overview.totalValueCents, overview.currency) : "–"}{/if}
-      </div>
-    </div>
+    <Totals {overview} {box} />
+  {:else if kind === "items" || kind === "rooms"}
+    <Figure name={WIDGETS[kind].name} value={overview ? String(kind === "items" ? overview.itemCount : overview.roomCount) : "–"} {box} />
+  {:else if kind === "value"}
+    <Figure name={WIDGETS[kind].name} value={overview ? money(overview.totalValueCents, overview.currency) : "–"} {box} />
   {:else if kind === "ending"}
-    {@const fit = Math.max(1, Math.floor((box.height - 56) / 50))}
-    <div class="list">
-      <h2 class="label">Ending soon</h2>
-      {#each overview?.endingSoon.slice(0, fit) ?? [] as item (item.id)}
-        {@const left = countdown(daysUntil(item.warrantyUntil!))}
-        <a class="soon" href={paths.item(item.id)}>
-          <div>
-            <div class="name" data-hero="name">{item.name}</div>
-            <div class="sub">Warranty{roomName(item.placePath) ? ` · ${roomName(item.placePath)}` : ""}</div>
-          </div>
-          <div class="count mono">{left.value}<span> {left.unit}</span></div>
-        </a>
-      {:else}
-        <p class="none">No warranties end in the next 90 days.</p>
-      {/each}
-    </div>
+    <Ending items={overview?.endingSoon ?? null} {box} />
   {:else if kind === "recent"}
-    {@const fit = Math.max(1, Math.floor((box.height - 56) / 40))}
-    <div class="list">
-      <h2 class="label">Recently added</h2>
-      {#each overview?.recent.slice(0, fit) ?? [] as item (item.id)}
-        <a class="recent" href={paths.item(item.id)}>
-          <span data-hero="name">{item.name}</span><span class="mono faint">{addedLabel(item.createdAt)}</span>
-        </a>
-      {:else}
-        <p class="none">Things you add show up here.</p>
-      {/each}
-    </div>
+    <Recent items={overview?.recent ?? null} {box} />
   {:else if kind === "warranties"}
     <Warranties {stats} {places} {box} />
   {:else if kind === "rediscover"}
@@ -1946,172 +1909,5 @@
   .pill.more {
     padding: 0 12px;
     color: var(--muted);
-  }
-
-  /* Widgets. Each is a card that shows what fits its size. */
-  .list,
-  .stat,
-  .totals {
-    height: 100%;
-    padding: 18px;
-    display: flex;
-    flex-direction: column;
-  }
-
-  .list h2,
-  .stat h2,
-  .totals h2 {
-    margin-bottom: 8px;
-    font-weight: 400;
-  }
-
-  .stat {
-    justify-content: space-between;
-  }
-
-  /* One row high, a figure reads across: its name, then the number. */
-  @container (max-height: 84px) {
-    .stat {
-      flex-direction: row;
-      align-items: center;
-      gap: 12px;
-      padding: 0 16px;
-    }
-
-    .stat h2 {
-      margin: 0;
-    }
-
-    .stat .value {
-      font-size: 20px;
-    }
-  }
-
-  .stat .value {
-    font-size: clamp(18px, 30cqh, 56px);
-    line-height: 1;
-    letter-spacing: -0.03em;
-    color: var(--text-strong);
-    white-space: nowrap;
-  }
-
-  .readouts {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-
-  .readout {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    gap: 12px;
-    min-height: 26px;
-  }
-
-  .readout .label {
-    font-size: 10px;
-    color: var(--faint);
-  }
-
-  .readout .mono {
-    font-size: 16px;
-    color: var(--text-strong);
-  }
-
-  /* Short, the totals drop their title to keep all three figures. */
-  @container (max-height: 140px) {
-    .totals {
-      justify-content: center;
-      padding: 10px 16px;
-    }
-
-    .totals h2 {
-      display: none;
-    }
-
-    .readout {
-      min-height: 22px;
-    }
-  }
-
-  /* Wide and low, the totals read across like a readout. */
-  .totals.wide {
-    flex-direction: row;
-    align-items: center;
-    gap: 24px;
-    padding: 0 18px;
-  }
-
-  .totals.wide h2 {
-    display: none;
-  }
-
-  .totals.wide .readouts {
-    flex: 1;
-    flex-direction: row;
-    justify-content: space-between;
-    gap: 24px;
-  }
-
-  .totals.wide .readout {
-    flex-direction: column;
-    justify-content: center;
-    gap: 6px;
-  }
-
-  .totals.wide .readout .mono {
-    font-size: 20px;
-  }
-
-  .soon {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 12px;
-    padding: 8px 0;
-  }
-
-  .name {
-    font-size: 14px;
-    font-weight: 500;
-  }
-
-  .soon:hover .name,
-  .recent:hover {
-    color: var(--text-strong);
-  }
-
-  .sub {
-    margin-top: 2px;
-    font-size: 12px;
-    color: var(--faint);
-  }
-
-  .count {
-    font-size: 22px;
-    color: var(--accent);
-  }
-
-  .count span {
-    font-size: 12px;
-    color: var(--muted);
-  }
-
-  .recent {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    min-height: 40px;
-    font-size: 14px;
-  }
-
-  .recent span {
-    font-size: 12px;
-  }
-
-  .none {
-    font-size: 13px;
-    color: var(--faint);
   }
 </style>

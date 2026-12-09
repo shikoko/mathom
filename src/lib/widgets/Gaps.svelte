@@ -2,6 +2,7 @@
   // Fill the gaps: how many things have a photo, a receipt, a price and a
   // place, as meters that light up, and one next thing to do, typed out.
   import type { GapKind } from "../api";
+  import { keepWhole, textWidth } from "../fit";
   import { paths } from "../router.svelte";
   import Cursor from "./Cursor.svelte";
   import { reduced, ticker } from "./motion.svelte";
@@ -33,7 +34,7 @@
     for (let n = 0; n < 3; n++) {
       for (const g of gaps) {
         const item = g.some[n];
-        if (item) out.push({ id: item.id, text: TODO[g.kind](item.name) });
+        if (item) out.push({ id: item.id, text: TODO[g.kind](keepWhole(item.name)) });
       }
     }
     return out;
@@ -58,13 +59,31 @@
   });
 
   const roomy = $derived(box.height > 200);
+
+  /**
+   * As many meters as fit over the next step, which takes two lines when the
+   * longest one doesn't fit on one. When they don't all fit, the ones with
+   * the most to go stay.
+   */
+  const shown = $derived.by(() => {
+    const small = box.height <= 130;
+    const gap = roomy ? 12 : 6;
+    const longest = Math.max(0, ...todo.map((t) => textWidth(t.text, 12)));
+    const line = box.width - (box.width <= 200 || small ? 28 : 36) - 20 - 46 - 10;
+    const nextH = todo.length && longest > line ? 44 : 30;
+    const room = box.height - (small ? 24 : 36) - 14 - 2 * (small ? 6 : 8) - nextH - (roomy ? 4 : 0);
+    const fit = Math.max(0, Math.floor((room + gap) / (17 + gap)));
+    if (fit >= gaps.length) return gaps;
+    const most = [...gaps].sort((a, b) => b.missing - a.missing).slice(0, fit);
+    return gaps.filter((g) => most.includes(g));
+  });
 </script>
 
 <Widget name="Fill the gaps">
   {#snippet meta()}{#if total}<b>{percent}%</b> done{/if}{/snippet}
   {#if total}
     <div class="meters" class:roomy>
-      {#each gaps as g, row (g.kind)}
+      {#each shown as g, row (g.kind)}
         {@const lit = Math.round(((total - g.missing) / total) * SEGMENTS)}
         <div class="meter">
           <span class="name">{NAMES[g.kind]}</span>
@@ -80,7 +99,7 @@
     {#if next}
       <a class="next" href={paths.edit(next.id)}>
         <span class="mono tag">Next</span>
-        <span class="text">{next.text.slice(0, typed)}<Cursor size="12px" /></span>
+        <span class="text few-lines">{next.text.slice(0, typed)}<Cursor size="12px" /></span>
       </a>
     {:else}
       <p class="none">Every thing has a photo, a receipt, a price and a place.</p>
@@ -91,24 +110,24 @@
 </Widget>
 
 <style>
+  /* One grid for every meter, so the bars line up whatever the words. */
   .meters {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 6px 12px;
+    font-size: 13px;
+    line-height: 17px;
+    color: var(--text-2);
   }
 
   .meters.roomy {
-    gap: 12px;
+    row-gap: 12px;
     margin-top: 4px;
   }
 
   .meter {
-    display: grid;
-    grid-template-columns: 58px 1fr 58px;
-    align-items: center;
-    gap: 12px;
-    font-size: 13px;
-    color: var(--text-2);
+    display: contents;
   }
 
   .segments {
@@ -145,7 +164,7 @@
     gap: 10px;
     min-width: 0;
     min-height: 30px;
-    padding: 0 10px;
+    padding: 6px 10px;
     border-radius: var(--radius);
     background: var(--surface-3);
     font-size: 12px;
@@ -166,12 +185,11 @@
   }
 
   .text {
-    display: flex;
-    align-items: center;
-    gap: 2px;
-    min-width: 0;
-    white-space: nowrap;
-    overflow: hidden;
+    line-height: 16px;
+  }
+
+  .text :global(i) {
+    margin-left: 2px;
   }
 
   .none {

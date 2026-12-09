@@ -38,7 +38,7 @@
           onfocus={() => onroom?.(room.id)}
           onblur={() => onroom?.(null)}
         >
-          <span class="name"><i class="swatch" style:background={roomHue(room.place?.color) ?? "var(--ghost)"}></i>{room.place?.name ?? "Room"}</span>
+          <span class="name"><i class="swatch" style:background={roomHue(room.place?.color) ?? "var(--ghost)"}></i><span class="one-line">{room.place?.name ?? "Room"}</span></span>
           <span class="bar"><i style:width="{(room.valueCents / max) * 100}%" style:animation-delay="{120 + i * 70}ms"></i></span>
           <span class="mono amount">{money(room.valueCents, currency)}</span>
         </a>
@@ -71,9 +71,6 @@
     align-items: center;
     gap: 8px;
     min-width: 0;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 
   .swatch {
@@ -105,6 +102,7 @@
 
   .amount {
     min-width: 52px;
+    white-space: nowrap;
     font-size: 12px;
     text-align: right;
   }
