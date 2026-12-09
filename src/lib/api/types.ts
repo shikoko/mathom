@@ -374,6 +374,13 @@ export interface Api {
   /** A URL the web view can load a stored photo from. */
   fileUrl(path: string): string;
 
+  /** Colours the window behind the page like the theme, now and from the next start. */
+  setWindowLook(background: string, light: boolean): Promise<void>;
+  /** Asks where to save a theme file and saves it. False when the user cancels. */
+  saveThemeFile(name: string, text: string): Promise<boolean>;
+  /** Asks for a theme file and reads it. Null when the user cancels. */
+  openThemeFile(): Promise<string | null>;
+
   /** What the assistant is set to. */
   assistant(): Promise<AssistantSettings>;
   /** Whether Ollama is running here, and which models it has. */

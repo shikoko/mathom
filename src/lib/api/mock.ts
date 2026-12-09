@@ -798,6 +798,30 @@ export const mockApi: Api = {
   },
 
   fileUrl: (path) => path,
+  // The browser has no window of its own to colour.
+  setWindowLook: async () => {},
+  async saveThemeFile(name, text) {
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+    link.download = `${name}.mathom-theme.json`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    return true;
+  },
+  openThemeFile() {
+    return new Promise((resolve) => {
+      const input = document.createElement("input");
+      input.type = "file";
+      input.accept = ".json,application/json";
+      input.onchange = () => {
+        const file = input.files?.[0];
+        if (file) void file.text().then(resolve);
+        else resolve(null);
+      };
+      input.oncancel = () => resolve(null);
+      input.click();
+    });
+  },
 
   async assistant() {
     return copy(ai.settings);

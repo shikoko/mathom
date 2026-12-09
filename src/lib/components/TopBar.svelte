@@ -53,7 +53,7 @@
       class="btn icon settings"
       title="Settings"
       aria-label="Settings"
-      aria-current={router.current.name === "settings" ? "page" : undefined}
+      aria-current={router.current.name === "settings" || router.current.name === "theme" ? "page" : undefined}
     >
       <Icon name="settings" />
     </a>

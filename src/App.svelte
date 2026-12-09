@@ -15,6 +15,7 @@
   import Places from "./lib/screens/Places.svelte";
   import Search from "./lib/screens/Search.svelte";
   import Settings from "./lib/screens/Settings.svelte";
+  import ThemeMaker from "./lib/screens/ThemeMaker.svelte";
   import { updates } from "./lib/updates.svelte";
 
   let main: HTMLElement;
@@ -81,6 +82,8 @@
         <Settings page={route.page} />
       {:else if route.name === "inbox"}
         <Inbox scanId={route.scanId} />
+      {:else if route.name === "theme"}
+        <ThemeMaker id={route.id} from={route.from} />
       {:else}
         <Places addTo={route.addTo} />
       {/if}

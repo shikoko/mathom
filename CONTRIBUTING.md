@@ -186,6 +186,7 @@ src/                 Svelte interface
   lib/screens/       Home, Items, Item, Add and edit, Search, Places
   lib/components/    the house, the level stack, the dock and friends
   lib/plan.ts        floor-plan layout and the isometric projection
+  lib/theming/       themes people make: colour maths, storage, the editor
   themes.css         the colour themes
 seed/sample.json     the sample home, for development builds and the browser
 docs/images/         README screenshots, and led.mjs, which draws its LED signs
@@ -205,7 +206,10 @@ change to a command usually needs a matching change there.
   `--surface-2`, a label `--muted`), and for a see-through or darker version
   mix the token, like `color-mix(in srgb, var(--bg) 80%, transparent)`.
   `src/lib/themes.test.ts` fails on a colour written anywhere else, so a
-  theme, built in or someone's own, recolours the whole app.
+  theme, built in or someone's own, recolours the whole app. Themes people
+  make work out every token from six picked colours
+  (`src/lib/theming/derive.ts`), so a new token needs a rule there too; its
+  test fails until it has one.
 - **Database changes** are a new numbered file in `crates/core/migrations/`.
   Never change one that has already been merged: someone's library has run it.
 - **Sample and test data** are made up: no real people, addresses, serial
