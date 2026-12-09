@@ -40,6 +40,7 @@ impl Store {
                         id: row.get(0)?,
                         name: row.get(1)?,
                         room_id: None,
+                        zone_id: None,
                         level_id: None,
                         place_path: Vec::new(),
                         price_cents: row.get(3)?,
@@ -61,6 +62,7 @@ impl Store {
                 if let Some(place_id) = summary.place_id.as_deref() {
                     summary.place_path = index.path(place_id);
                     summary.room_id = index.room_of(place_id);
+                    summary.zone_id = index.zone_of(place_id);
                     summary.level_id = index.level_of(place_id);
                 }
                 summary.cover = cover.map(|path| self.resolve_string(&path));

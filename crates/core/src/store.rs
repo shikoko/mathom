@@ -118,13 +118,15 @@ pub(crate) struct PlaceRow {
 impl PlaceRow {
     pub fn rect(&self) -> Option<Rect> {
         match (self.kind, self.plan) {
-            (PlaceKind::Room, [Some(x), Some(y), Some(w), Some(h)]) => Some(Rect { x, y, w, h }),
+            (PlaceKind::Room | PlaceKind::Zone, [Some(x), Some(y), Some(w), Some(h)]) => {
+                Some(Rect { x, y, w, h })
+            }
             _ => None,
         }
     }
 
     pub fn outline(&self) -> Option<Vec<Point>> {
-        if self.kind != PlaceKind::Room {
+        if !matches!(self.kind, PlaceKind::Room | PlaceKind::Zone) {
             return None;
         }
         let pairs: Vec<[f64; 2]> = serde_json::from_str(self.outline.as_deref()?).ok()?;
@@ -215,6 +217,10 @@ impl PlaceIndex {
 
     pub fn room_of(&self, id: &str) -> Option<String> {
         self.ancestor_of_kind(id, PlaceKind::Room)
+    }
+
+    pub fn zone_of(&self, id: &str) -> Option<String> {
+        self.ancestor_of_kind(id, PlaceKind::Zone)
     }
 
     pub fn level_of(&self, id: &str) -> Option<String> {

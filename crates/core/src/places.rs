@@ -89,14 +89,15 @@ impl Store {
         self.place(&id)
     }
 
-    /// Puts a room on its level's floor plan, or a piece of furniture in its room.
+    /// Puts a room on its level's floor plan, a zone on its room's, or a
+    /// piece of furniture in its room.
     pub fn set_place_plan(&mut self, id: &str, plan: PlanInput) -> Result<Place> {
         let index = self.place_index()?;
         let row = index.get(id).ok_or(Error::NotFound("place"))?;
         let finite = |values: &[f64]| values.iter().all(|v| v.is_finite() && v.abs() < 1e6);
         let mut outline = None;
         let values = match (row.kind, plan.rect, plan.pin) {
-            (PlaceKind::Room, _, _) if plan.outline.is_some() => {
+            (PlaceKind::Room | PlaceKind::Zone, _, _) if plan.outline.is_some() => {
                 let corners = plan.outline.unwrap_or_default();
                 let r = check_outline(&corners)?;
                 let pairs: Vec<[f64; 2]> = corners.iter().map(|p| [p.x, p.y]).collect();
@@ -104,9 +105,12 @@ impl Store {
                     Some(serde_json::to_string(&pairs).map_err(|e| Error::invalid(e.to_string()))?);
                 [Some(r.x), Some(r.y), Some(r.w), Some(r.h)]
             }
-            (PlaceKind::Room, Some(r), _) => {
+            (PlaceKind::Room | PlaceKind::Zone, Some(r), _) => {
                 if !finite(&[r.x, r.y, r.w, r.h]) || r.w < 10.0 || r.h < 10.0 {
-                    return Err(Error::invalid("That room is too small to draw."));
+                    return Err(Error::invalid(format!(
+                        "That {} is too small to draw.",
+                        row.kind.label()
+                    )));
                 }
                 [Some(r.x), Some(r.y), Some(r.w), Some(r.h)]
             }
@@ -116,8 +120,11 @@ impl Store {
                 }
                 [Some(p.x), Some(p.y), None, None]
             }
-            (PlaceKind::Room, None, _) => {
-                return Err(Error::invalid("A room needs a rectangle on the plan."));
+            (PlaceKind::Room | PlaceKind::Zone, None, _) => {
+                return Err(Error::invalid(format!(
+                    "A {} needs a rectangle on the plan.",
+                    row.kind.label()
+                )));
             }
             (PlaceKind::Furniture, _, None) => {
                 return Err(Error::invalid("Furniture needs a spot on the plan."));
@@ -188,10 +195,34 @@ impl Store {
     }
 
     /// Deletes an empty place. Places that still hold things are refused, so
-    /// nothing is ever lost by accident.
+    /// nothing is ever lost by accident. A zone is only a part of its room,
+    /// so what's in it goes back to the room.
     pub fn delete_place(&mut self, id: &str) -> Result<()> {
         let index = self.place_index()?;
         let row = index.get(id).ok_or(Error::NotFound("place"))?;
+        if row.kind == PlaceKind::Zone
+            && let Some(room) = row.parent_id.as_deref()
+        {
+            let tx = self.conn.transaction()?;
+            let start = next_position(&tx, Some(room))?;
+            for (n, child) in index.children_of(Some(id)).iter().enumerate() {
+                tx.execute(
+                    "UPDATE places SET parent_id = ?2, position = ?3, updated_at = ?4 WHERE id = ?1",
+                    params![child, room, start + n as i64, now()],
+                )?;
+            }
+            tx.execute(
+                "UPDATE items SET place_id = ?2, updated_at = ?3 WHERE place_id = ?1",
+                params![id, room, now()],
+            )?;
+            let moved = index.subtree(id);
+            tx.execute("DELETE FROM places WHERE id = ?1", [id])?;
+            let index = PlaceIndex::load(&tx)?;
+            let moved: Vec<String> = moved.into_iter().filter(|p| p != id).collect();
+            search::reindex_items_in(&tx, &index, &[moved, vec![room.to_string()]].concat())?;
+            tx.commit()?;
+            return Ok(());
+        }
         if row.kind == PlaceKind::Home {
             let homes = index
                 .rows
@@ -424,6 +455,7 @@ pub(crate) fn build_place(index: &PlaceIndex, counts: &HashMap<String, i64>, id:
             None
         },
         room_id: index.room_of(id),
+        zone_id: index.zone_of(id),
         level_id: index.level_of(id),
         ancestors,
         item_count: counts.get(id).copied().unwrap_or(0),
