@@ -526,7 +526,7 @@
               raised={chosen?.zoneId ? [chosen.zoneId] : roomId ? [roomId] : []}
               {pins}
               labels="all"
-              focus={roomId}
+              focus={(roomId && chosen?.zoneId) || roomId}
               onpick={(id) => (place = id)}
               onpinpick={(id) => (place = id)}
               onzonepick={(id) => (place = id)}

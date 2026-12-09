@@ -5,6 +5,7 @@ import {
   clampPoint,
   collides,
   contains,
+  declutter,
   facingWalls,
   fitLevel,
   focusArea,
@@ -478,5 +479,50 @@ describe("zones", () => {
     // Furniture without a spot of its own stands in its zone.
     const [fridge] = layoutPins(places, rooms, zones);
     expect(fridge.x).toBeGreaterThanOrEqual(140);
+  });
+});
+
+describe("declutter", () => {
+  it("leaves names that don't touch where they are", () => {
+    const spots = declutter([
+      { id: "a", x: 100, y: 100, w: 60, h: 20, rank: 0 },
+      { id: "b", x: 300, y: 100, w: 60, h: 20, rank: 1 },
+    ]);
+    expect(spots.get("a")).toEqual({ dx: 0, dy: 0, hidden: false });
+    expect(spots.get("b")).toEqual({ dx: 0, dy: 0, hidden: false });
+  });
+
+  it("moves a less important name above or below one it would cover", () => {
+    const spots = declutter([
+      { id: "room", x: 100, y: 100, w: 80, h: 24, rank: 3 },
+      { id: "zone", x: 110, y: 104, w: 60, h: 18, rank: 1 },
+    ]);
+    expect(spots.get("zone")).toEqual({ dx: 0, dy: 0, hidden: false });
+    expect(spots.get("room")!.dx).toBe(0);
+    expect(Math.abs(spots.get("room")!.dy)).toBeGreaterThanOrEqual(24);
+  });
+
+  it("puts a pin's name on its other side when its own side is taken", () => {
+    const spots = declutter([
+      { id: "zone", x: 160, y: 100, w: 80, h: 18, rank: 0 },
+      { id: "pin", x: 130, y: 100, w: 40, h: 20, side: true, rank: 2 },
+    ]);
+    expect(spots.get("pin")).toEqual({ dx: -60, dy: 0, hidden: false });
+  });
+
+  it("keeps names off the pins", () => {
+    const spots = declutter([{ id: "zone", x: 100, y: 100, w: 70, h: 18, rank: 0 }], [{ x: 94, y: 104, w: 12, h: 12 }]);
+    expect(spots.get("zone")).toEqual({ dx: 0, dy: -21, hidden: false });
+  });
+
+  it("leaves out an optional name with nowhere clear, but never one that isn't", () => {
+    const crowd = [0, 1, 2, 3, 4].map((n) => ({ id: `x${n}`, x: 100, y: 60 + n * 20, w: 200, h: 16, rank: 0 }));
+    const spots = declutter([
+      ...crowd,
+      { id: "other room", x: 100, y: 100, w: 60, h: 16, rank: 4, optional: true },
+      { id: "kept", x: 100, y: 100, w: 60, h: 16, rank: 5 },
+    ]);
+    expect(spots.get("other room")!.hidden).toBe(true);
+    expect(spots.get("kept")).toEqual({ dx: 0, dy: 0, hidden: false });
   });
 });
