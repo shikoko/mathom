@@ -306,3 +306,180 @@ pub struct SearchResults {
     pub items: Vec<ItemSummary>,
     pub places: Vec<Place>,
 }
+
+/// Where a scan stands: the assistant is looking at it, it's done and waits
+/// to be checked, or it went wrong.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ScanState {
+    Scanning,
+    Done,
+    Failed,
+}
+
+impl ScanState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ScanState::Scanning => "scanning",
+            ScanState::Done => "done",
+            ScanState::Failed => "failed",
+        }
+    }
+
+    pub fn parse(value: &str) -> Self {
+        match value {
+            "done" => ScanState::Done,
+            "scanning" => ScanState::Scanning,
+            _ => ScanState::Failed,
+        }
+    }
+}
+
+/// What a scanned photo is of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ScanKind {
+    /// Things themselves, each with a box round it.
+    #[default]
+    Things,
+    /// A receipt or invoice: the things bought are its lines.
+    Receipt,
+}
+
+impl ScanKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ScanKind::Things => "things",
+            ScanKind::Receipt => "receipt",
+        }
+    }
+
+    pub fn parse(value: &str) -> Self {
+        if value == "receipt" {
+            ScanKind::Receipt
+        } else {
+            ScanKind::Things
+        }
+    }
+}
+
+/// A photo the assistant looked at, with what it found, waiting in the inbox.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Scan {
+    pub id: String,
+    /// The name of the file that was scanned.
+    pub file_name: String,
+    /// Absolute path of the copy that was scanned, turned upright.
+    pub photo: String,
+    pub width: u32,
+    pub height: u32,
+    pub state: ScanState,
+    pub error: Option<String>,
+    /// What the assistant says the photo shows.
+    pub title: Option<String>,
+    pub kind: ScanKind,
+    /// For a receipt: the shop, and the day the things were bought.
+    pub shop: Option<String>,
+    pub bought_on: Option<String>,
+    pub model: Option<String>,
+    /// How long the assistant took.
+    pub millis: Option<i64>,
+    pub created_at: String,
+    pub suggestions: Vec<Suggestion>,
+}
+
+/// Where something is on a photo, as fractions of its width and height.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct PhotoBox {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+/// Something the assistant knows about a thing, like "Brand: Marshall".
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Detail {
+    pub label: String,
+    pub value: String,
+    /// Read off the photo, not guessed.
+    pub seen: bool,
+}
+
+/// Something the assistant found on a photo that could become an item.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Suggestion {
+    pub id: String,
+    pub name: String,
+    #[serde(rename = "box")]
+    pub photo_box: Option<PhotoBox>,
+    pub details: Vec<Detail>,
+    pub price_cents: Option<i64>,
+    /// The price was printed on the photo, not guessed.
+    pub price_seen: bool,
+    pub currency: String,
+    pub tag: Option<String>,
+    pub place_id: Option<String>,
+    /// From the home down to the place.
+    pub place_path: Vec<Crumb>,
+    /// Why the assistant picked that place.
+    pub place_why: Option<String>,
+    /// How sure it is of what the thing is: 1 not sure, 3 sure.
+    pub sure: u8,
+    /// A question for the owner.
+    pub ask: Option<String>,
+    /// Small, cheap or throwaway: it starts unticked.
+    pub leave_out: bool,
+}
+
+/// What the assistant sent back for a photo, read and checked by the shell.
+#[derive(Debug, Clone, Default)]
+pub struct Found {
+    pub title: Option<String>,
+    pub kind: ScanKind,
+    pub shop: Option<String>,
+    /// `YYYY-MM-DD`; anything else is dropped.
+    pub bought_on: Option<String>,
+    pub model: String,
+    pub millis: i64,
+    pub things: Vec<NewSuggestion>,
+}
+
+#[derive(Debug, Clone)]
+pub struct NewSuggestion {
+    pub name: String,
+    pub photo_box: Option<PhotoBox>,
+    pub details: Vec<Detail>,
+    pub price_cents: Option<i64>,
+    pub price_seen: bool,
+    pub tag: Option<String>,
+    pub place_id: Option<String>,
+    pub place_why: Option<String>,
+    pub sure: u8,
+    pub ask: Option<String>,
+    pub leave_out: bool,
+}
+
+/// A suggestion as the owner changed it before adding it.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SuggestionInput {
+    pub name: String,
+    pub place_id: Option<String>,
+    pub price_cents: Option<i64>,
+    #[serde(default)]
+    pub details: Vec<Detail>,
+}
+
+/// A place as the assistant is told about it: an id and where it is,
+/// like "Ground floor › Office › Desk".
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlacePath {
+    pub id: String,
+    pub kind: PlaceKind,
+    pub path: String,
+}

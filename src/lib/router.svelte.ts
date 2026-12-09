@@ -11,7 +11,8 @@ export type Route =
   | { name: "edit"; id: string }
   | { name: "search"; query: string }
   | { name: "places" }
-  | { name: "settings"; page: string | null };
+  | { name: "settings"; page: string | null }
+  | { name: "inbox"; scanId: string | null };
 
 export function parse(hash: string): Route {
   const [path, query = ""] = hash.replace(/^#\/?/, "").split("?");
@@ -31,6 +32,8 @@ export function parse(hash: string): Route {
       return { name: "places" };
     case "settings":
       return { name: "settings", page: id ? decodeURIComponent(id) : null };
+    case "inbox":
+      return { name: "inbox", scanId: id ? decodeURIComponent(id) : null };
     default:
       return { name: "home" };
   }
@@ -58,6 +61,7 @@ export const paths = {
   search: (query = "") => (query ? `#/search?q=${encodeURIComponent(query)}` : "#/search"),
   places: () => "#/places",
   settings: (page?: string) => (page ? `#/settings/${encodeURIComponent(page)}` : "#/settings"),
+  inbox: (scanId?: string | null) => (scanId ? `#/inbox/${encodeURIComponent(scanId)}` : "#/inbox"),
 };
 
 export function go(href: string) {

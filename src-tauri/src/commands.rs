@@ -19,7 +19,10 @@ pub fn today() -> NaiveDate {
     Local::now().date_naive()
 }
 
-fn with<T>(state: &State<'_, AppState>, f: impl FnOnce(&mut Store) -> Result<T>) -> Result<T> {
+pub(crate) fn with<T>(
+    state: &State<'_, AppState>,
+    f: impl FnOnce(&mut Store) -> Result<T>,
+) -> Result<T> {
     let mut store = state.0.lock().map_err(|_| {
         Error::Invalid("The library is busy after an error. Restart Mathom.".into())
     })?;

@@ -1,8 +1,23 @@
-import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
-import type { Api, AttachmentKind, PickedFile } from "./types";
+import type { Api, AttachmentKind, DownloadProgress, PickedFile } from "./types";
 
 const PICTURES = ["jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "avif", "bmp", "tif", "tiff"];
+/** What the assistant can scan: what the core can turn upright and shrink. */
+const SCANNABLE = ["jpg", "jpeg", "png", "webp"];
+
+/** Starts listening and hands back a function that stops, even before listening has begun. */
+function stopper(started: Promise<() => void>): () => void {
+  let stopped = false;
+  let stop: (() => void) | null = null;
+  started.then((fn) => (stopped ? fn() : (stop = fn)));
+  return () => {
+    stopped = true;
+    stop?.();
+  };
+}
 
 /** The real library, through the Rust core. */
 export const tauriApi: Api = {
@@ -37,4 +52,43 @@ export const tauriApi: Api = {
   openLink: (url) => invoke("open_link", { url }),
   search: (query) => invoke("search", { query }),
   fileUrl: (path) => convertFileSrc(path),
+
+  assistant: () => invoke("assistant"),
+  ollamaStatus: () => invoke("ollama_status"),
+  ollamaDownload(model, onProgress) {
+    const progress = new Channel<DownloadProgress>();
+    progress.onmessage = onProgress;
+    return invoke("ollama_download", { model, progress });
+  },
+  ollamaStopDownload: () => invoke("ollama_stop_download"),
+  checkKey: (provider, key) => invoke("check_key", { provider, key }),
+  turnOnAssistant: (provider, model, key = null) => invoke("turn_on_assistant", { provider, model, key }),
+  setAssistant: (changes) => invoke("set_assistant", { changes }),
+  forgetKey: (provider) => invoke("forget_key", { provider }),
+  testAssistant: () => invoke("test_assistant"),
+
+  scans: () => invoke("scans"),
+  async pickPhotosToScan() {
+    const picked = await open({
+      multiple: true,
+      directory: false,
+      title: "Scan photos",
+      filters: [{ name: "Photos", extensions: SCANNABLE }],
+    });
+    return picked === null ? [] : Array.isArray(picked) ? picked : [picked];
+  },
+  scanPhotos: (paths) => invoke("scan_photos", { paths }),
+  rescan: (id) => invoke("rescan", { id }),
+  editSuggestion: (id, input) => invoke("edit_suggestion", { id, input }),
+  settleScan: (id, add) => invoke("settle_scan", { id, add }),
+  deleteScan: (id) => invoke("delete_scan", { id }),
+  onScansChanged: (callback) => stopper(listen("scans-changed", () => callback())),
+  onFileDrop: (handlers) =>
+    stopper(
+      getCurrentWebview().onDragDropEvent(({ payload }) => {
+        if (payload.type === "enter") handlers.over(payload.paths.length);
+        else if (payload.type === "drop") handlers.drop(payload.paths);
+        else if (payload.type === "leave") handlers.leave();
+      }),
+    ),
 };

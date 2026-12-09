@@ -1,0 +1,22 @@
+<script lang="ts">
+  // The AI assistant's page in Settings: the two-step setup until it's set
+  // up, then everything about it.
+  import { onMount } from "svelte";
+  import { app } from "../app.svelte";
+  import "./assistant.css";
+  import { assistant } from "./assistant.svelte";
+  import Panel from "./Panel.svelte";
+  import Setup from "./Setup.svelte";
+
+  onMount(() => {
+    assistant.load().catch(app.fail);
+  });
+</script>
+
+<section class="assistant" aria-label="AI assistant">
+  {#if assistant.settings?.provider}
+    <Panel settings={assistant.settings} />
+  {:else if assistant.settings}
+    <Setup />
+  {/if}
+</section>
