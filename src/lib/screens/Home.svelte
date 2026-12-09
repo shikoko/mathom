@@ -82,8 +82,8 @@
   let painting = $state(false);
   let erasing = $state(false);
   let newRoom = $state("");
-  let addingLevel = $state<"above" | "below" | null>(null);
-  let newLevel = $state("");
+  /** The level being renamed on the level stack, if any ("" for a home's unsaved ground floor). */
+  let renamingLevel = $state<string | null>(null);
   // The board: widgets on a fixed grid that stretches with the window.
 
   const GAP = 12;
@@ -420,7 +420,7 @@
     editing = false;
     selected = null;
     addingRoom = false;
-    addingLevel = null;
+    renamingLevel = null;
     app.homeRoom = null;
   }
 
@@ -628,20 +628,42 @@
   const roomIds = $derived(places.filter((p) => p.kind === "room").map((p) => p.id));
   const stepsCells: Cells = { x: startingHouse.w, y: 0, w: COLS - startingHouse.w, h: ROWS };
 
-  async function addLevel() {
-    const name = newLevel.trim();
-    if (!name || !home || !addingLevel) return;
+  async function addLevel(where: "above" | "below", name: string) {
+    if (!home) return;
     const heights = levels.map((l) => l.position);
     // Above goes last; below takes the lowest spot and lifts the rest. A home
     // without levels has its rooms on a ground floor at 0.
-    const position = addingLevel === "above" ? undefined : heights.length ? Math.min(...heights) : 0;
+    const position = where === "above" ? undefined : heights.length ? Math.min(...heights) : 0;
     const added = await attempt(() => api.createPlace({ parentId: home.id, kind: "level", name, position }));
     if (!added) return;
-    climb = addingLevel === "above" ? 1 : -1;
+    climb = where === "above" ? 1 : -1;
     app.homeLevel = added.id;
     selected = null;
-    newLevel = "";
-    addingLevel = null;
+    app.changed();
+  }
+
+  /**
+   * Renames a level from the level stack. A home without levels shows its
+   * rooms on a ground floor that isn't saved yet: naming it saves it as the
+   * home's first level. Adding a first level to a home with rooms makes a
+   * "Ground floor" for them too, so that one takes the name and the new,
+   * empty one goes.
+   */
+  async function renameLevel(id: string, name: string) {
+    const saved = levels.find((l) => l.id === id);
+    if (saved) return rename(saved, name);
+    if (id !== "" || !home) return;
+    const named = await attempt(async () => {
+      const added = await api.createPlace({ parentId: home.id, kind: "level", name });
+      const ground = (await api.places()).find((p) => p.kind === "level" && p.parentId === home.id && p.id !== added.id);
+      if (ground) {
+        await api.deletePlace(added.id);
+        await api.updatePlace(ground.id, { name });
+      }
+      return ground?.id ?? added.id;
+    });
+    if (!named) return;
+    app.homeLevel = named;
     app.changed();
   }
 
@@ -698,7 +720,7 @@
     else if ((key === "Enter" || key === "F2") && !mod && picked && !onControl) {
       nameField?.focus();
       nameField?.select();
-    } else if ((key === "Delete" || key === "Backspace") && !mod && picked) remove(picked);
+    } else if ((key === "Enter" || key === "F2") && !mod && !picked && !onControl) renamingLevel = levelId ?? ""; else if ((key === "Delete" || key === "Backspace") && !mod && picked) remove(picked);
     else handled = false;
     if (handled) event.preventDefault();
   }
@@ -953,10 +975,9 @@
           {/key}
         {/if}
 
-        <!-- The accent goes to adding a room while that's what you're doing. -->
+        <!-- Done stays quiet: the accent is for adding a room, on the spare tile. -->
         <button
           class="btn done"
-          class:primary={!addingRoom && rooms.length > 0}
           onclick={stopEditing}
           title="Done ({shortcut(['esc'])})"
           aria-keyshortcuts={ariaShortcut(["mod", "enter"])}>Done</button
@@ -989,6 +1010,8 @@
             <span><kbd>{cap("shift")}</kbd><kbd>←↑→↓</kbd> resize</span>
             <span><kbd>{cap("enter")}</kbd> rename</span>
             <span><kbd>{cap("delete")}</kbd> delete</span>
+          {:else}
+            <span><kbd>{cap("enter")}</kbd> rename level</span>
           {/if}
           {#if levels.length > 1}<span><kbd>{cap("pageup")}</kbd><kbd>{cap("pagedown")}</kbd> level</span>{/if}
           <span
@@ -1103,12 +1126,9 @@
           {places}
           current={levelId}
           onpick={showLevel}
-          onadd={(where) => {
-            addingLevel = where;
-            newLevel = "";
-          }}
-          adding={addingLevel}
-          namer={levelNamer}
+          onadd={addLevel}
+          onrename={renameLevel}
+          bind:renaming={renamingLevel}
         />
       </div>
     {/if}
@@ -1247,21 +1267,6 @@
   {/if}
 {/snippet}
 
-<!-- Names a new level, on the spare level above or below the stack. -->
-{#snippet levelNamer(where: "above" | "below")}
-  <!-- svelte-ignore a11y_autofocus -->
-  <input
-    class="field level-input"
-    bind:value={newLevel}
-    autofocus
-    placeholder={where === "above" ? "Like First floor" : "Like Basement"}
-    aria-label="Name of the new level {where}"
-    onkeydown={(e) => keys(e, addLevel, () => (addingLevel = null))}
-    onblur={() => {
-      if (!newLevel.trim()) addingLevel = null;
-    }}
-  />
-{/snippet}
 
 
 <style>
@@ -1602,8 +1607,9 @@
     border: 0;
     border-radius: 2px;
     background: transparent;
-    color: var(--muted);
+    color: var(--accent);
     font-size: 13px;
+    font-weight: 500;
     transition:
       background 0.2s ease,
       color 0.2s ease;
@@ -1611,7 +1617,7 @@
 
   .spare-add:hover,
   .spare-add:focus-visible {
-    background: color-mix(in srgb, var(--surface-3) 55%, transparent);
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
     color: var(--text-strong);
   }
 
@@ -1668,10 +1674,6 @@
 
   .editing .stage.stacked {
     --levels-width: calc(var(--stack-width) + 140px);
-  }
-
-  .level-input {
-    width: 160px;
   }
 
   .quiet {
