@@ -48,6 +48,11 @@ documents, and renewals and reminders.
 - Before opening a pull request, and again before merging it, rebase its branch
   onto the latest `develop` and push it with `--force-with-lease`. Pull requests
   from `develop` into `main` aren't rebased.
+- Merge one pull request at a time, and only from the tip of `develop`. Right
+  before merging, fetch and check that the branch sits on the current tip. If
+  `develop` has moved, even by a merge a moment ago, rebase again, push, wait
+  for the checks and check the tip again. Never merge two pull requests at
+  once: the second one's branch would no longer start from the tip.
 - Bring `develop` into a branch by rebasing, never by merging it in. Fold
   fix-up commits into the commit they fix before the pull request is merged.
 - Merge every pull request with a merge commit, never "Squash and merge" or

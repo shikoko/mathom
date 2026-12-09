@@ -71,6 +71,10 @@ History is kept clean and readable:
 - **Rebase, don't merge.** Bring `develop` into your branch by rebasing onto it,
   never by merging it in. Rebase again before the pull request is merged, and
   push with `git push --force-with-lease`.
+- **Merge from the tip.** Right before merging, check that the branch still
+  starts from the tip of `develop`. If anything was merged since, rebase again
+  and let the checks run first. Merge one pull request at a time, so each one
+  sits on `develop` as its own loop beside a straight line.
 - **Fold fix-ups in.** Before the pull request is merged, fold fix-up commits
   into the commit they fix (`git commit --fixup <commit>`, then
   `git rebase -i --autosquash develop`), so each commit stands on its own.

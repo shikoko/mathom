@@ -410,3 +410,144 @@ export function outlinesOverlap(a: Point[], b: Point[], slack = 1): boolean {
 export function within(outer: Point[], inner: Point[], slack = 1): boolean {
   return polygonArea(inner) - sharedArea(inner, outer) <= slack;
 }
+
+// Shapes to start from: a room's box made into one of a few outlines, with
+// its walls on the grid, to then size part by part.
+
+export type ShapeKind = "rect" | "l" | "t" | "u" | "s" | "plus";
+
+/** The shapes on offer, in the order they're shown. */
+export const SHAPES: ShapeKind[] = ["rect", "l", "t", "u", "s", "plus"];
+
+/**
+ * A room's box as one of the shapes to start from, its inner walls on the
+ * grid: an L with its top right cut away, a T, a U open at the top, an S
+ * (top half to the right, bottom half to the left) or a plus. Null when
+ * the box is too small to fit the shape.
+ */
+export function shapeIn(kind: ShapeKind, box: Rect, step = 10): Point[] | null {
+  const { x, y, w, h } = box;
+  const at = (v: number) => Math.round(v / step) * step;
+  const x1 = at(x + w / 3);
+  const x2 = at(x + (2 * w) / 3);
+  const xm = at(x + w / 2);
+  const y1 = at(y + h / 3);
+  const y2 = at(y + (2 * h) / 3);
+  const ym = at(y + h / 2);
+  const r = x + w;
+  const b = y + h;
+  const P = (pts: [number, number][]) => pts.map(([px, py]) => ({ x: px, y: py }));
+  let pts: Point[];
+  switch (kind) {
+    case "rect":
+      return rectCorners(box);
+    case "l":
+      pts = P([[x, y], [xm, y], [xm, ym], [r, ym], [r, b], [x, b]]);
+      break;
+    case "t":
+      pts = P([[x, y], [r, y], [r, ym], [x2, ym], [x2, b], [x1, b], [x1, ym], [x, ym]]);
+      break;
+    case "u":
+      pts = P([[x, y], [x1, y], [x1, ym], [x2, ym], [x2, y], [r, y], [r, b], [x, b]]);
+      break;
+    case "s":
+      pts = P([[x1, y], [r, y], [r, ym], [x2, ym], [x2, b], [x, b], [x, ym], [x1, ym]]);
+      break;
+    case "plus":
+      pts = P([[x1, y], [x2, y], [x2, y1], [r, y1], [r, y2], [x2, y2], [x2, b], [x1, b], [x1, y2], [x, y2], [x, y1], [x1, y1]]);
+      break;
+  }
+  // Every wall at least a step long, or the shape doesn't fit.
+  const fits = pts.every((p, i) => {
+    const q = pts[(i + 1) % pts.length];
+    return Math.hypot(q.x - p.x, q.y - p.y) >= step - EPS;
+  });
+  return fits ? pts : null;
+}
+
+// Painting a floor: a room as the grid squares it covers, squares added or
+// taken away, and the outline of what's left.
+
+/** A grid square, by its top-left corner. */
+const cellKey = (x: number, y: number) => `${x},${y}`;
+const cellAt = (key: string) => key.split(",").map(Number) as [number, number];
+
+/** The grid squares, `size` across, whose middles are inside the corners. */
+export function cellsOf(pts: Point[], size = 10): Set<string> {
+  const box = boxAround(pts);
+  const cells = new Set<string>();
+  const x0 = Math.floor(box.x / size) * size;
+  const y0 = Math.floor(box.y / size) * size;
+  for (let cx = x0; cx < box.x + box.w; cx += size) {
+    for (let cy = y0; cy < box.y + box.h; cy += size) {
+      if (inside(pts, { x: cx + size / 2, y: cy + size / 2 })) cells.add(cellKey(cx, cy));
+    }
+  }
+  return cells;
+}
+
+/** The squares a brush `size` across covers with its top-left corner at (x, y). */
+export function brushCells(x: number, y: number, brush = 20, size = 10): string[] {
+  const out: string[] = [];
+  for (let cx = x; cx < x + brush; cx += size) for (let cy = y; cy < y + brush; cy += size) out.push(cellKey(cx, cy));
+  return out;
+}
+
+/**
+ * The outline of some grid squares, going round the same way as
+ * rectCorners: null unless they make one piece with no holes, that never
+ * touches itself only at a corner, so it can be a room.
+ */
+export function outlineOfCells(cells: Set<string>, size = 10): Point[] | null {
+  if (cells.size === 0) return null;
+  const has = (x: number, y: number) => cells.has(cellKey(x, y));
+  const all = [...cells].map(cellAt);
+  // One piece: every square reached from the first through its sides.
+  const seen = new Set<string>([cellKey(...all[0])]);
+  const queue = [all[0]];
+  while (queue.length) {
+    const [x, y] = queue.pop()!;
+    for (const [nx, ny] of [
+      [x + size, y],
+      [x - size, y],
+      [x, y + size],
+      [x, y - size],
+    ]) {
+      const key = cellKey(nx, ny);
+      if (cells.has(key) && !seen.has(key)) {
+        seen.add(key);
+        queue.push([nx, ny]);
+      }
+    }
+  }
+  if (seen.size !== cells.size) return null;
+  // No two squares meeting only at a corner, with both others empty.
+  for (const [x, y] of all) {
+    for (const dx of [-size, size]) {
+      if (has(x + dx, y + size) && !has(x + dx, y) && !has(x, y + size)) return null;
+    }
+  }
+  // Walls: each side of a square with nothing beyond it, going round
+  // clockwise on screen (y grows downwards), keyed by where it starts.
+  const next = new Map<string, [number, number]>();
+  const edge = (ax: number, ay: number, bx: number, by: number) => next.set(cellKey(ax, ay), [bx, by]);
+  for (const [x, y] of all) {
+    if (!has(x, y - size)) edge(x, y, x + size, y);
+    if (!has(x + size, y)) edge(x + size, y, x + size, y + size);
+    if (!has(x, y + size)) edge(x + size, y + size, x, y + size);
+    if (!has(x - size, y)) edge(x, y + size, x, y);
+  }
+  // Follow them round from the top-left corner; one loop must take them all,
+  // or the squares have a hole.
+  const start = all.reduce((best, c) => (c[1] < best[1] || (c[1] === best[1] && c[0] < best[0]) ? c : best));
+  const loop: Point[] = [];
+  let at: [number, number] = [start[0], start[1]];
+  do {
+    loop.push({ x: at[0], y: at[1] });
+    const to = next.get(cellKey(...at));
+    if (!to || loop.length > next.size) return null;
+    at = to;
+  } while (at[0] !== start[0] || at[1] !== start[1]);
+  if (loop.length !== next.size) return null;
+  return tidy(loop);
+}

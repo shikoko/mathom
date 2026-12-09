@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   addCorner,
   boxAround,
+  brushCells,
+  cellsOf,
   clampInside,
   inside,
   insetPolygon,
@@ -13,10 +15,13 @@ import {
   moveWall,
   moveWallAt,
   nearestWall,
+  outlineOfCells,
   outlinesOverlap,
   polygonArea,
   rectCorners,
   removeCorner,
+  SHAPES,
+  shapeIn,
   tidy,
   triangulate,
   withoutFolds,
@@ -150,5 +155,87 @@ describe("rooms that aren't rectangles", () => {
     expect(inside(L, spot)).toBe(true);
     // The wide part of the L, not the notch's corner.
     expect(spot.x).toBeLessThan(200);
+  });
+});
+
+describe("shapes to start from", () => {
+  const box = { x: 0, y: 0, w: 120, h: 90 };
+  const walls = (p: { x: number; y: number }[]) =>
+    p.every((a, i) => {
+      const b = p[(i + 1) % p.length];
+      return a.x === b.x || a.y === b.y;
+    });
+
+  it("gives the plain box for a rectangle", () => {
+    expect(shapeIn("rect", box)).toEqual(rectCorners(box));
+  });
+
+  it("makes every shape inside the box, square to the plan, on the grid", () => {
+    for (const kind of SHAPES) {
+      const p = shapeIn(kind, box)!;
+      expect(p, kind).not.toBeNull();
+      expect(boxAround(p), kind).toEqual(box);
+      expect(isSimple(p), kind).toBe(true);
+      expect(walls(p), kind).toBe(true);
+      expect(p.every((c) => c.x % 10 === 0 && c.y % 10 === 0), kind).toBe(true);
+    }
+  });
+
+  it("cuts the top right out of an L", () => {
+    const l = shapeIn("l", box)!;
+    expect(inside(l, { x: 100, y: 10 })).toBe(false);
+    expect(inside(l, { x: 10, y: 80 })).toBe(true);
+    expect(l).toHaveLength(6);
+  });
+
+  it("gives the shapes their corners", () => {
+    expect(shapeIn("t", box)).toHaveLength(8);
+    expect(shapeIn("u", box)).toHaveLength(8);
+    expect(shapeIn("s", box)).toHaveLength(8);
+    expect(shapeIn("plus", box)).toHaveLength(12);
+  });
+
+  it("says no when the box is too small for the shape", () => {
+    expect(shapeIn("plus", { x: 0, y: 0, w: 20, h: 20 })).toBeNull();
+    expect(shapeIn("l", { x: 0, y: 0, w: 20, h: 20 })).not.toBeNull();
+  });
+});
+
+describe("painting a floor", () => {
+  const cells = (...keys: [number, number][]) => new Set(keys.map(([x, y]) => `${x},${y}`));
+
+  it("turns a rectangle into squares and back", () => {
+    const room = rectCorners({ x: 0, y: 0, w: 40, h: 30 });
+    const c = cellsOf(room);
+    expect(c.size).toBe(12);
+    expect(outlineOfCells(c)).toEqual(room);
+  });
+
+  it("keeps an L an L", () => {
+    expect(outlineOfCells(cellsOf(L))).toEqual(L);
+  });
+
+  it("adds and takes away squares a brush at a time", () => {
+    expect(brushCells(20, 10)).toEqual(["20,10", "20,20", "30,10", "30,20"]);
+    const c = cellsOf(rectCorners({ x: 0, y: 0, w: 40, h: 40 }));
+    for (const k of brushCells(20, 0)) c.delete(k);
+    expect(outlineOfCells(c)).toEqual(pts([0, 0], [20, 0], [20, 20], [40, 20], [40, 40], [0, 40]));
+  });
+
+  it("gives a Tetris piece its outline", () => {
+    const t = outlineOfCells(cells([0, 0], [10, 0], [20, 0], [10, 10]))!;
+    expect(t).toHaveLength(8);
+    expect(polygonArea(t)).toBe(400);
+    expect(isSimple(t)).toBe(true);
+  });
+
+  it("won't make a room in two pieces, with a hole, or pinched at a corner", () => {
+    expect(outlineOfCells(cells([0, 0], [20, 0]))).toBeNull();
+    const ring = cellsOf(rectCorners({ x: 0, y: 0, w: 30, h: 30 }));
+    ring.delete("10,10");
+    expect(outlineOfCells(ring)).toBeNull();
+    expect(outlineOfCells(cells([0, 0], [10, 10]))).toBeNull();
+    expect(outlineOfCells(cells([10, 0], [0, 10]))).toBeNull();
+    expect(outlineOfCells(new Set())).toBeNull();
   });
 });
