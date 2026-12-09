@@ -206,8 +206,8 @@
 
   <aside class="house" aria-label="Where the results are">
     <div class="label">In the house</div>
-    <div class="mini">
-      <House {rooms} raised={hitRooms} {pins} labels="raised" />
+    <div class="mini" data-morph="house">
+      <House {rooms} raised={hitRooms} {pins} labels="all" />
     </div>
     {#if levels.length > 1}
       <div class="levels" role="group" aria-label="Levels">

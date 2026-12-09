@@ -318,7 +318,7 @@
     {#if overview && (rooms.length || editing || levels.length)}
       <div class="stage" class:with-levels={levels.length > 0 || editing}>
         {#key levelId}
-          <div class="level-view" in:slide={{ dir: climb, entering: true }} out:slide={{ dir: climb, entering: false }}>
+          <div class="level-view" data-morph="house" in:slide={{ dir: climb, entering: true }} out:slide={{ dir: climb, entering: false }}>
             {#if rooms.length || editing}
               <House
                 {rooms}

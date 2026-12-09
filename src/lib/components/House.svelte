@@ -567,7 +567,8 @@
           style:--room={hue}
           data-room={room.id}
         >
-          <polygon class="shadow" points={t.shadow} />
+          <!-- The floor, which screen changes line up the house by (see motion.ts). -->
+          <polygon class="shadow" points={t.shadow} data-morph-body />
           <g transform="translate(0 {view.project(0, 0, lift(room.id))[1]})">
             {#if camera.current.flat < 0.99}
               {#each t.sides as face (face.side)}
@@ -609,12 +610,20 @@
           class:dim={!!focus && focus !== room.id}
           style:left="{at.left}px"
           style:top="{at.top}px"
+          style:--morph-name="room-{room.id}"
           aria-pressed={focus ? focus === room.id : up}
           onclick={() => onpick(room.id)}>{room.name}</button
         >
       {:else}
         {@const blocked = drag?.kind === "room" && drag.id === room.id ? drag.blocked : []}
-        <span class="name" class:up class:bad={blocked.length > 0} class:still={editing} style:left="{at.left}px" style:top="{at.top}px"
+        <span
+          class="name"
+          class:up
+          class:bad={blocked.length > 0}
+          class:still={editing}
+          style:left="{at.left}px"
+          style:top="{at.top}px"
+          style:--morph-name="room-{room.id}"
           >{blocked.length > 0 ? `Overlaps ${nameList(blocked.map((r) => r.name))}` : room.name}</span
         >
       {/if}
@@ -888,6 +897,13 @@
 
   .name.dim {
     opacity: 0.5;
+  }
+
+  /* When the house moves to another screen (see motion.ts), each room's name
+     moves on its own, so it keeps its size while the floor grows or shrinks. */
+  :global([data-morph="house"]) .name {
+    view-transition-name: var(--morph-name);
+    view-transition-class: room-name;
   }
 
   button.name:hover {
