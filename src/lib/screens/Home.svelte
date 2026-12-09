@@ -1318,12 +1318,12 @@
     cursor: grabbing;
   }
 
-  .tile.card {
-    overflow: hidden;
-  }
-
+  /* The content is clipped to the card, not the card itself: the corner grips
+     sit just outside it while arranging. */
   .content {
     height: 100%;
+    overflow: hidden;
+    border-radius: inherit;
     container-type: size;
   }
 
