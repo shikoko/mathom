@@ -20,6 +20,7 @@
   import Icon from "../components/Icon.svelte";
   import { moneyInput, parseMoney, placeLabel, withinRoom } from "../format";
   import { drawn } from "../motion";
+  import { ariaShortcut, modHeld, shortcut } from "../platform";
   import { furnitureOf, layoutPins, layoutRooms, layoutZones, levelsOf } from "../plan";
   import { go, swap } from "../router.svelte";
   import { inLibrary, inVault } from "../vault/state.svelte";
@@ -301,7 +302,7 @@
   }
 
   function onkeydown(event: KeyboardEvent) {
-    const mod = event.metaKey || event.ctrlKey;
+    const mod = modHeld(event);
     if (mod && (event.key === "Enter" || event.key.toLowerCase() === "s")) {
       event.preventDefault();
       save();
@@ -348,7 +349,13 @@
     </div>
     <div class="actions">
       {#if error}<p class="error" role="alert">{error}</p>{/if}
-      <button class="btn primary" onclick={save} disabled={saving || !name.trim()} aria-keyshortcuts="Control+Enter">Save</button>
+      <button
+        class="btn primary"
+        onclick={save}
+        disabled={saving || !name.trim()}
+        title="Save ({shortcut(['mod', 'enter'])})"
+        aria-keyshortcuts="{ariaShortcut(['mod', 'enter'])} {ariaShortcut(['mod', 'S'])}">Save</button
+      >
     </div>
   </div>
 

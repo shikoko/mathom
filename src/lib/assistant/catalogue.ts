@@ -7,8 +7,6 @@ import type { ProviderId } from "../api";
 export interface ModelChoice {
   id: string;
   name: string;
-  /** About what one photo costs, in US cents; null when that isn't known. */
-  cents: number | null;
   note: string;
 }
 
@@ -22,27 +20,16 @@ export interface ProviderInfo {
   /** Where to get a key, and how that page names it. */
   keyUrl: string | null;
   keySite: string | null;
+  /**
+   * Its price list. MATHOM doesn't say what a scan costs: prices change, and
+   * a scan's cost depends on the model, the photo and how much it finds.
+   */
+  pricesUrl: string | null;
   models: ModelChoice[];
   /** The model picked unless someone picks another. */
   recommended: string;
   /** How its model names start, to offer models newer than these. */
   family: string;
-}
-
-/**
- * What a scan costs is mostly the photo: about 2,600 tokens in and 800 out
- * (the items it finds, with their details), at each provider's list price
- * per million tokens, December 2026.
- */
-export function photoCents(inPerMillion: number, outPerMillion: number): number {
-  return ((2600 * inPerMillion + 800 * outPerMillion) / 1_000_000) * 100;
-}
-
-/** "≈ 0.1¢", "≈ 1¢": rough on purpose, since photos differ. */
-export function costLabel(cents: number | null): string {
-  if (cents === null) return "See their prices";
-  if (cents < 0.95) return `≈ ${Math.max(0.1, Math.round(cents * 10) / 10)}¢`;
-  return `≈ ${Math.round(cents)}¢`;
 }
 
 /** Models Ollama can download that see pictures well, smallest last. */
@@ -59,6 +46,7 @@ export const PROVIDERS: ProviderInfo[] = [
     runs: "here",
     keyUrl: null,
     keySite: null,
+    pricesUrl: null,
     models: [],
     recommended: OLLAMA_DOWNLOADS[0].id,
     family: "",
@@ -70,10 +58,11 @@ export const PROVIDERS: ProviderInfo[] = [
     runs: "cloud",
     keyUrl: "https://platform.claude.com/settings/keys",
     keySite: "platform.claude.com",
+    pricesUrl: "https://claude.com/pricing#api",
     models: [
-      { id: "claude-haiku-5-5", name: "Haiku 5.5", cents: photoCents(0.1, 0.5), note: "Cheapest. Fine for clear photos." },
-      { id: "claude-sonnet-5-5", name: "Sonnet 5.5", cents: photoCents(2, 10), note: "Reads small print well." },
-      { id: "claude-opus-5-5", name: "Opus 5.5", cents: photoCents(4, 20), note: "Most careful, for crowded photos." },
+      { id: "claude-haiku-5-5", name: "Haiku 5.5", note: "Cheapest. Fine for clear photos." },
+      { id: "claude-sonnet-5-5", name: "Sonnet 5.5", note: "Reads small print well." },
+      { id: "claude-opus-5-5", name: "Opus 5.5", note: "Most careful, for crowded photos." },
     ],
     recommended: "claude-sonnet-5-5",
     family: "claude-",
@@ -85,10 +74,11 @@ export const PROVIDERS: ProviderInfo[] = [
     runs: "cloud",
     keyUrl: "https://platform.openai.com/api-keys",
     keySite: "platform.openai.com",
+    pricesUrl: "https://openai.com/api/pricing/",
     models: [
-      { id: "gpt-6-luna", name: "GPT-6 Luna", cents: photoCents(0.1, 0.5), note: "Cheapest. Fine for clear photos." },
-      { id: "gpt-6.1-terra", name: "GPT-6.1 Terra", cents: photoCents(1, 5), note: "Reads small print well." },
-      { id: "gpt-6.2-sol", name: "GPT-6.2 Sol", cents: photoCents(2, 10), note: "Most careful, for crowded photos." },
+      { id: "gpt-6-luna", name: "GPT-6 Luna", note: "Cheapest. Fine for clear photos." },
+      { id: "gpt-6.1-terra", name: "GPT-6.1 Terra", note: "Reads small print well." },
+      { id: "gpt-6.2-sol", name: "GPT-6.2 Sol", note: "Most careful, for crowded photos." },
     ],
     recommended: "gpt-6.1-terra",
     family: "gpt-",
@@ -100,10 +90,11 @@ export const PROVIDERS: ProviderInfo[] = [
     runs: "cloud",
     keyUrl: "https://aistudio.google.com/apikey",
     keySite: "aistudio.google.com",
+    pricesUrl: "https://ai.google.dev/gemini-api/docs/pricing",
     models: [
-      { id: "gemini-3.5-flash-lite", name: "3.5 Flash-Lite", cents: photoCents(0.3, 2.5), note: "Cheapest. Fine for clear photos." },
-      { id: "gemini-4-hydrogen", name: "4 Hydrogen", cents: photoCents(1.5, 7.5), note: "Reads small print well." },
-      { id: "gemini-4-neon", name: "4 Neon", cents: photoCents(3, 15), note: "Most careful, for crowded photos." },
+      { id: "gemini-3.5-flash-lite", name: "3.5 Flash-Lite", note: "Cheapest. Fine for clear photos." },
+      { id: "gemini-4-hydrogen", name: "4 Hydrogen", note: "Reads small print well." },
+      { id: "gemini-4-neon", name: "4 Neon", note: "Most careful, for crowded photos." },
     ],
     recommended: "gemini-4-hydrogen",
     family: "gemini-",
@@ -117,7 +108,7 @@ export function provider(id: ProviderId): ProviderInfo {
 /**
  * The models a key can use, in the order offered. When it can use none of
  * these (the provider has moved on), the first few of its own of the same
- * family, without a price.
+ * family.
  */
 export function usable(info: ProviderInfo, available: string[]): ModelChoice[] {
   const offered = info.models.filter((m) => available.includes(m.id));
@@ -125,7 +116,7 @@ export function usable(info: ProviderInfo, available: string[]): ModelChoice[] {
   return available
     .filter((id) => id.startsWith(info.family))
     .slice(0, 3)
-    .map((id) => ({ id, name: id, cents: null, note: "" }));
+    .map((id) => ({ id, name: id, note: "" }));
 }
 
 /** The model to start with: the recommended one if it's usable, else the first. */

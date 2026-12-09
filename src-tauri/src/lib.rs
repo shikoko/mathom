@@ -2,6 +2,7 @@ mod assistant;
 mod commands;
 mod frame;
 mod look;
+mod platform;
 #[cfg(windows)]
 mod snap;
 mod updates;
@@ -74,6 +75,7 @@ pub fn run() {
             look::save_theme_file,
             look::open_theme_file,
             assistant::assistant,
+            assistant::key_store,
             assistant::ollama_status,
             assistant::ollama_download,
             assistant::ollama_stop_download,

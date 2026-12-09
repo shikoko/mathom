@@ -1,3 +1,5 @@
+import { os } from "./platform";
+
 /**
  * How the window is framed, which decides what the top bar has to do:
  *
@@ -13,9 +15,8 @@ export type Frame = "drawn" | "overlay" | "system";
 
 function detect(): Frame {
   if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return "system";
-  const agent = navigator.userAgent;
-  if (agent.includes("Windows")) return "drawn";
-  if (agent.includes("Macintosh")) return "overlay";
+  if (os === "windows") return "drawn";
+  if (os === "mac") return "overlay";
   return "system";
 }
 

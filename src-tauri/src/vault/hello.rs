@@ -91,24 +91,28 @@ mod imp {
             KeyCredentialManager::DeleteAsync(&HSTRING::from(CREDENTIAL)).and_then(|op| op.join());
     }
 
+    /// What Windows calls it, from `crate::platform`.
+    const HELLO: &str = crate::platform::DEVICE_UNLOCK.expect("Windows has a device unlock");
+
     fn failed(error: windows::core::Error) -> String {
-        format!("Windows Hello didn't work: {}", error.message())
+        format!("{HELLO} didn't work: {}", error.message())
     }
 
     fn check(status: KeyCredentialStatus) -> Result<(), String> {
-        let message = match status {
+        Err(match status {
             KeyCredentialStatus::Success => return Ok(()),
-            KeyCredentialStatus::UserCanceled => "Windows Hello was cancelled.",
-            KeyCredentialStatus::UserPrefersPassword => "Open it with your passphrase instead.",
-            KeyCredentialStatus::NotFound => {
-                "Windows Hello isn't set up for MATHOM any more. Open the vault with your passphrase, then turn it on again in Settings."
+            KeyCredentialStatus::UserCanceled => format!("{HELLO} was cancelled."),
+            KeyCredentialStatus::UserPrefersPassword => {
+                "Open it with your passphrase instead.".to_string()
             }
+            KeyCredentialStatus::NotFound => format!(
+                "{HELLO} isn't set up for MATHOM any more. Open the vault with your passphrase, then turn it on again in Settings."
+            ),
             KeyCredentialStatus::SecurityDeviceLocked => {
-                "Windows Hello is locked after too many tries. Use your passphrase."
+                format!("{HELLO} is locked after too many tries. Use your passphrase.")
             }
-            _ => "Windows Hello didn't work. Use your passphrase.",
-        };
-        Err(message.to_string())
+            _ => format!("{HELLO} didn't work. Use your passphrase."),
+        })
     }
 
     /// Windows opens Hello's dialog behind every other window when a desktop
@@ -160,7 +164,7 @@ mod imp {
     }
 
     pub fn secret(_create: bool) -> Result<Secret, String> {
-        Err("Windows Hello is only on Windows. Use your passphrase.".into())
+        Err("This computer opens the vault with your passphrase.".into())
     }
 
     pub fn forget() {}

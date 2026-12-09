@@ -10,6 +10,7 @@
   import Corners from "../components/Corners.svelte";
   import Icon from "../components/Icon.svelte";
   import { ago } from "../format";
+  import { os, words } from "../platform";
   import { go, paths, router } from "../router.svelte";
   import { THEMES, theme, themeName } from "../theme.svelte";
   import { customThemes, describe, fromFile, toFile } from "../theming/custom.svelte";
@@ -166,7 +167,10 @@
       return {
         tone: "quiet",
         title: "This copy doesn't update itself",
-        detail: "Development builds, and Linux copies that aren't the AppImage, are updated by installing a new version.",
+        detail:
+          os === "linux"
+            ? "Development builds, and copies that aren't the AppImage, are updated by installing a new version."
+            : "Development builds are updated by installing a new version.",
         action: null,
       };
     }
@@ -183,7 +187,7 @@
       return {
         tone: "new",
         title: `MATHOM ${available.version} is ready`,
-        detail: "It installs when you restart, or when you quit.",
+        detail: `It installs when you restart, or when you ${words.quit}.`,
         action: { label: "Restart now", run: () => updates.restart(), primary: true },
       };
     }

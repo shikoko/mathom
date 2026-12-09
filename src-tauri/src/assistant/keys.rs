@@ -1,8 +1,9 @@
-//! API keys for the assistant's providers. They're kept in the system's
-//! keychain (Keychain on macOS, Credential Manager on Windows, the Secret
-//! Service on Linux), never in the library. A computer with no keychain, like
-//! some Linux desktops, keeps them in a file in the data folder that only the
-//! person can read, and the Settings page says so.
+//! API keys for the assistant's providers. They're kept in the system's own
+//! store for secrets (the Keychain on macOS, Credential Manager on Windows,
+//! the Secret Service on Linux), never in the library. A computer without
+//! one, like a Linux desktop with no keyring running, keeps them in a file in
+//! the data folder that only the person can read. Settings says which, in
+//! the words for this system (`crate::platform`).
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -11,6 +12,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use super::Provider;
+use crate::platform::KEY_STORE;
 
 /// Debug builds keep their keys apart, like their library.
 const SERVICE: &str = if cfg!(debug_assertions) {
@@ -23,49 +25,61 @@ const SERVICE: &str = if cfg!(debug_assertions) {
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum Kept {
-    Keychain,
+    /// The system's store: Keychain, Credential Manager or the Secret Service.
+    /// Settings saved before it had this name call it "keychain".
+    #[serde(alias = "keychain")]
+    System,
+    /// `keys.json` in the data folder.
     File,
 }
 
-/// Puts a key in the keychain, or in the file when there's no keychain.
+/// Where a key saved now would go: the system's store if it answers, else the
+/// file. Asking for a key that isn't there shows no prompt on any system.
+pub fn would_keep() -> Kept {
+    match entry(PROBE).and_then(|e| e.get_password()) {
+        Err(keyring::Error::NoStorageAccess(_) | keyring::Error::PlatformFailure(_)) => Kept::File,
+        _ => Kept::System,
+    }
+}
+
+/// The name asked for by `would_keep`, which is never saved.
+const PROBE: &str = "probe";
+
+/// Puts a key in the system's store, or in the file when there's none.
 pub fn save(dir: &Path, provider: Provider, key: &str) -> Result<Kept, String> {
-    match entry(provider).and_then(|e| e.set_password(key)) {
+    match entry(provider.id()).and_then(|e| e.set_password(key)) {
         Ok(()) => {
             // An older copy in the file would win nothing, so take it out.
             let _ = write_file(dir, provider, None);
-            Ok(Kept::Keychain)
+            Ok(Kept::System)
         }
         Err(keyring::Error::NoStorageAccess(_) | keyring::Error::PlatformFailure(_)) => {
             write_file(dir, provider, Some(key)).map(|()| Kept::File)
         }
-        Err(e) => Err(format!(
-            "Couldn't save the key in your system's keychain: {e}"
-        )),
+        Err(e) => Err(format!("Couldn't save the key in {KEY_STORE}: {e}")),
     }
 }
 
 /// The saved key, from wherever it was kept.
 pub fn load(dir: &Path, provider: Provider, kept: Kept) -> Result<String, String> {
     match kept {
-        Kept::Keychain => entry(provider)
+        Kept::System => entry(provider.id())
             .and_then(|e| e.get_password())
-            .map_err(|e| format!("Couldn't read the key from your system's keychain: {e}")),
+            .map_err(|e| format!("Couldn't read the key from {KEY_STORE}: {e}")),
         Kept::File => read_file(dir)?
             .remove(provider.id())
             .ok_or_else(|| "The saved key is missing. Add it again in Settings.".to_string()),
     }
 }
 
-/// Takes a key out of the keychain and the file.
+/// Takes a key out of the system's store and the file.
 pub fn forget(dir: &Path, provider: Provider) -> Result<(), String> {
-    match entry(provider).and_then(|e| e.delete_credential()) {
+    match entry(provider.id()).and_then(|e| e.delete_credential()) {
         Ok(()) | Err(keyring::Error::NoEntry) => {}
-        // No keychain at all: the key can only be in the file.
+        // No store at all: the key can only be in the file.
         Err(keyring::Error::NoStorageAccess(_) | keyring::Error::PlatformFailure(_)) => {}
         Err(e) => {
-            return Err(format!(
-                "Couldn't remove the key from your system's keychain: {e}"
-            ));
+            return Err(format!("Couldn't remove the key from {KEY_STORE}: {e}"));
         }
     }
     write_file(dir, provider, None)
@@ -82,8 +96,8 @@ pub fn hint(key: &str) -> String {
     format!("{head}…{tail}")
 }
 
-fn entry(provider: Provider) -> keyring::Result<keyring::Entry> {
-    keyring::Entry::new(SERVICE, provider.id())
+fn entry(name: &str) -> keyring::Result<keyring::Entry> {
+    keyring::Entry::new(SERVICE, name)
 }
 
 fn file(dir: &Path) -> PathBuf {

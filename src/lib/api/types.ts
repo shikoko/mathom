@@ -211,10 +211,17 @@ export interface Gap {
 /** Where the assistant runs: on this computer through Ollama, or with a provider. */
 export type ProviderId = "ollama" | "anthropic" | "openai" | "gemini";
 
+/**
+ * Where a key is kept: the system's own store for secrets (Keychain,
+ * Credential Manager or the Secret Service), or a file in the data folder
+ * that only the person can read, on a computer without one.
+ */
+export type KeyStore = "system" | "file";
+
 /** A saved key: enough of it to tell it apart, and where it's kept. */
 export interface KeyInfo {
   hint: string;
-  kept: "keychain" | "file";
+  kept: KeyStore;
 }
 
 export interface AssistantSettings {
@@ -414,10 +421,12 @@ export interface Api {
   ollamaStopDownload(): Promise<void>;
   /** Checks a key for free without saving it; resolves with the models it can use. */
   checkKey(provider: ProviderId, key: string): Promise<string[]>;
-  /** Turns the assistant on, saving the key in the system's keychain when one is given. */
+  /** Where a key saved now would be kept. */
+  keyStore(): Promise<KeyStore>;
+  /** Turns the assistant on, saving the key in the system's store when one is given. */
   turnOnAssistant(provider: ProviderId, model: string, key?: string | null): Promise<AssistantSettings>;
   setAssistant(changes: { on?: boolean; model?: string }): Promise<AssistantSettings>;
-  /** Takes a provider's key out of the keychain; the assistant turns off if it used it. */
+  /** Takes a provider's key out of where it's kept; the assistant turns off if it used it. */
   forgetKey(provider: ProviderId): Promise<AssistantSettings>;
   /** Checks, for free, that the assistant can reach its model. */
   testAssistant(): Promise<AssistantTest>;

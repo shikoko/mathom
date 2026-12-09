@@ -72,6 +72,7 @@ export const tauriApi: Api = {
   },
   ollamaStopDownload: () => invoke("ollama_stop_download"),
   checkKey: (provider, key) => invoke("check_key", { provider, key }),
+  keyStore: () => invoke("key_store"),
   turnOnAssistant: (provider, model, key = null) => invoke("turn_on_assistant", { provider, model, key }),
   setAssistant: (changes) => invoke("set_assistant", { changes }),
   forgetKey: (provider) => invoke("forget_key", { provider }),
