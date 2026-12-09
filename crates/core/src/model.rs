@@ -93,8 +93,11 @@ pub struct Place {
     pub kind: PlaceKind,
     pub name: String,
     pub position: i64,
-    /// Rooms: where the room sits on the floor plan.
+    /// Rooms: where the room sits on the floor plan. For a room that isn't
+    /// a rectangle, the box around its outline.
     pub rect: Option<Rect>,
+    /// Rooms that aren't rectangles: their corners, in order around the room.
+    pub outline: Option<Vec<Point>>,
     /// Furniture: where it stands on the floor plan.
     pub pin: Option<Point>,
     /// Rooms: their colour on the plan, a swatch name from [`SWATCHES`] or
@@ -128,12 +131,16 @@ pub struct NewPlace {
 /// suits the theme, so they are stored by name, not as colours.
 pub const SWATCHES: &[&str] = &["rose", "amber", "lime", "teal", "blue", "violet"];
 
-/// Where a place sits on the floor plan: a rectangle for a room, a point for
-/// a piece of furniture.
+/// Where a place sits on the floor plan: a rectangle or an outline of
+/// corners for a room, a point for a piece of furniture.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlanInput {
     pub rect: Option<Rect>,
+    /// A room's corners, in order around it. Its rectangle becomes the box
+    /// around them, whatever `rect` says.
+    #[serde(default)]
+    pub outline: Option<Vec<Point>>,
     pub pin: Option<Point>,
 }
 

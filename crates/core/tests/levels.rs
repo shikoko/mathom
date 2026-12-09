@@ -228,6 +228,7 @@ fn rooms_and_furniture_move_on_the_plan() {
             &kitchen,
             PlanInput {
                 rect: Some(rect),
+                outline: None,
                 pin: None,
             },
         )
@@ -244,6 +245,7 @@ fn rooms_and_furniture_move_on_the_plan() {
         &kitchen,
         PlanInput {
             rect: Some(tiny),
+            outline: None,
             pin: None
         }
     )));
@@ -257,6 +259,7 @@ fn rooms_and_furniture_move_on_the_plan() {
         &kitchen,
         PlanInput {
             rect: Some(nowhere),
+            outline: None,
             pin: None
         }
     )));
@@ -271,6 +274,7 @@ fn rooms_and_furniture_move_on_the_plan() {
             &desk,
             PlanInput {
                 rect: None,
+                outline: None,
                 pin: Some(pin),
             },
         )
@@ -282,6 +286,7 @@ fn rooms_and_furniture_move_on_the_plan() {
         &camera_bag,
         PlanInput {
             rect: None,
+            outline: None,
             pin: Some(pin)
         }
     )));
@@ -289,4 +294,96 @@ fn rooms_and_furniture_move_on_the_plan() {
         store.set_place_plan("missing", PlanInput::default()),
         Err(Error::NotFound(_))
     ));
+}
+
+#[test]
+fn rooms_can_have_an_outline_of_corners() {
+    let (_dir, mut store) = sample();
+    let kitchen = find(&store, "Kitchen").id;
+    let corners = |pairs: &[(f64, f64)]| -> Vec<Point> {
+        pairs.iter().map(|&(x, y)| Point { x, y }).collect()
+    };
+    let l_shape = corners(&[
+        (0.0, 0.0),
+        (280.0, 0.0),
+        (280.0, 140.0),
+        (200.0, 140.0),
+        (200.0, 220.0),
+        (0.0, 220.0),
+    ]);
+    let saved = store
+        .set_place_plan(
+            &kitchen,
+            PlanInput {
+                rect: None,
+                outline: Some(l_shape.clone()),
+                pin: None,
+            },
+        )
+        .unwrap();
+    // The box around the corners stands in as the room's rectangle.
+    assert_eq!(
+        saved.rect,
+        Some(Rect {
+            x: 0.0,
+            y: 0.0,
+            w: 280.0,
+            h: 220.0
+        })
+    );
+    assert_eq!(saved.outline.as_ref(), Some(&l_shape));
+    assert_eq!(store.place(&kitchen).unwrap().outline, Some(l_shape));
+
+    // Angled walls are fine.
+    let slanted = corners(&[(0.0, 0.0), (200.0, 0.0), (260.0, 120.0), (0.0, 120.0)]);
+    let saved = store
+        .set_place_plan(
+            &kitchen,
+            PlanInput {
+                rect: None,
+                outline: Some(slanted.clone()),
+                pin: None,
+            },
+        )
+        .unwrap();
+    assert_eq!(saved.outline, Some(slanted));
+
+    for bad in [
+        corners(&[(0.0, 0.0), (100.0, 0.0)]),
+        corners(&[(0.0, 0.0), (100.0, 100.0), (100.0, 0.0), (0.0, 100.0)]),
+        corners(&[(0.0, 0.0), (5.0, 0.0), (5.0, 5.0), (0.0, 5.0)]),
+        corners(&[(0.0, 0.0), (f64::NAN, 0.0), (100.0, 100.0)]),
+    ] {
+        assert!(
+            invalid(store.set_place_plan(
+                &kitchen,
+                PlanInput {
+                    rect: None,
+                    outline: Some(bad.clone()),
+                    pin: None,
+                },
+            )),
+            "{bad:?} was accepted"
+        );
+    }
+
+    // Giving it a rectangle again makes it a plain rectangle.
+    let rect = Rect {
+        x: 300.0,
+        y: 20.0,
+        w: 160.0,
+        h: 120.0,
+    };
+    let saved = store
+        .set_place_plan(
+            &kitchen,
+            PlanInput {
+                rect: Some(rect),
+                outline: None,
+                pin: None,
+            },
+        )
+        .unwrap();
+    assert_eq!(saved.rect, Some(rect));
+    assert_eq!(saved.outline, None);
 }
