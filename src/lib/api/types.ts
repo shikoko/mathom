@@ -231,6 +231,21 @@ export interface AssistantSettings {
   keys: Partial<Record<ProviderId, KeyInfo>>;
 }
 
+/**
+ * AI apps on this computer, like Claude or Cursor, that read the library
+ * through MATHOM's MCP server: whether they may, and what starts the server.
+ */
+export interface AiApps {
+  on: boolean;
+  /** The program an AI app starts, and what it passes it. */
+  command: string;
+  args: string[];
+  /** Set only when the library isn't in the usual folder. */
+  env: Record<string, string>;
+  /** Why the command may stop working, when it might. */
+  warning: string | null;
+}
+
 export interface OllamaModel {
   name: string;
   /** Bytes on disk. */
@@ -430,6 +445,10 @@ export interface Api {
   forgetKey(provider: ProviderId): Promise<AssistantSettings>;
   /** Checks, for free, that the assistant can reach its model. */
   testAssistant(): Promise<AssistantTest>;
+
+  /** Whether AI apps like Claude may read the library, and how to connect one. */
+  aiApps(): Promise<AiApps>;
+  setAiApps(on: boolean): Promise<AiApps>;
 
   /** What waits in the inbox, oldest first. */
   scans(): Promise<Scan[]>;

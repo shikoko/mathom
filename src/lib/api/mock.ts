@@ -6,6 +6,7 @@ import sample from "../../../seed/sample.json";
 import { isCustom, isSwatch } from "../colours";
 import { boxAround, isSimple, polygonArea } from "../shape";
 import { words } from "../search-words";
+import { os } from "../platform";
 import { provider as providerInfo } from "../assistant/catalogue";
 import * as standIn from "./preview/scans";
 import receiptPhoto from "./preview/receipt.jpg";
@@ -15,6 +16,7 @@ import type {
   Gap,
   GapKind,
   HomeStats,
+  AiApps,
   AssistantSettings,
   Attachment,
   AttachmentKind,
@@ -374,6 +376,19 @@ const ai = {
   models: [{ name: "llama3.1:8b", size: 4.9e9, vision: false }],
   stop: false,
 };
+/** AI apps in the preview: off, with the path an installed copy would have. */
+const aiApps: AiApps = {
+  on: false,
+  command: {
+    mac: "/Applications/Mathom.app/Contents/MacOS/mathom",
+    windows: "C:\\Users\\you\\AppData\\Local\\Mathom\\mathom.exe",
+    linux: "/home/you/Applications/Mathom.AppImage",
+  }[os],
+  args: ["mcp"],
+  env: {},
+  warning: null,
+};
+
 const KEY_STARTS: Record<string, string> = { anthropic: "sk-ant-", openai: "sk-", gemini: "AIza" };
 
 /** Where the preview "keeps" keys: the system's store, or with `?keys=file` before the `#`, a file. */
@@ -1283,5 +1298,14 @@ export const mockApi: Api = {
   onVaultChanged(callback) {
     vault.listeners.add(callback);
     return () => vault.listeners.delete(callback);
+  },
+
+  async aiApps() {
+    return structuredClone(aiApps);
+  },
+
+  async setAiApps(on) {
+    aiApps.on = on;
+    return structuredClone(aiApps);
   },
 };
