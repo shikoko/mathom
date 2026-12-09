@@ -538,6 +538,83 @@ export function nameSpot(tile: Size, name: Size, grip = 14, pad = 2): NameSpot {
   return { x: w / 2, y: -grip - pad - name.h / 2, turned: false, above: true };
 }
 
+/** A name drawn on the house, as a box on screen, in pixels. */
+export interface Label {
+  id: string;
+  /** Its middle; for a name beside a pin, the middle of its left edge. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Beside a pin, to its right, rather than centred on its spot. */
+  side?: boolean;
+  /** Lower ranks are placed first and keep their spot. */
+  rank: number;
+  /** Can be left out when there's nowhere clear to put it. */
+  optional?: boolean;
+}
+
+/** How far a name moves off its own spot, and whether it's left out. */
+export interface LabelSpot {
+  dx: number;
+  dy: number;
+  hidden: boolean;
+}
+
+/**
+ * Keeps names on the house from covering each other, or the pins in
+ * `blocked`. The most important go first and keep their spot; each one
+ * after tries its own spot, then above or below it (a name beside a pin
+ * also tries the pin's other side), and takes the first that's clear. One
+ * with nowhere clear stays put, or is left out if it's optional.
+ */
+export function declutter(labels: Label[], blocked: Rect[] = [], gap = 3): Map<string, LabelSpot> {
+  const placed: Rect[] = [...blocked];
+  const out = new Map<string, LabelSpot>();
+  const boxAt = (l: Label, dx: number, dy: number): Rect => ({
+    x: (l.side ? l.x : l.x - l.w / 2) + dx,
+    y: l.y - l.h / 2 + dy,
+    w: l.w,
+    h: l.h,
+  });
+  const clear = (box: Rect) =>
+    placed.every(
+      (p) =>
+        box.x + box.w + gap <= p.x || p.x + p.w + gap <= box.x || box.y + box.h + gap <= p.y || p.y + p.h + gap <= box.y,
+    );
+  const order = labels.map((l, i) => ({ l, i })).sort((a, b) => a.l.rank - b.l.rank || a.i - b.i);
+  for (const { l } of order) {
+    const step = l.h + gap;
+    const tries: [number, number][] = l.side
+      ? [
+          [0, 0],
+          [-(l.w + 20), 0],
+          [0, -step],
+          [0, step],
+          [-(l.w + 20), -step],
+          [-(l.w + 20), step],
+        ]
+      : [
+          [0, 0],
+          [0, -step],
+          [0, step],
+          [0, -2 * step],
+          [0, 2 * step],
+        ];
+    const spot = tries.find(([dx, dy]) => clear(boxAt(l, dx, dy)));
+    if (spot) {
+      placed.push(boxAt(l, ...spot));
+      out.set(l.id, { dx: spot[0], dy: spot[1], hidden: false });
+    } else if (l.optional) {
+      out.set(l.id, { dx: 0, dy: 0, hidden: true });
+    } else {
+      placed.push(boxAt(l, 0, 0));
+      out.set(l.id, { dx: 0, dy: 0, hidden: false });
+    }
+  }
+  return out;
+}
+
 /** Where a new room goes: to the right of the others, lined up with the top. */
 export function freeSpot(rooms: RoomShape[], size = NEW_ROOM): Rect {
   const area = bounds(rooms);

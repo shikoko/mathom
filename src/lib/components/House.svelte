@@ -32,6 +32,7 @@
     clampToRoom,
     contains,
     cornersOf,
+    declutter,
     facingWalls,
     focusArea,
     footprint,
@@ -50,6 +51,8 @@
     type Footprint,
     type Guide,
     type Handle,
+    type Label,
+    type LabelSpot,
     type Orbit,
     union,
     type RoomShape,
@@ -80,7 +83,7 @@
     pins?: HousePin[];
     /** Which room names to show; with `onpick` they become buttons. */
     labels?: "all" | "raised" | "none";
-    /** The room the camera moves in on. */
+    /** The room the camera moves in on, or a zone, which it moves in closer on. */
     focus?: string | null;
     onpick?: (roomId: string) => void;
     /** Makes the furniture names in the room in focus buttons. */
@@ -133,6 +136,8 @@
   const INSET = 4;
   /** A zone's outline sits this far in from its own edges, inside the room's floor. */
   const ZONE_INSET = INSET + 5;
+  /** How much closer than the whole house the camera may come on a zone in focus. */
+  const ZONE_ZOOM = 4;
   /** Let go this many pixels short of another room's edge, a room is pulled onto it. */
   const MAGNET = 6;
   const PAD = 24;
@@ -233,9 +238,14 @@
     const held = untrack(() => editArea);
     editArea = !held ? want : contains(held, grow(whole, 16)) ? held : union(held, want);
   });
+  /** A zone in focus, which the camera moves in closer on than on a room. */
+  const focusZone = $derived(focus ? (zones.find((z) => z.id === focus) ?? null) : null);
+  /** The room in focus: the one asked for, or the one around the zone asked for. */
+  const focusRoom = $derived(focusZone ? focusZone.roomId : focus);
   const area = $derived.by(() => {
     if (editing) return editArea ?? grow(whole, 60);
-    const room = focus ? rooms.find((r) => r.id === focus) : undefined;
+    if (focusZone) return focusArea(focusZone.rect, whole, ZONE_ZOOM);
+    const room = focusRoom ? rooms.find((r) => r.id === focusRoom) : undefined;
     return room ? focusArea(room.rect, whole) : whole;
   });
   const shot = () => ({ flat: editing ? 1 : 0, ...area });
@@ -465,7 +475,7 @@
       ? shownZones
       : labels === "none"
         ? []
-        : shownZones.filter((z) => z.roomId === focus || raised.includes(z.id)),
+        : shownZones.filter((z) => z.roomId === focusRoom || raised.includes(z.id)),
   );
 
   /** Where a zone's name goes: tucked into its top corner on the plan, in its middle on the house. */
@@ -482,8 +492,67 @@
 
   /** Furniture names shown beside their pins. */
   const pinLabels = $derived(
-    placedPins.filter((pin) => pin.name && pin.roomId === (editing ? selected : focus)),
+    placedPins.filter((pin) => pin.name && pin.roomId === (editing ? selected : focusRoom)),
   );
+
+  // Names on the house step aside for each other, so a room's name, its
+  // zones' and its furniture's never pile up: what the screen is about keeps
+  // its spot, then zones, then furniture, then the room's own name, then the
+  // rooms around it, which are left out when there's no room for them. Spots
+  // are worked out where the camera is headed, so names don't hop about
+  // while it moves.
+
+  /** How wide each name is drawn on the house, by kind and id. */
+  let labelWidths = $state<Record<string, number>>({});
+  const measured = (key: string) => (w: number | null | undefined) => {
+    if (w && labelWidths[key] !== w) labelWidths[key] = w;
+  };
+
+  const restView = $derived(projector(camera.target.flat, app.orbit.target));
+  const restBox = $derived(frame(cameraBox(camera.target, restView, LIFT, THICK), { w: width, h: height }, PAD));
+  function restScreen(x: number, y: number, z = 0) {
+    const [sx, sy] = restView.project(x, y, z);
+    return { left: ((sx - restBox.x) / restBox.w) * width, top: ((sy - restBox.y) / restBox.h) * height };
+  }
+  const restLift = (id: string) => (nowUp.includes(id) ? LIFT : 0);
+
+  const spots = $derived.by((): Map<string, LabelSpot> => {
+    if (editing || width === 0) return new Map();
+    const boxes: Label[] = [];
+    for (const zone of visibleZones) {
+      const floor = floorOf(zone, ZONE_INSET);
+      const at = zone.outline ? middleOf(floor) : { x: zone.rect.x + zone.rect.w / 2, y: zone.rect.y + zone.rect.h / 2 };
+      const { left, top } = restScreen(at.x, at.y, restLift(zone.roomId) + 10);
+      const key = `zone:${zone.id}`;
+      const w = labelWidths[key] ?? zone.name.length * 7.4 + 12;
+      boxes.push({ id: key, x: left, y: top, w, h: 18, rank: raised.includes(zone.id) ? 0 : 1 });
+    }
+    for (const pin of pinLabels) {
+      const { left, top } = restScreen(pin.x, pin.y, restLift(pin.roomId));
+      const key = `pin:${pin.id}`;
+      const w = labelWidths[key] ?? (pin.name?.length ?? 0) * 6.2 + 12;
+      boxes.push({ id: key, x: left + 10, y: top, w, h: 20, side: true, rank: pin.on ? 0 : 2, optional: !pin.on });
+    }
+    for (const room of visibleLabels) {
+      const at = middle(room);
+      const { left, top } = restScreen(at.x, at.y, restLift(room.id) + 10);
+      const key = `room:${room.id}`;
+      const w = labelWidths[key] ?? room.name.length * 6.8 + 16;
+      const own = room.id === focusRoom;
+      const rank = own && raised.includes(room.id) ? 0 : own ? 3 : 4;
+      boxes.push({ id: key, x: left, y: top, w, h: 24, rank, optional: !!focusRoom && !own });
+    }
+    // The pins in view up close, and the lit ones, so no name covers one.
+    const dots = placedPins
+      .filter((pin) => pin.roomId === focusRoom || pin.on)
+      .map((pin) => {
+        const { left, top } = restScreen(pin.x, pin.y, restLift(pin.roomId));
+        return { x: left - 6, y: top - 6, w: 12, h: 12 };
+      });
+    return declutter(boxes, dots);
+  });
+  const NO_SPOT: LabelSpot = { dx: 0, dy: 0, hidden: false };
+  const spotOf = (key: string) => spots.get(key) ?? NO_SPOT;
 
   // Outside the editor, dragging turns the house round (sideways) and tips
   // it towards you or away (up and down). A tap still picks a room.
@@ -924,7 +993,7 @@
 
 <svelte:window onkeydown={nudge} onkeydowncapture={cornerKeys} />
 
-<div class="house" class:editing class:focused={!!focus && !editing} bind:clientWidth={width} bind:clientHeight={height}>
+<div class="house" class:editing class:focused={!!focusRoom && !editing} bind:clientWidth={width} bind:clientHeight={height}>
   {#if width > 0}
     <!-- Room names below are the keyboard-reachable controls; clicking a tile is a shortcut. -->
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -1004,7 +1073,7 @@
           class:bad
           class:hit
           class:tinted={!!hue}
-          class:dim={!editing && !!focus && focus !== room.id}
+          class:dim={!editing && !!focusRoom && focusRoom !== room.id}
           style:--room={hue}
           data-room={room.id}
         >
@@ -1081,34 +1150,42 @@
     {#each visibleLabels as room (room.id)}
       {@const at = labelAt(room)}
       {@const up = editing ? room.id === selected : raised.includes(room.id)}
+      {@const spot = spotOf(`room:${room.id}`)}
       {#if onpick && !editing}
         <button
           class="name"
           class:up
-          class:dim={!!focus && focus !== room.id}
+          class:dim={!!focusRoom && focusRoom !== room.id}
+          class:tucked={spot.hidden}
           style:left="{at.left}px"
           style:top="{at.top}px"
+          style:translate="{spot.dx}px {spot.dy}px"
           style:--morph-name="room-{room.id}"
-          aria-pressed={focus ? focus === room.id : up}
+          aria-pressed={focusRoom ? focusRoom === room.id : up}
+          bind:offsetWidth={null, measured(`room:${room.id}`)}
           onclick={() => onpick(room.id)}>{room.name}</button
         >
       {:else}
         {@const held = drag?.kind === "room" && drag.id === room.id ? drag : null}
         {@const warn = !!held && stuck(held)}
         {@const spot = editing ? nameAt(room, warn) : { ...at, turned: false }}
+        {@const aside = editing ? NO_SPOT : spotOf(`room:${room.id}`)}
         <span
           class="name"
           class:up
           class:bad={warn}
           class:still={editing}
           class:turned={spot.turned}
+          class:tucked={aside.hidden}
           style:left="{spot.left}px"
           style:top="{spot.top}px"
+          style:translate={editing ? undefined : `${aside.dx}px ${aside.dy}px`}
           style:--morph-name="room-{room.id}"
           bind:offsetWidth={
             null,
             (w) => {
               if (w && !warn) nameWidths[room.id] = w;
+              if (!editing) measured(`room:${room.id}`)(w);
             }
           }>{held && warn ? warning(held) : room.name}</span
         >
@@ -1120,13 +1197,17 @@
       {@const warn = !!held && stuck(held)}
       {@const on = editing ? zone.id === selected : raised.includes(zone.id)}
       {@const at = zoneNameAt(zone)}
+      {@const aside = editing ? NO_SPOT : spotOf(`zone:${zone.id}`)}
       {#if onzonepick && !editing}
         <button
           class="zone-name"
           class:on
+          class:tucked={aside.hidden}
           style:left="{at.left}px"
           style:top="{at.top}px"
+          style:translate="{aside.dx}px {aside.dy}px"
           aria-pressed={on}
+          bind:offsetWidth={null, measured(`zone:${zone.id}`)}
           onclick={() => onzonepick(zone.id)}>{zone.name}</button
         >
       {:else}
@@ -1135,25 +1216,41 @@
           class:on
           class:bad={warn}
           class:corner={at.corner}
+          class:tucked={aside.hidden}
           style:left="{at.left}px"
-          style:top="{at.top}px">{held && warn ? warning(held) : zone.name}</span
+          style:top="{at.top}px"
+          style:translate={editing ? undefined : `${aside.dx}px ${aside.dy}px`}
+          bind:offsetWidth={null, (w) => !editing && measured(`zone:${zone.id}`)(w)}
+          >{held && warn ? warning(held) : zone.name}</span
         >
       {/if}
     {/each}
 
     {#each pinLabels as pin (pin.id)}
       {@const at = screen(pin.x, pin.y, lift(pin.roomId))}
+      {@const aside = editing ? NO_SPOT : spotOf(`pin:${pin.id}`)}
       {#if onpinpick && !editing}
         <button
           class="pin-name"
           class:on={pin.on}
+          class:tucked={aside.hidden}
           aria-pressed={!!pin.on}
           style:left="{at.left}px"
           style:top="{at.top}px"
+          style:translate="{aside.dx}px {aside.dy}px"
+          bind:offsetWidth={null, measured(`pin:${pin.id}`)}
           onclick={() => onpinpick(pin.id)}>{pin.name}</button
         >
       {:else if pin.href && !editing}
-        <a class="pin-name" href={pin.href} style:left="{at.left}px" style:top="{at.top}px">{pin.name}</a>
+        <a
+          class="pin-name"
+          class:tucked={aside.hidden}
+          href={pin.href}
+          style:left="{at.left}px"
+          style:top="{at.top}px"
+          style:translate="{aside.dx}px {aside.dy}px"
+          bind:offsetWidth={null, measured(`pin:${pin.id}`)}>{pin.name}</a
+        >
       {:else}
         <span class="pin-name still" style:left="{at.left}px" style:top="{at.top}px">{pin.name}</span>
       {/if}
@@ -1439,6 +1536,18 @@
 
   .name.dim {
     opacity: 0.5;
+  }
+
+  /* A name that steps aside for another eases there; one with nowhere clear to go fades out. */
+  .house:not(.editing) :is(.name, .zone-name, .pin-name) {
+    transition-property: opacity, background, translate, visibility;
+    transition-duration: 0.4s, 0.2s, 0.25s, 0.25s;
+    transition-timing-function: ease;
+  }
+
+  .tucked {
+    opacity: 0;
+    visibility: hidden;
   }
 
   /* When the house moves to another screen (see motion.ts), each room's name
