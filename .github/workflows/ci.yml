@@ -1,27 +1,43 @@
 name: CI
 
+# Every pull request is checked, and so is each merge into develop, as merged: a pull request
+# is merged straight after it's rebased onto develop, so this is what catches two pull
+# requests that each passed but don't work together. It also keeps develop's build caches,
+# which pull requests start from, up to date.
+#
+# Every job runs on GitHub's standard runners, which are free for public repositories.
 on:
   push:
-    branches: [main]
+    branches: [develop, main]
   pull_request:
-  # develop calls this from develop.yml when its caches need refreshing.
-  workflow_call:
+  workflow_dispatch:
 
+# A pull request's newer push cancels the run of the one before; a merge's run is its own.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
   web:
     name: Web UI
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
+      # A workflow's scripts are only read when their step runs, some only for a beta or a
+      # release: a mistake in one is found here instead.
+      - name: Workflow scripts
+        run: |
+          python3 -c 'import yaml' 2>/dev/null || python3 -m pip install --quiet --break-system-packages pyyaml
+          python3 .github/scripts/check-workflows.py
       - run: pnpm install --frozen-lockfile
       - name: Type check
         run: pnpm check
@@ -30,20 +46,33 @@ jobs:
       - name: Build
         run: pnpm build
 
+  # The Rust side on each system MATHOM runs on: the window frame, paths and the file system
+  # behave differently on each.
   rust:
+    # Named by GitHub from its one matrix value: "Rust (Linux)" and so on.
     name: Rust
-    runs-on: ubuntu-24.04
+    runs-on: ${{ fromJSON('{"Linux":"ubuntu-24.04","macOS":"macos-latest","Windows":"windows-latest"}')[matrix.system] }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [Linux, macOS, Windows]
+    defaults:
+      run:
+        shell: bash
     steps:
-      - uses: actions/checkout@v6
-      - name: Install Tauri's Linux dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+      - uses: actions/checkout@v7
+      - name: Linux libraries
+        if: runner.os == 'Linux'
+        timeout-minutes: 20
+        # With retries, and another mirror if Ubuntu's on Azure can't be reached.
+        run: .github/scripts/linux-libraries.sh
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
+      - uses: swatinem/rust-cache@v2
       - name: Format
+        if: runner.os == 'Linux'
         run: cargo fmt --all --check
       # The desktop crate embeds the built UI, so it needs the folder to exist.
       - run: mkdir -p dist
