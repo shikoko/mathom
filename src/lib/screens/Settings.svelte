@@ -9,7 +9,7 @@
   import { assistant } from "../assistant/assistant.svelte";
   import Corners from "../components/Corners.svelte";
   import { ago } from "../format";
-  import { paths } from "../router.svelte";
+  import { go, paths, router } from "../router.svelte";
   import { THEMES, theme } from "../theme.svelte";
   import { isBeta, updates } from "../updates.svelte";
 
@@ -73,6 +73,21 @@
       void updates.check();
     }
   });
+
+  /** Back to the screen Settings was opened from. */
+  function close() {
+    go(router.beforeSettings);
+  }
+
+  // The top bar's close button, and Escape, leave Settings.
+  onMount(() => app.offerClose("Close settings", close));
+
+  function onkeydown(event: KeyboardEvent) {
+    if (event.key !== "Escape" || event.defaultPrevented) return;
+    if ((event.target as HTMLElement).closest("input:not([type=checkbox]), textarea, select")) return;
+    event.preventDefault();
+    close();
+  }
 
   type Action = { label: string; run: () => unknown; primary?: boolean };
 
@@ -141,6 +156,8 @@
     },
   ]);
 </script>
+
+<svelte:window {onkeydown} />
 
 <div class="screen">
   <aside class="side">

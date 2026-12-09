@@ -3,6 +3,13 @@ import { Tween } from "svelte/motion";
 import { api, errorMessage } from "./api";
 import { DEFAULT_ORBIT, type Orbit, wrapAngle } from "./plan";
 
+/** Closes the screen or mode that's open, like Settings or the plan editor. */
+export interface Closer {
+  /** What closing does, like "Close settings". */
+  label: string;
+  close: () => void;
+}
+
 export interface Toast {
   id: number;
   text: string;
@@ -17,8 +24,10 @@ class AppState {
   homeRoom = $state<string | null>(null);
   /** The level the home screen shows, for homes with more than one. */
   homeLevel = $state<string | null>(null);
-  /** The floor plan is open for editing, so the top bar's search and Add item step back. */
+  /** The floor plan is open for editing, so the shortcuts for search and Add item are off. */
   editingPlan = $state(false);
+  /** What the top bar's close button closes, while a screen or mode offers one. */
+  closer = $state.raw<Closer | null>(null);
   /** How the house is turned. Every view of the house shares it, for as long as the app is open. */
   readonly orbit = new Tween<Orbit>({ ...DEFAULT_ORBIT }, { duration: 0 });
   readonly preview = api.preview;
@@ -35,6 +44,19 @@ class AppState {
     const { spin } = this.orbit.current;
     const back = { spin: spin + wrapAngle(DEFAULT_ORBIT.spin - spin), tilt: DEFAULT_ORBIT.tilt };
     void this.orbit.set(back, { duration: 600, easing: cubicInOut });
+  }
+
+  /**
+   * Puts a close button in the top bar that runs `close`, for a screen or
+   * mode you leave when you're done with it. The returned function takes it
+   * away again, unless something else has offered one since.
+   */
+  offerClose(label: string, close: () => void): () => void {
+    const closer = { label, close };
+    this.closer = closer;
+    return () => {
+      if (this.closer === closer) this.closer = null;
+    };
   }
 
   changed() {
