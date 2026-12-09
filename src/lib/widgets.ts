@@ -249,3 +249,115 @@ export function checkBoard(saved: unknown): Widget[] {
   if (!board.some((w) => w.kind === "house")) return DEFAULT_BOARD.map((w) => ({ ...w }));
   return board;
 }
+
+// Making room. When there's no free spot for a new widget, it can still go
+// where others are: each widget it lands on makes way, shrinking to the
+// biggest part of itself left clear if that's still a size it allows, and
+// otherwise going back to the gallery. The house can only shrink.
+
+/** A board with room made for one more widget, and what that cost the others. */
+export interface Way {
+  kind: WidgetKind;
+  at: Cells;
+  /** The whole board with the new widget on it. */
+  widgets: Widget[];
+  /** Widgets that get smaller to make room. */
+  shrunk: WidgetKind[];
+  /** Widgets that go back to the gallery. */
+  removed: WidgetKind[];
+  /** Cells the other widgets give up. */
+  lost: number;
+}
+
+function overlapArea(a: Cells, b: Cells): number {
+  const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+  const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+  return w > 0 && h > 0 ? w * h : 0;
+}
+
+/** The biggest part of `c` that stays clear of `block` and is still at least `min`. */
+export function shrinkClear(c: Cells, block: Cells, min: { w: number; h: number }): Cells | null {
+  const parts: Cells[] = [
+    { x: c.x, y: c.y, w: block.x - c.x, h: c.h },
+    { x: block.x + block.w, y: c.y, w: c.x + c.w - (block.x + block.w), h: c.h },
+    { x: c.x, y: c.y, w: c.w, h: block.y - c.y },
+    { x: c.x, y: block.y + block.h, w: c.w, h: c.y + c.h - (block.y + block.h) },
+  ].filter((p) => p.w >= min.w && p.h >= min.h);
+  parts.sort((a, b) => b.w * b.h - a.w * a.h);
+  return parts[0] ?? null;
+}
+
+/** Puts `kind` at `at` and has whatever it lands on make way. Null where the house can't. */
+export function makeWay(kind: WidgetKind, at: Cells, widgets: Widget[]): Way | null {
+  if (!onBoard(at)) return null;
+  const out: Widget[] = [];
+  const shrunk: WidgetKind[] = [];
+  const removed: WidgetKind[] = [];
+  let lost = 0;
+  for (const w of widgets) {
+    if (w.kind === kind) continue;
+    if (!overlaps(w, at)) {
+      out.push({ ...w });
+      continue;
+    }
+    const part = shrinkClear(w, at, WIDGETS[w.kind].min);
+    if (part) {
+      out.push({ kind: w.kind, ...part });
+      shrunk.push(w.kind);
+      lost += w.w * w.h - part.w * part.h;
+    } else if (w.kind === "house") {
+      return null;
+    } else {
+      removed.push(w.kind);
+      lost += w.w * w.h;
+    }
+  }
+  out.push({ kind, ...at });
+  return { kind, at, widgets: out, shrunk, removed, lost };
+}
+
+/**
+ * What a way costs, so the cheapest can be offered first. Sending a widget
+ * back costs most, then leaving holes nothing fills, then making the house
+ * smaller, then the new widget being smaller than usual, then every cell
+ * and every widget the others give up.
+ */
+export function cost(way: Way, widgets: Widget[]): number {
+  const { size } = WIDGETS[way.kind];
+  const area = way.at.w * way.at.h;
+  const taken = widgets.reduce((n, w) => n + (w.kind === way.kind ? 0 : overlapArea(w, way.at)), 0);
+  const holes = Math.max(0, way.lost - taken);
+  const before = widgets.find((w) => w.kind === "house");
+  const after = way.widgets.find((w) => w.kind === "house");
+  const house = before && after ? before.w * before.h - after.w * after.h : 0;
+  const usual = size.w * size.h;
+  return (
+    way.removed.length * 10000 +
+    holes * 3 +
+    house * 2 +
+    Math.max(0, usual - area) * 4 +
+    Math.abs(usual - area) * 0.5 +
+    way.lost +
+    way.shrunk.length * 2
+  );
+}
+
+/** The cheapest way to put `kind` on the board, at any size it allows. Null when there's none. */
+export function bestWay(kind: WidgetKind, widgets: Widget[]): Way | null {
+  const { min, max } = WIDGETS[kind];
+  let best: Way | null = null;
+  let bestCost = Infinity;
+  for (let w = max.w; w >= min.w; w--) {
+    for (let h = max.h; h >= min.h; h--) {
+      for (let y = 0; y + h <= ROWS; y++) {
+        for (let x = 0; x + w <= COLS; x++) {
+          const way = makeWay(kind, { x, y, w, h }, widgets);
+          if (!way) continue;
+          const c = cost(way, widgets);
+          if (c < bestCost) [best, bestCost] = [way, c];
+        }
+      }
+    }
+  }
+  return best;
+}

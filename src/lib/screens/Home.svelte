@@ -2,7 +2,7 @@
   import { tick } from "svelte";
   import { cubicOut } from "svelte/easing";
   import { fade, scale } from "svelte/transition";
-  import { board } from "../board.svelte";
+  import { board, sayWay } from "../board.svelte";
   import {
     api,
     type HomeStats,
@@ -45,11 +45,15 @@
     DEFAULT_BOARD,
     ROWS,
     WIDGETS,
+    bestWay,
     fits,
+    makeWay,
     moveCells,
     resizeCells,
+    shrinkClear,
     type Cells,
     type Corner,
+    type Way,
     type Widget,
     type WidgetKind,
   } from "../widgets";
@@ -137,6 +141,11 @@
     board.arranging = false;
   });
 
+  // Undo for the room made for a widget lasts while arranging.
+  $effect(() => {
+    if (!board.arranging) board.madeRoom = null;
+  });
+
   function startGrab(event: PointerEvent, widget: Widget, corner: Corner | null) {
     if (!board.arranging || event.button !== 0) return;
     if (!corner && (event.target as HTMLElement).closest("button")) return;
@@ -209,6 +218,20 @@
     y: number;
     to: Cells | null;
     ok: boolean;
+    /** Over other widgets: how they'd make way for it. */
+    way: Way | null;
+  }
+
+  /**
+   * A widget added from the gallery while Home is full: room is made for it
+   * where that costs least, by shrinking what can shrink (see bestWay). The
+   * gallery goes first, so the board can be seen making room.
+   */
+  function makeRoomFor(kind: WidgetKind) {
+    const way = bestWay(kind, board.widgets);
+    if (!way) return app.toast(`${WIDGETS[kind].name} won't fit on Home, even with everything else smaller.`);
+    gallery = false;
+    setTimeout(() => board.makeRoom(way), 240);
   }
   let incoming = $state<Incoming | null>(null);
   let boardEl = $state<HTMLElement>();
@@ -218,7 +241,7 @@
 
   function bring(kind: WidgetKind, event: PointerEvent) {
     gallery = false;
-    incoming = { kind, x: event.clientX, y: event.clientY, to: null, ok: false };
+    incoming = { kind, x: event.clientX, y: event.clientY, to: null, ok: false, way: null };
     follow(event);
   }
 
@@ -235,23 +258,46 @@
     const to = moveCells({ x: 0, y: 0, w, h }, Math.round(left / (cellW + GAP)), Math.round(top / (cellH + GAP)));
     incoming.to = over ? to : null;
     incoming.ok = over && fits(to, board.widgets);
+    // Over other widgets, they make way for it when it's dropped.
+    incoming.way = over && !incoming.ok ? makeWay(incoming.kind, to, board.widgets) : null;
   }
 
   function land() {
     if (!incoming) return;
-    const { kind, to, ok } = incoming;
+    const { kind, to, ok, way } = incoming;
     incoming = null;
     // Dropped where it can't go: back to the gallery to try again.
-    if (ok && to) board.add(kind, to);
+    if (way) board.makeRoom(way);
+    else if (ok && to) board.add(kind, to);
     else gallery = true;
   }
 
   /** Where a held widget will land, lit in the accent, or in red where it can't. */
   const landing = $derived.by(() => {
     if (grab) return { box: boxOf(grab.to), ok: grab.ok };
-    if (incoming?.to) return { box: boxOf(incoming.to), ok: incoming.ok };
+    if (incoming?.to) return { box: boxOf(incoming.to), ok: incoming.ok || !!incoming.way };
     return null;
   });
+
+  /** How the others would make way for a widget dragged over them. */
+  const way = $derived(incoming?.way ?? null);
+  /** Widgets that would go back to the gallery: still shown, fading, where they are. */
+  const going = $derived(new Set(way?.removed ?? []));
+  /** The board as drawn: as it would be with the dragged widget dropped. */
+  const shown = $derived.by((): Widget[] => {
+    if (onboarding) return [startingHouse];
+    if (!way) return board.widgets;
+    return [...way.widgets.filter((w) => w.kind !== way.kind), ...board.widgets.filter((w) => going.has(w.kind))];
+  });
+
+  /** Where a widget that's going says so: the middle of the part of it still showing. */
+  function tagIn(widget: Widget): { left: number; top: number } | null {
+    const seen = incoming?.to ? shrinkClear(widget, incoming.to, { w: 1, h: 1 }) : widget;
+    if (!seen) return null;
+    const tile = boxOf(widget);
+    const part = boxOf(seen);
+    return { left: part.left - tile.left + part.width / 2, top: part.top - tile.top + part.height / 2 };
+  }
 
   function startArranging() {
     app.homeRoom = null;
@@ -793,7 +839,7 @@
         ></div>
       {/if}
 
-      {#each onboarding ? [startingHouse] : board.widgets as widget (widget.kind)}
+      {#each shown as widget (widget.kind)}
         {#if !editing || widget.kind === "house"}
           {@const box = boxFor(widget)}
           <!-- While arranging, a widget is a thing you pick up: it takes focus,
@@ -802,6 +848,8 @@
           <section
             class="tile kind-{widget.kind}"
             class:held={grab?.kind === widget.kind}
+            class:going={going.has(widget.kind)}
+            class:giving={!!way?.shrunk.includes(widget.kind)}
             class:card={widget.kind !== "house"}
             style:left="{box.left}px"
             style:top="{box.top}px"
@@ -821,6 +869,17 @@
               {@render houseTile()}
             {:else}
               <div class="content">{@render widgetBody(widget.kind, box)}</div>
+            {/if}
+            {#if going.has(widget.kind)}
+              {@const tag = tagIn(widget)}
+              {#if tag}
+                <span
+                  class="going-tag label"
+                  style:left="{tag.left}px"
+                  style:top="{tag.top}px"
+                  transition:fade={{ duration: 120 }}><Icon name="close" size={11} stroke={2.4} />Back to the gallery</span
+                >
+              {/if}
             {/if}
             {#if board.arranging}
               {#if widget.kind !== "house"}
@@ -1030,10 +1089,21 @@
       </div>
     {:else if board.arranging}
       <div class="toolbar">
-        <p class="hint">
-          Drag widgets to move them, and their corners to resize them. They snap to the grid and can't overlap. Arrow
-          keys move the focused one; with {keyName("shift")} they resize it.
-        </p>
+        {#if incoming?.way}
+          <p class="hint now" role="status">
+            <strong>{WIDGETS[incoming.kind].name}</strong> goes here. {sayWay(incoming.way, false)}
+          </p>
+        {:else if board.madeRoom}
+          <p class="hint now" role="status">
+            Made room for <strong>{WIDGETS[board.madeRoom.way.kind].name}</strong>. {sayWay(board.madeRoom.way)}
+            <button class="undo" onclick={() => board.undoRoom()}>Undo</button>
+          </p>
+        {:else}
+          <p class="hint">
+            Drag widgets to move them, and their corners to resize them. They snap to the grid and can't overlap. Arrow
+            keys move the focused one; with {keyName("shift")} they resize it.
+          </p>
+        {/if}
         <button class="btn" onclick={() => board.reset()}>Reset</button>
         <button class="btn" onclick={() => (gallery = true)}><Icon name="plus" />Add widget</button>
         <button class="btn primary" onclick={() => (board.arranging = false)}>Done</button>
@@ -1043,7 +1113,7 @@
 </div>
 
 {#if gallery}
-  <WidgetGallery onclose={() => (gallery = false)} ondrag={bring} preview={widgetBody} />
+  <WidgetGallery onclose={() => (gallery = false)} ondrag={bring} onfull={makeRoomFor} preview={widgetBody} />
 {/if}
 
 {#if incoming && incomingBox}
@@ -1352,6 +1422,36 @@
   .slots {
     position: absolute;
     inset: 0;
+  }
+
+  /* A widget dragged over others: what would go back to the gallery fades
+     to red where it is, and what would get smaller lifts a shade. */
+  .tile.going {
+    background: color-mix(in srgb, var(--danger) 12%, var(--surface-2));
+  }
+
+  .tile.going .content {
+    opacity: 0.28;
+    filter: grayscale(1);
+  }
+
+  .tile.giving:not(.kind-house) {
+    background: var(--surface-3);
+  }
+
+  /* In the part of the widget still showing, above the one that's coming. */
+  .going-tag {
+    position: absolute;
+    z-index: 6;
+    translate: -50% -50%;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 9px;
+    border-radius: var(--radius);
+    background: var(--surface-4);
+    color: var(--danger);
+    white-space: nowrap;
   }
 
   .slot {
@@ -1705,6 +1805,26 @@
 
   .arranging .toolbar {
     justify-content: flex-end;
+  }
+
+  .toolbar .hint.now {
+    color: var(--text);
+  }
+
+  .undo {
+    margin-left: 4px;
+    padding: 2px 6px;
+    border: 0;
+    border-radius: var(--radius-s);
+    background: transparent;
+    color: var(--accent);
+    font: inherit;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  .undo:hover {
+    background: var(--surface-3);
   }
 
   .arranging .toolbar .hint {

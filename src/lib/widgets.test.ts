@@ -4,13 +4,17 @@ import {
   DEFAULT_BOARD,
   ROWS,
   WIDGETS,
+  bestWay,
   checkBoard,
   firstFree,
   fits,
+  makeWay,
   moveCells,
   overlaps,
   resizeCells,
+  shrinkClear,
   spotFor,
+  type Widget,
 } from "./widgets";
 
 describe("the widget grid", () => {
@@ -71,5 +75,54 @@ describe("the widget grid", () => {
       { kind: "house", x: 0, y: 0, w: 8, h: 8 },
       { kind: "items", x: 8, y: 0, w: 3, h: 1 },
     ]);
+  });
+});
+
+describe("making room on a full board", () => {
+  const board = (): Widget[] => DEFAULT_BOARD.map((w) => ({ ...w }));
+
+  it("shrinks a widget to the biggest part left clear, if it's still big enough", () => {
+    const house = { x: 0, y: 0, w: 9, h: 8 };
+    expect(shrinkClear(house, { x: 6, y: 0, w: 3, h: 3 }, WIDGETS.house.min)).toEqual({ x: 0, y: 0, w: 6, h: 8 });
+    expect(shrinkClear(house, { x: 0, y: 6, w: 9, h: 2 }, WIDGETS.house.min)).toEqual({ x: 0, y: 0, w: 9, h: 6 });
+    // Ending soon is 3 wide and at least 2 tall: a 3 × 2 block in its middle leaves nothing big enough.
+    expect(shrinkClear({ x: 9, y: 2, w: 3, h: 3 }, { x: 9, y: 3, w: 3, h: 2 }, WIDGETS.ending.min)).toBeNull();
+  });
+
+  it("sends back what can't shrink, and never the house", () => {
+    const way = makeWay("gaps", { x: 9, y: 2, w: 3, h: 3 }, board())!;
+    expect(way.removed).toEqual(["ending"]);
+    expect(way.shrunk).toEqual([]);
+    expect(way.widgets.find((w) => w.kind === "gaps")).toEqual({ kind: "gaps", x: 9, y: 2, w: 3, h: 3 });
+    // Over the middle of the house, nothing big enough is left of it.
+    const tiny = [{ kind: "house" as const, x: 0, y: 0, w: 4, h: 3 }];
+    expect(makeWay("gaps", { x: 1, y: 0, w: 3, h: 3 }, tiny)).toBeNull();
+    expect(makeWay("gaps", { x: 10, y: 0, w: 3, h: 3 }, board())).toBeNull();
+  });
+
+  it("leaves a board where nothing overlaps", () => {
+    for (const kind of ["gaps", "warranties", "heatmap", "items"] as const) {
+      const way = bestWay(kind, board())!;
+      for (const [i, a] of way.widgets.entries()) {
+        expect(fits(a, way.widgets.filter((_, j) => j !== i))).toBe(true);
+        expect(a.w).toBeGreaterThanOrEqual(WIDGETS[a.kind].min.w);
+        expect(a.h).toBeGreaterThanOrEqual(WIDGETS[a.kind].min.h);
+      }
+    }
+  });
+
+  it("first offers the spot that sends nothing back and leaves no holes", () => {
+    const way = bestWay("gaps", board())!;
+    expect(way.removed).toEqual([]);
+    expect(way.at).toEqual({ x: 9, y: 1, w: 3, h: 2 });
+    expect(way.widgets.find((w) => w.kind === "house")).toEqual({ kind: "house", x: 0, y: 0, w: 9, h: 8 });
+    expect(way.shrunk.sort()).toEqual(["ending", "totals"]);
+  });
+
+  it("makes the house smaller when nothing else can give way", () => {
+    const way = bestWay("warranties", board())!;
+    expect(way.removed).toEqual([]);
+    expect(way.shrunk).toEqual(["house"]);
+    expect(way.at.w * way.at.h).toBeGreaterThanOrEqual(12);
   });
 });

@@ -1,10 +1,10 @@
 <script lang="ts">
   // The widgets you can put on Home, each shown as it will look at the size
   // it's added at. Click one to put it in the first free spot on the board,
-  // or drag it out of the gallery to where you want it.
+  // or drag it out of the gallery to where you want it. When there's no free
+  // spot, Home makes room for it.
   import type { Snippet } from "svelte";
   import { fade, fly } from "svelte/transition";
-  import { app } from "../app.svelte";
   import { board } from "../board.svelte";
   import { GROUPS, KINDS, WIDGETS, type WidgetKind } from "../widgets";
   import Icon from "./Icon.svelte";
@@ -12,11 +12,14 @@
   let {
     onclose,
     ondrag,
+    onfull,
     preview,
   }: {
     onclose: () => void;
     /** A widget is being dragged out; Home takes it from here. */
     ondrag: (kind: WidgetKind, event: PointerEvent) => void;
+    /** There's no free spot for it: Home makes room. */
+    onfull: (kind: WidgetKind) => void;
     /** Draws a widget's content at a size, the same way the board does. */
     preview: Snippet<[WidgetKind, { width: number; height: number }]>;
   } = $props();
@@ -50,7 +53,7 @@
 
   function add(kind: WidgetKind) {
     if (board.add(kind)) onclose();
-    else app.toast(`There's no room for ${WIDGETS[kind].name} on Home. Make some space first.`);
+    else onfull(kind);
   }
 </script>
 
@@ -59,7 +62,10 @@
   <header>
     <div>
       <h1 id="gallery-title">Add a widget</h1>
-      <p>Drag one to where you want it on Home, or click it to put it in the first free spot.</p>
+      <p>
+        Drag one to where you want it on Home, or click it to put it in the first free spot. When Home is full, the others
+        make room.
+      </p>
     </div>
     <button class="btn icon" title="Close" aria-label="Close" onclick={onclose}><Icon name="close" /></button>
   </header>
