@@ -16,8 +16,10 @@ mod search;
 mod seed;
 mod stats;
 mod store;
+mod vault;
 
 pub use error::{Error, Result};
 pub use model::*;
 pub use scans::ScanTarget;
 pub use store::Store;
+pub use vault::{Secret, Slot, Unlock, VAULT_PATH, Vault, VaultSettings};
