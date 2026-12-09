@@ -1,12 +1,13 @@
 <script lang="ts">
-  import { api, type Attachment, type Item, type ItemField, type Place } from "../api";
+  import { api, type Attachment, type Item, type ItemField, type Place, type PlaceKind } from "../api";
   import { app } from "../app.svelte";
   import House from "../components/House.svelte";
   import Icon from "../components/Icon.svelte";
-  import { countdown, daysUntil, fileSize, levelName, money, placeLabel, shortDate, warranty } from "../format";
+  import { countdown, daysUntil, fileSize, money, shortDate, warranty } from "../format";
   import { drawn } from "../motion";
   import { furnitureOf, layoutPins, layoutRooms, layoutZones } from "../plan";
   import { go, paths } from "../router.svelte";
+  import { middleOf } from "../shape";
   import { inLibrary, inVault } from "../vault/state.svelte";
 
   let { id, vault = false }: { id: string; vault?: boolean } = $props();
@@ -43,12 +44,72 @@
   const rooms = $derived(layoutRooms(places, item?.levelId ?? null));
   const zones = $derived(layoutZones(places, rooms));
   const place = $derived(places.find((p) => p.id === item?.placeId) ?? null);
+  /** The furniture in the item's room, named, with the one it's in or on lit. */
   const pins = $derived.by(() => {
     const furniture = place ? furnitureOf(place) : null;
+    const names = new Map(places.map((p) => [p.id, p.name]));
     return layoutPins(places, rooms, zones)
-      .filter((pin) => pin.id === furniture)
-      .map((pin) => ({ ...pin, on: true }));
+      .filter((pin) => pin.roomId === item?.roomId)
+      .map((pin) => ({ ...pin, on: pin.id === furniture, name: names.get(pin.id) }));
   });
+  /** Where the item is on the plan: its furniture, or else the middle of its zone or room. */
+  const spot = $derived.by(() => {
+    const roomId = item?.roomId;
+    if (!roomId) return null;
+    const pin = pins.find((p) => p.on);
+    if (pin) return { x: pin.x, y: pin.y, roomId };
+    const area = zones.find((z) => z.id === item?.zoneId) ?? rooms.find((r) => r.id === roomId);
+    if (!area) return null;
+    const { x, y, w, h } = area.rect;
+    return { ...(area.outline ? middleOf(area.outline) : { x: x + w / 2, y: y + h / 2 }), roomId };
+  });
+  /** From the level down to the item's place. */
+  const crumbs = $derived(item?.placePath.filter((c) => c.kind !== "home") ?? []);
+  const KINDS: Partial<Record<PlaceKind, string>> = {
+    level: "Level",
+    room: "Room",
+    zone: "Zone",
+    furniture: "Furniture",
+    container: "Container",
+  };
+  /** The level's plan, when the item is somewhere on it. */
+  const hasMap = $derived(rooms.length > 0 && !!(item?.roomId || item?.levelId));
+
+  // The map opens on the whole level, then flies in to where the item is.
+  let zoomed = $state(false);
+  const loaded = $derived(!!item);
+  $effect(() => {
+    if (!loaded) return;
+    const timer = setTimeout(() => (zoomed = true), 450);
+    return () => clearTimeout(timer);
+  });
+
+  /** What the big panel shows: the map, or the photos (always, with no map to show). */
+  let stage = $state<"map" | "photos">("map");
+  const showing = $derived(hasMap ? stage : "photos");
+
+  function step(by: number) {
+    const count = item?.photos.length ?? 0;
+    if (count > 1) photoIndex = (Math.min(photoIndex, count - 1) + by + count) % count;
+  }
+
+  /** Arrow keys go through the photos while they're showing; Escape goes back to the map. */
+  function onkeydown(event: KeyboardEvent) {
+    const target = event.target as HTMLElement | null;
+    if (showing !== "photos" || event.defaultPrevented || target?.closest("input, textarea, select, [contenteditable]")) return;
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      event.preventDefault();
+      step(event.key === "ArrowLeft" ? -1 : 1);
+    } else if (event.key === "Escape" && hasMap) {
+      stage = "map";
+    }
+  }
+
+  /** The photo at the top: shows the photos, or asks for the first one. */
+  function cover() {
+    if (item?.photos.length) stage = "photos";
+    else attach("photo");
+  }
   const details = $derived(
     item
       ? [
@@ -85,7 +146,10 @@
       if (picked.length) {
         const updated = await source.attach(item.id, kind, picked);
         item = updated;
-        if (kind === "photo") photoIndex = updated.photos.length - 1;
+        if (kind === "photo") {
+          photoIndex = updated.photos.length - 1;
+          stage = "photos";
+        }
         app.changed();
       }
     } catch (error) {
@@ -99,6 +163,7 @@
     try {
       item = await source.removeAttachment(attachment.id);
       photoIndex = Math.max(0, Math.min(photoIndex, item.photos.length - 1));
+      if (!item.photos.length) stage = "map";
       app.changed();
     } catch (error) {
       app.fail(error);
@@ -196,92 +261,170 @@
       {/if}
     </div>
 
-    <div class="columns">
-      <section class="photos" aria-label="Photos">
-        <div class="main-photo" data-hero="photo">
-          {#if photo}
-            <img src={api.fileUrl(photo.path)} alt={item.name} />
-            <button class="remove" aria-label="Remove this photo" onclick={() => remove(photo)}><Icon name="close" size={14} /></button>
-            {#if item.photos.length > 1}
-              <span class="counter mono">{item.photos.indexOf(photo) + 1} / {item.photos.length}</span>
-            {/if}
-          {:else}
-            <button class="add-first" onclick={() => attach("photo")} disabled={busy}>
-              <Icon name="photo" size={36} stroke={1.3} />
-              <span>Add photos</span>
-            </button>
-          {/if}
-        </div>
-        <div class="thumbs">
-          {#each item.photos as p, i (p.id)}
-            <button
-              class="thumb"
-              aria-label="Show photo {i + 1}"
-              aria-pressed={p === photo}
-              onclick={() => (photoIndex = i)}
-            >
-              <img src={api.fileUrl(p.path)} alt="" />
-            </button>
-          {/each}
-          <button class="thumb add" aria-label="Add photos" onclick={() => attach("photo")} disabled={busy}>
-            <Icon name="plus" size={18} stroke={2} />
-          </button>
-        </div>
-      </section>
+    <header class="head">
+      <button
+        class="cover"
+        data-hero="photo"
+        onclick={cover}
+        disabled={busy && !photo}
+        aria-label={item.photos.length ? "Show photos" : "Add photos"}
+        title={item.photos.length ? "Show photos" : "Add photos"}
+      >
+        {#if item.photos[0]}
+          <img src={api.fileUrl(item.photos[0].path)} alt="" />
+          {#if item.photos.length > 1}<span class="more mono">+{item.photos.length - 1}</span>{/if}
+        {:else}
+          <Icon name="photo" size={26} stroke={1.4} />
+          <span class="mono">Add</span>
+        {/if}
+      </button>
+      <div class="title">
+        {#if vault}<span class="in-vault mono"><Icon name="lock" size={13} stroke={2} />In the vault</span>{/if}
+        <h1><span data-hero="name">{item.name}</span></h1>
+        {#if item.tags.length}
+          <div class="tags">
+            <!-- Search is the library's; the vault's own list finds its tags. -->
+            {#each item.tags as tag}
+              {#if vault}<span class="tag">{tag}</span>{:else}<a class="tag" href={paths.search(tag)}>{tag}</a>{/if}
+            {/each}
+          </div>
+        {/if}
+      </div>
+    </header>
 
-      <section class="details" aria-label="Details">
-        <div>
-          {#if vault}<span class="in-vault mono"><Icon name="lock" size={13} stroke={2} />In the vault</span>{/if}
-          <h1><span data-hero="name">{item.name}</span></h1>
-          {#if item.tags.length}
-            <div class="tags">
-              <!-- Search is the library's; the vault's own list finds its tags. -->
-              {#each item.tags as tag}
-                {#if vault}<span class="tag">{tag}</span>{:else}<a class="tag" href={paths.search(tag)}>{tag}</a>{/if}
-              {/each}
+    <section class="banner" class:alone={!hasMap && !item.photos.length} aria-label="Where it is">
+      {#if hasMap || item.photos.length}
+        <div class="stage">
+          {#if showing === "map"}
+            <div class="map">
+              <House
+                {rooms}
+                {zones}
+                raised={item.roomId ? [item.zoneId ?? item.roomId] : []}
+                {pins}
+                labels="raised"
+                focus={zoomed ? (item.zoneId ?? item.roomId) : null}
+                locate={zoomed ? spot : null}
+              />
+            </div>
+          {:else if photo}
+            <div class="photo">
+              <img src={api.fileUrl(photo.path)} alt={item.name} />
+              {#if item.photos.length > 1}
+                <button class="turn back" aria-label="Previous photo" title="Previous photo" onclick={() => step(-1)}>
+                  <Icon name="chevron" size={20} stroke={2} />
+                </button>
+                <button class="turn" aria-label="Next photo" title="Next photo" onclick={() => step(1)}>
+                  <Icon name="chevron" size={20} stroke={2} />
+                </button>
+              {/if}
+              <div class="strip">
+                {#each item.photos as p, i (p.id)}
+                  <button class="thumb" aria-label="Show photo {i + 1}" aria-pressed={p === photo} onclick={() => (photoIndex = i)}>
+                    <img src={api.fileUrl(p.path)} alt="" />
+                  </button>
+                {/each}
+                <button class="thumb add" aria-label="Add photos" title="Add photos" onclick={() => attach("photo")} disabled={busy}>
+                  <Icon name="plus" size={16} stroke={2} />
+                </button>
+                <button class="thumb add drop" aria-label="Remove this photo" title="Remove this photo" onclick={() => remove(photo)}>
+                  <Icon name="trash" size={15} />
+                </button>
+              </div>
+            </div>
+          {/if}
+
+          <!-- A sight around the panel, and what it's showing. -->
+          <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
+          <div class="hud mono">
+            {#if showing === "map"}
+              <span>Locating</span><span class="on">{crumbs.at(-1)?.name}</span>
+            {:else}
+              <span>Photo</span><span class="on">{item.photos.indexOf(photo!) + 1} / {item.photos.length}</span>
+            {/if}
+          </div>
+          {#if hasMap && item.photos.length}
+            <div class="views mono" role="group" aria-label="Show">
+              <button aria-pressed={showing === "map"} onclick={() => (stage = "map")}>Map</button>
+              <button aria-pressed={showing === "photos"} onclick={() => (stage = "photos")}>Photos {item.photos.length}</button>
             </div>
           {/if}
         </div>
+      {/if}
 
-        {#if details.length || item.fields.length}
-          <dl>
-            {#each details as row}
-              <div>
-                <dt>{row.term}</dt>
-                <dd class:mono={row.mono}>{row.value}</dd>
-              </div>
+      <div class="trail">
+        <div class="label">Where it is</div>
+        {#if crumbs.length}
+          <ol>
+            {#each crumbs as crumb, i (crumb.id)}
+              <li class:last={i === crumbs.length - 1}>
+                <span class="kind mono">{KINDS[crumb.kind] ?? crumb.kind}</span>
+                <span class="place">{crumb.name}</span>
+              </li>
             {/each}
-            {#each item.fields as field, i (i)}
-              <div>
-                <dt>{field.label}</dt>
-                {#if field.kind === "link"}
-                  <dd>
-                    <button class="field-link" onclick={() => openLink(field.value)} title={field.value}>{shortLink(field.value)}</button>
-                  </dd>
-                {:else}
-                  <dd class:mono={field.kind !== "text"}>{fieldValue(field)}</dd>
-                {/if}
-              </div>
-            {/each}
-          </dl>
+          </ol>
+        {:else}
+          <p class="unplaced">Not anywhere yet. <a href={source.editPath(item.id)}>Edit the item</a> to say where it is.</p>
         {/if}
+        {#if item.roomId && !vault}
+          <button class="link" onclick={showInHouse}>Show in house</button>
+        {/if}
+      </div>
+    </section>
 
-        {#if item.notes}
-          <div>
-            <div class="label">Notes</div>
-            <p class="notes">{item.notes}</p>
+    {#if details.length || item.fields.length || status.state !== "none"}
+      <dl class="facts">
+        {#each details as row}
+          <div class="fact">
+            <dt class="label">{row.term}</dt>
+            <dd class:mono={row.mono}>{row.value}</dd>
+          </div>
+        {/each}
+        {#each item.fields as field, i (i)}
+          <div class="fact">
+            <dt class="label">{field.label}</dt>
+            {#if field.kind === "link"}
+              <dd>
+                <button class="field-link" onclick={() => openLink(field.value)} title={field.value}>{shortLink(field.value)}</button>
+              </dd>
+            {:else}
+              <dd class:mono={field.kind !== "text"}>{fieldValue(field)}</dd>
+            {/if}
+          </div>
+        {/each}
+        {#if status.state !== "none"}
+          <div class="fact">
+            <dt class="label">Warranty</dt>
+            {#if status.state === "expired"}
+              <dd class="mono dim">Ended {shortDate(item.warrantyUntil!)}</dd>
+            {:else}
+              {@const left = countdown(daysUntil(item.warrantyUntil!))}
+              <dd class="mono" class:soon={status.state === "soon"} title="Until {shortDate(item.warrantyUntil!)}">
+                {left.value} {left.unit} left
+              </dd>
+            {/if}
           </div>
         {/if}
+      </dl>
+    {/if}
 
-        {#if item.files.length}
-        <div class="files">
-          <div class="label">Files</div>
+    {#if item.notes}
+      <div class="notes">
+        <span class="label">Notes</span>
+        <p>{item.notes}</p>
+      </div>
+    {/if}
+
+    {#if item.files.length}
+      <div class="files">
+        <span class="label">Files</span>
+        <div class="file-list">
           {#each item.files as file (file.id)}
             <div class="file">
               <button class="open" onclick={() => open(file)} title="Open {file.fileName}">
                 <Icon name="file" />
                 <span class="file-name">{file.fileName}</span>
-                <span class="mono kind">{file.label?.toUpperCase() ?? fileSize(file.size)}</span>
+                <span class="mono size">{file.label?.toUpperCase() ?? fileSize(file.size)}</span>
               </button>
               <button class="remove-file" aria-label="Remove {file.fileName}" onclick={() => remove(file)}>
                 <Icon name="close" size={14} />
@@ -289,51 +432,15 @@
             </div>
           {/each}
           <button class="file add-file" onclick={() => attach("file")} disabled={busy}>
-            <Icon name="plus" />Add another file
+            <Icon name="plus" />Add a file
           </button>
         </div>
-        {/if}
-      </section>
-
-      <div class="side">
-        <section class="card where" aria-label="Where it is">
-          <div class="label">Where it is</div>
-          {#if place && item.roomId}
-            <div class="mini">
-              <House {rooms} {zones} raised={[item.zoneId ?? item.roomId]} {pins} />
-            </div>
-          {/if}
-          <div class="where-foot">
-            <div>
-              <div class="path">{placeLabel(item.placePath)}</div>
-              {#if levelName(item.placePath)}<div class="sub">{levelName(item.placePath)}</div>{/if}
-              {#if !place}<div class="sub">Edit the item to say where it is.</div>{/if}
-            </div>
-            {#if item.roomId && !vault}
-              <button class="link" onclick={showInHouse}>Show in house</button>
-            {/if}
-          </div>
-        </section>
-
-        {#if status.state !== "none"}
-        <section class="card warranty" aria-label="Warranty">
-          <div class="label">Warranty</div>
-          {#if status.state === "expired"}
-            <div class="big mono dim">Ended</div>
-            <div class="sub mono">on {shortDate(item.warrantyUntil!)}</div>
-          {:else}
-            {@const left = countdown(daysUntil(item.warrantyUntil!))}
-            <div class="countdown">
-              <span class="big mono" class:soon={status.state === "soon"}>{left.value} {left.unit}</span>
-              <span class="sub mono">until {shortDate(item.warrantyUntil!)}</span>
-            </div>
-          {/if}
-        </section>
-        {/if}
       </div>
-    </div>
+    {/if}
   </div>
 {/if}
+
+<svelte:window {onkeydown} />
 
 <style>
   /* Says where this item is kept, in the vault's colours. */
@@ -354,7 +461,7 @@
   .screen {
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 16px;
     padding: 16px 24px 8px;
   }
 
@@ -364,6 +471,7 @@
     align-items: center;
     gap: 12px;
     min-height: 40px;
+    margin-bottom: -4px;
   }
 
   .back {
@@ -391,147 +499,60 @@
     font-size: 14px;
   }
 
-  .columns {
+  /* The photo and the name. */
+  .head {
     display: flex;
-    flex-wrap: wrap;
-    gap: 20px;
-    align-items: flex-start;
+    align-items: center;
+    gap: 18px;
   }
 
-  .photos,
-  .details,
-  .side {
-    flex: 1 1 320px;
-    min-width: 0;
-  }
-
-  .photos {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-  }
-
-  .main-photo {
+  .cover {
     position: relative;
-    aspect-ratio: 4 / 3;
-    overflow: hidden;
-    border-radius: var(--radius-l);
-    background: var(--surface-2);
-  }
-
-  .main-photo img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-  }
-
-  .add-first {
-    width: 100%;
-    height: 100%;
+    flex: none;
+    width: 88px;
+    height: 88px;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 10px;
-    border: 0;
-    background: transparent;
-    color: var(--ghost);
-  }
-
-  .add-first span {
-    font-size: 13px;
-    color: var(--faint);
-  }
-
-  .add-first:hover span {
-    color: var(--text);
-  }
-
-  .remove {
-    position: absolute;
-    top: 10px;
-    right: 10px;
-    display: flex;
-    padding: 8px;
-    border: 0;
-    border-radius: var(--radius);
-    background: color-mix(in srgb, var(--bg) 75%, transparent);
-    color: var(--text);
-    opacity: 0;
-    transition: opacity 0.15s ease;
-  }
-
-  .main-photo:hover .remove,
-  .remove:focus-visible {
-    opacity: 1;
-  }
-
-  .counter {
-    position: absolute;
-    left: 10px;
-    bottom: 10px;
-    padding: 2px 6px;
-    border-radius: var(--radius-s);
-    background: color-mix(in srgb, var(--bg) 75%, transparent);
-    color: var(--text-2);
-    font-size: 11px;
-  }
-
-  .thumbs {
-    display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 8px;
-  }
-
-  .thumb {
-    position: relative;
-    aspect-ratio: 1;
-    overflow: hidden;
+    gap: 4px;
     padding: 0;
+    overflow: hidden;
     border: 0;
     border-radius: var(--radius);
     background: var(--surface-2);
+    color: var(--ghost);
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
   }
 
-  .thumb img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    opacity: 0.7;
-  }
-
-  .thumb[aria-pressed="true"] img {
-    opacity: 1;
-  }
-
-  .thumb[aria-pressed="true"]::after {
-    content: "";
-    position: absolute;
-    left: 10px;
-    right: 10px;
-    bottom: 6px;
-    height: 2px;
-    border-radius: 1px;
-    background: var(--accent);
-  }
-
-  .thumb.add {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: var(--surface-1);
-    color: var(--faint);
-  }
-
-  .thumb.add:hover {
+  .cover:hover:not(:disabled) {
     background: var(--surface-3);
     color: var(--text);
   }
 
-  .details {
-    display: flex;
-    flex-direction: column;
-    gap: 20px;
+  .cover img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .more {
+    position: absolute;
+    right: 4px;
+    bottom: 4px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--bg) 80%, transparent);
+    color: var(--text);
+    font-size: 10px;
+  }
+
+  .title {
+    min-width: 0;
   }
 
   h1 {
@@ -551,37 +572,375 @@
     background: var(--surface-3);
   }
 
-  dl {
-    margin: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-  }
-
-  dl div {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 12px;
-    min-height: 40px;
-    padding: 0 12px;
-    border-radius: var(--radius);
+  /* The banner: the house (or the photos) across the page, and the way to
+     the item down the side. */
+  .banner {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(240px, 26%, 340px);
+    height: clamp(320px, 46vh, 520px);
+    overflow: hidden;
+    border-radius: var(--radius-l);
     background: var(--surface-1);
   }
 
-  dt {
-    font-size: 13px;
+  .banner.alone {
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+  }
+
+  .stage {
+    position: relative;
+    min-width: 0;
+  }
+
+  .map {
+    position: absolute;
+    inset: 0;
+  }
+
+  .corner {
+    position: absolute;
+    width: 14px;
+    height: 14px;
+    border: 0 solid var(--muted);
+    pointer-events: none;
+  }
+
+  .corner.tl {
+    top: 12px;
+    left: 12px;
+    border-top-width: 2px;
+    border-left-width: 2px;
+  }
+
+  .corner.tr {
+    top: 12px;
+    right: 12px;
+    border-top-width: 2px;
+    border-right-width: 2px;
+  }
+
+  .corner.bl {
+    bottom: 12px;
+    left: 12px;
+    border-bottom-width: 2px;
+    border-left-width: 2px;
+  }
+
+  .corner.br {
+    bottom: 12px;
+    right: 12px;
+    border-bottom-width: 2px;
+    border-right-width: 2px;
+  }
+
+  .hud {
+    position: absolute;
+    top: 22px;
+    left: 34px;
+    display: flex;
+    gap: 12px;
+    color: var(--faint);
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    pointer-events: none;
+  }
+
+  .hud .on {
+    color: var(--accent);
+  }
+
+  .views {
+    position: absolute;
+    top: 16px;
+    right: 32px;
+    display: flex;
+    gap: 2px;
+    padding: 2px;
+    border-radius: var(--radius);
+    background: color-mix(in srgb, var(--surface-2) 90%, transparent);
+  }
+
+  .views button {
+    height: 26px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: var(--radius-s);
+    background: transparent;
+    color: var(--faint);
+    font: inherit;
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .views button:hover {
+    color: var(--text);
+  }
+
+  .views button[aria-pressed="true"] {
+    background: var(--surface-4);
+    color: var(--text-strong);
+  }
+
+  /* The photos, on the same panel as the map. */
+  .photo {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 52px 56px 76px;
+  }
+
+  .photo > img {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+    border-radius: var(--radius-s);
+  }
+
+  .turn {
+    position: absolute;
+    top: 50%;
+    right: 12px;
+    display: flex;
+    padding: 10px;
+    border: 0;
+    border-radius: var(--radius);
+    background: color-mix(in srgb, var(--surface-2) 85%, transparent);
+    color: var(--text);
+    translate: 0 -50%;
+    opacity: 0;
+    transition: opacity 0.15s ease;
+  }
+
+  .turn.back {
+    right: auto;
+    left: 12px;
+    rotate: 180deg;
+  }
+
+  .photo:hover .turn,
+  .turn:focus-visible {
+    opacity: 1;
+  }
+
+  .turn:hover {
+    background: var(--surface-4);
+  }
+
+  .strip {
+    position: absolute;
+    left: 50%;
+    bottom: 18px;
+    display: flex;
+    gap: 6px;
+    max-width: calc(100% - 96px);
+    overflow-x: auto;
+    translate: -50% 0;
+  }
+
+  .thumb {
+    position: relative;
+    flex: none;
+    width: 40px;
+    height: 40px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    overflow: hidden;
+    border: 0;
+    border-radius: var(--radius-s);
+    background: var(--surface-2);
+    color: var(--faint);
+  }
+
+  .thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    opacity: 0.55;
+  }
+
+  .thumb[aria-pressed="true"] img,
+  .thumb:hover img {
+    opacity: 1;
+  }
+
+  .thumb[aria-pressed="true"]::after {
+    content: "";
+    position: absolute;
+    left: 8px;
+    right: 8px;
+    bottom: 4px;
+    height: 2px;
+    border-radius: 1px;
+    background: var(--accent);
+  }
+
+  .thumb.drop {
+    margin-left: 8px;
+  }
+
+  .thumb.add:hover:not(:disabled) {
+    background: var(--surface-4);
+    color: var(--text);
+  }
+
+  .trail {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    min-height: 0;
+    padding: 24px 28px;
+    background: var(--surface-2);
+  }
+
+  .trail ol {
+    flex: 1;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+  }
+
+  .trail li {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 0 0 16px 20px;
+  }
+
+  .trail li::before {
+    content: "";
+    position: absolute;
+    left: 3px;
+    top: 6px;
+    width: 6px;
+    height: 6px;
+    border-radius: 1px;
+    background: var(--surface-4);
+  }
+
+  .trail li:not(.last)::after {
+    content: "";
+    position: absolute;
+    left: 5.5px;
+    top: 16px;
+    bottom: 2px;
+    width: 1px;
+    background: var(--surface-4);
+  }
+
+  .trail li.last::before {
+    background: var(--accent);
+  }
+
+  .kind {
+    color: var(--faint);
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .place {
+    color: var(--text);
+    font-size: 16px;
+    overflow-wrap: anywhere;
+  }
+
+  .last .place {
+    color: var(--text-strong);
+    font-size: 20px;
+    font-weight: 500;
+  }
+
+  .unplaced {
+    flex: 1;
+    color: var(--muted);
+    font-size: 14px;
+    line-height: 1.5;
+  }
+
+  .unplaced a {
+    color: var(--accent);
+  }
+
+  .link {
+    align-self: flex-start;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--accent);
+    font-size: 14px;
+    white-space: nowrap;
+  }
+
+  /* What's known about it, in a row of tiles. */
+  .facts {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    gap: 8px;
+    margin: 0;
+  }
+
+  .fact {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+    padding: 14px 16px;
+    border-radius: var(--radius);
+    background: var(--surface-2);
+  }
+
+  .fact dd {
+    margin: 0;
+    color: var(--text-strong);
+    font-size: 15px;
+    overflow-wrap: anywhere;
+  }
+
+  .fact dd.dim {
     color: var(--muted);
   }
 
-  dd {
-    margin: 0;
-    font-size: 13px;
-    text-align: right;
+  .fact dd.soon {
+    color: var(--accent);
+  }
+
+  .field-link {
+    max-width: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    overflow: hidden;
+    color: inherit;
+    font: inherit;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-decoration: underline;
+    text-decoration-color: var(--surface-5);
+    text-underline-offset: 3px;
+  }
+
+  .field-link:hover {
+    text-decoration-color: var(--text);
   }
 
   .notes {
-    margin-top: 6px;
+    display: flex;
+    align-items: baseline;
+    gap: 16px;
+  }
+
+  .notes p {
+    color: var(--text);
     font-size: 14px;
     line-height: 1.5;
     white-space: pre-line;
@@ -589,20 +948,25 @@
 
   .files {
     display: flex;
-    flex-direction: column;
-    gap: 2px;
+    align-items: baseline;
+    gap: 16px;
   }
 
-  .files .label {
-    margin-bottom: 4px;
+  .file-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-width: 0;
   }
 
   .file {
     display: flex;
     align-items: center;
-    min-height: 44px;
+    max-width: 320px;
+    min-height: 40px;
+    border: 0;
     border-radius: var(--radius);
-    background: var(--surface-1);
+    background: var(--surface-2);
   }
 
   .file:hover {
@@ -615,15 +979,16 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    min-height: 44px;
+    min-height: 40px;
     padding: 0 4px 0 12px;
     border: 0;
     background: transparent;
-    font-size: 14px;
+    font-size: 13px;
     text-align: left;
   }
 
   .open :global(svg) {
+    flex: none;
     color: var(--muted);
   }
 
@@ -634,15 +999,15 @@
     white-space: nowrap;
   }
 
-  .kind {
+  .size {
     font-size: 11px;
     color: var(--faint);
   }
 
   .remove-file {
     display: flex;
-    margin-right: 6px;
-    padding: 8px;
+    margin-right: 4px;
+    padding: 6px;
     border: 0;
     border-radius: var(--radius);
     background: transparent;
@@ -661,107 +1026,14 @@
   }
 
   .add-file {
-    gap: 10px;
+    gap: 8px;
     padding: 0 12px;
-    border: 0;
+    background: transparent;
     color: var(--faint);
     font-size: 13px;
   }
 
-  .add-file:hover {
+  .add-file:hover:not(:disabled) {
     color: var(--text);
-  }
-
-  .side {
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-  }
-
-  .where,
-  .warranty {
-    padding: 16px;
-  }
-
-  .mini {
-    height: 190px;
-  }
-
-  .where-foot {
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-end;
-    gap: 12px;
-    margin-top: 8px;
-  }
-
-  .path {
-    font-size: 16px;
-    font-weight: 500;
-  }
-
-  .sub {
-    margin-top: 2px;
-    font-size: 13px;
-    color: var(--faint);
-  }
-
-  .field-link {
-    max-width: 100%;
-    padding: 0;
-    border: 0;
-    background: none;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    text-decoration: underline;
-    text-decoration-color: var(--surface-5);
-    text-underline-offset: 3px;
-  }
-
-  .field-link:hover {
-    text-decoration-color: var(--text);
-  }
-
-  .link {
-    display: flex;
-    align-items: center;
-    min-height: 40px;
-    padding: 0;
-    border: 0;
-    background: none;
-    color: var(--accent);
-    font-size: 13px;
-    white-space: nowrap;
-  }
-
-  .warranty {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-  }
-
-  .countdown {
-    display: flex;
-    align-items: baseline;
-    flex-wrap: wrap;
-    gap: 10px;
-  }
-
-  .big {
-    font-size: 30px;
-    letter-spacing: -0.03em;
-  }
-
-  .big.soon {
-    color: var(--accent);
-  }
-
-  .big.dim {
-    color: var(--muted);
-  }
-
-  .countdown .sub {
-    font-size: 12px;
   }
 </style>
