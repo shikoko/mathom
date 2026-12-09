@@ -225,6 +225,13 @@
     return () => (app.editingPlan = false);
   });
 
+  // Editing the plan and arranging are left like a screen: by the close
+  // button in the top bar, as well as Done and Escape.
+  $effect(() => {
+    if (editing) return app.offerClose("Stop editing the plan", stopEditing);
+    if (board.arranging) return app.offerClose("Stop arranging", () => (board.arranging = false));
+  });
+
   $effect(() => {
     void app.version;
     Promise.all([api.overview(), api.places()]).then(([o, p]) => {

@@ -41,10 +41,13 @@ export function parse(hash: string): Route {
 
 class Router {
   current = $state<Route>(parse(location.hash));
+  /** The last screen you were on before Settings, where closing it goes. */
+  beforeSettings = this.current.name === "settings" ? "#/" : location.hash || "#/";
 
   constructor() {
     window.addEventListener("hashchange", (event) => {
       const next = parse(location.hash);
+      if (next.name !== "settings") this.beforeSettings = location.hash || "#/";
       changeScreen(this.current, next, new URL(event.oldURL).hash, () => (this.current = next));
     });
   }

@@ -57,15 +57,32 @@
     >
       <Icon name="settings" />
     </a>
-    {#if router.current.name !== "search" && !app.editingPlan}
+    <!-- A screen or mode with a close button has the top bar to itself: search
+         and Add item step back for it. -->
+    {#if router.current.name !== "search" && !app.closer}
       <a href={paths.search()} class="find" aria-keyshortcuts="/ {mac ? 'Meta+K' : 'Control+K'}">
         <Icon name="search" size={15} stroke={2} />
         <span>Where did I put…</span>
         <kbd class="mono">/</kbd>
       </a>
     {/if}
-    {#if router.current.name !== "add" && router.current.name !== "edit" && !app.editingPlan}
+    {#if router.current.name !== "add" && router.current.name !== "edit" && !app.closer}
       <button class="btn primary" onclick={onAdd} aria-keyshortcuts={mac ? "Meta+N" : "Control+N"}>Add item</button>
+    {/if}
+    {#if app.closer}
+      {@const closer = app.closer}
+      <!-- Closes the screen or mode that's open, not the window, and says
+           Escape does the same. -->
+      <button
+        class="btn close-screen"
+        onclick={() => closer.close()}
+        title="{closer.label} (Esc)"
+        aria-label={closer.label}
+        aria-keyshortcuts="Escape"
+      >
+        <Icon name="close" size={14} stroke={2} />
+        <kbd class="mono" aria-hidden="true">esc</kbd>
+      </button>
     {/if}
     {#if frame === "drawn"}
       <WindowControls />
@@ -223,6 +240,22 @@
     height: 6px;
     background: var(--accent);
     box-shadow: 0 0 8px var(--accent);
+  }
+
+  .close-screen {
+    gap: 8px;
+    height: 40px;
+    padding: 0 8px 0 12px;
+    color: var(--text);
+  }
+
+  .close-screen:hover {
+    color: var(--text-strong);
+  }
+
+  .close-screen kbd {
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
   }
 
   kbd {
