@@ -82,7 +82,11 @@ something you choose to turn on.
 
 Keyboard: <kbd>/</kbd> or <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>K</kbd> searches,
 <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>N</kbd> adds an item, <kbd>Esc</kbd> clears
-or closes.
+or closes. On Home, <kbd>E</kbd> edits the plan and <kbd>Page Up</kbd> and
+<kbd>Page Down</kbd> change level. In the plan editor, <kbd>N</kbd> adds a
+room, the arrow keys move the selected room (with <kbd>Shift</kbd>, resize
+it), <kbd>Enter</kbd> renames it, <kbd>Delete</kbd> deletes it and
+<kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>Enter</kbd> is done.
 
 ## See it
 
@@ -97,7 +101,7 @@ or closes.
   </tr>
   <tr>
     <td width="50%"><img src="docs/images/turn.png" alt="The home screen with the house dragged round, so its rooms are seen from another side."></td>
-    <td width="50%"><img src="docs/images/plan.png" alt="The floor plan editor: seven rooms drawn flat on a dotted grid, with the home's levels listed on the left and Add room and Done buttons below."></td>
+    <td width="50%"><img src="docs/images/plan.png" alt="The floor plan editor: seven rooms drawn flat on a dotted grid, a faint spare tile beside them to add the next room, the home's levels listed on the left, and Done and the editor's keyboard shortcuts below."></td>
   </tr>
   <tr>
     <td>Drag the house to turn it round and see it from another side.</td>

@@ -28,6 +28,7 @@
   } from "../widgets";
 
   const PILLS = 8;
+  const mac = navigator.platform.toLowerCase().includes("mac");
 
   let overview = $state<Overview | null>(null);
   let places = $state<Place[]>([]);
@@ -438,7 +439,8 @@
   }
 
   async function remove(place: Place) {
-    if ((await attempt(() => api.deletePlace(place.id))) === undefined) return;
+    // Deleting answers with nothing, so say when it worked.
+    if (!(await attempt(async () => (await api.deletePlace(place.id), true)))) return;
     if (place.kind === "level") app.homeLevel = null;
     selected = null;
     app.changed();
@@ -471,8 +473,50 @@
     }
   }
 
+  /** The selected room's name field, for renaming it from the keyboard. */
+  let nameField = $state<HTMLInputElement>();
+
+  /** Goes to the level above (1) or below (-1), if there is one. */
+  function stepLevel(by: 1 | -1) {
+    const at = levels.findIndex((l) => l.id === levelId);
+    const next = at < 0 ? undefined : levels[at + by];
+    if (next) showLevel(next.id);
+  }
+
+  /**
+   * Keys on Home: E opens the plan editor, Page Up and Page Down change level.
+   * In the editor N adds a room, Enter renames the selected one, Delete
+   * removes it and Ctrl+Enter is done. Escape steps back out of whatever is
+   * open. The arrow keys that move rooms are the house's (see House.svelte).
+   */
   function onkeydown(event: KeyboardEvent) {
-    if (event.key !== "Escape" || event.defaultPrevented) return;
+    if (event.defaultPrevented || event.altKey) return;
+    if (event.key === "Escape") return stepBack(event);
+    const target = event.target as HTMLElement;
+    if (target.closest("input, textarea, select, [contenteditable]")) return;
+    if (gallery || incoming || grab || board.arranging) return;
+    const mod = event.metaKey || event.ctrlKey;
+    const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+    // Enter on a button or link is that button's own.
+    const onControl = !!target.closest("button, a");
+    let handled = true;
+    if (key === "PageUp" && !mod) stepLevel(1);
+    else if (key === "PageDown" && !mod) stepLevel(-1);
+    else if (!editing) {
+      if (key === "e" && !mod && !event.shiftKey) startEditing();
+      else handled = false;
+    } else if (key === "n" && !event.shiftKey) {
+      if (rooms.length > 0) startRoom();
+    } else if (key === "Enter" && mod) stopEditing();
+    else if ((key === "Enter" || key === "F2") && !mod && picked && !onControl) {
+      nameField?.focus();
+      nameField?.select();
+    } else if ((key === "Delete" || key === "Backspace") && !mod && picked) remove(picked);
+    else handled = false;
+    if (handled) event.preventDefault();
+  }
+
+  function stepBack(event: KeyboardEvent) {
     if ((event.target as HTMLElement).closest("input, textarea, select")) return;
     if (gallery) {
       gallery = false;
@@ -602,6 +646,7 @@
             <div class="group">
               <input
                 class="field"
+                bind:this={nameField}
                 value={picked.name}
                 aria-label="Room name"
                 onchange={(e) => rename(picked, e.currentTarget.value)}
@@ -628,7 +673,13 @@
                   {/each}
                 </select>
               {/if}
-              <button class="btn icon" title="Delete {picked.name}" aria-label="Delete {picked.name}" onclick={() => remove(picked)}>
+              <button
+                class="btn icon"
+                title="Delete {picked.name} (Delete)"
+                aria-label="Delete {picked.name}"
+                aria-keyshortcuts="Delete"
+                onclick={() => remove(picked)}
+              >
                 <Icon name="trash" />
               </button>
             </div>
@@ -651,12 +702,28 @@
         {/if}
 
         <!-- The accent goes to adding a room while that's what you're doing. -->
-        <button class="btn done" class:primary={!addingRoom && rooms.length > 0} onclick={stopEditing}>Done</button>
+        <button
+          class="btn done"
+          class:primary={!addingRoom && rooms.length > 0}
+          onclick={stopEditing}
+          title="Done (Esc)"
+          aria-keyshortcuts={mac ? "Meta+Enter" : "Control+Enter"}>Done</button
+        >
       </div>
-      <p class="hint">
-        Drag rooms to move them, and their edges and corners to resize. Rooms can share walls but not overlap. Arrow
-        keys nudge the selected room; with Shift they resize it.
-      </p>
+      <div class="hints">
+        <p class="hint">Drag rooms to move them, and their edges and corners to resize. Rooms can share walls but not overlap.</p>
+        <p class="keys mono" aria-label="Keyboard shortcuts">
+          <span><kbd>N</kbd> new room</span>
+          {#if picked}
+            <span><kbd>←↑→↓</kbd> move</span>
+            <span><kbd>Shift</kbd><kbd>←↑→↓</kbd> resize</span>
+            <span><kbd>Enter</kbd> rename</span>
+            <span><kbd>Del</kbd> delete</span>
+          {/if}
+          {#if levels.length > 1}<span><kbd>PgUp</kbd><kbd>PgDn</kbd> level</span>{/if}
+          <span><kbd>Esc</kbd> {picked ? "deselect" : "done"}</span>
+        </p>
+      </div>
     {:else if board.arranging}
       <div class="toolbar">
         <p class="hint">
@@ -763,7 +830,7 @@
           </button>
         {/if}
         <button class="quiet" onclick={startArranging}><Icon name="arrange" />Arrange</button>
-        <button class="quiet" onclick={startEditing}><Icon name="plan" />Edit plan</button>
+        <button class="quiet" onclick={startEditing} title="Edit plan (E)" aria-keyshortcuts="E"><Icon name="plan" />Edit plan</button>
         <a class="quiet" href={paths.places()}>All places</a>
       </div>
 
@@ -871,7 +938,7 @@
       <p class="keys mono"><kbd>Enter</kbd> add <kbd>Esc</kbd> cancel</p>
     </div>
   {:else}
-    <button class="spare-add" onclick={startRoom} title="Add a room here">
+    <button class="spare-add" onclick={startRoom} title="Add a room here (N)" aria-keyshortcuts="N">
       <Icon name="plus" />{#if size.width >= 110}<span>Add room</span>{/if}
     </button>
   {/if}
@@ -1427,6 +1494,26 @@
     align-self: flex-start;
     font-size: 12px;
     color: var(--faint);
+  }
+
+  .hints {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 4px 24px;
+  }
+
+  .hints .keys {
+    flex-wrap: wrap;
+    gap: 4px 14px;
+    color: var(--faint);
+  }
+
+  .hints .keys span {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
   }
 
   .pills {
