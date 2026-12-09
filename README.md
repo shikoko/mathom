@@ -1,5 +1,9 @@
 <p align="center">
-  <img src="docs/images/home.png" alt="MATHOM's home screen: a dot-matrix isometric house with its rooms labelled, the number of items and their total value on the left, warranties ending soon and recently added items on the right, and a dock at the bottom.">
+  <img src="docs/images/work-in-progress.svg" width="720" alt="An LED sign reading WORK IN PROGRESS between two bands of amber roadworks stripes.">
+</p>
+
+<p align="center">
+  <img src="docs/images/home.png" alt="MATHOM's home screen: a dot-matrix isometric house of the ground floor with its rooms labelled, a small stack of the home's two levels at its left with the ground floor lit, widgets down the right with totals, warranties ending soon and recently added items, and a dock at the bottom.">
 </p>
 
 <p align="center">
@@ -9,6 +13,7 @@
 </p>
 
 <p align="center">
+  <a href="#work-in-progress"><b>Work in progress</b></a> ·
   <a href="#what-it-does"><b>What it does</b></a> ·
   <a href="#see-it"><b>Screenshots</b></a> ·
   <a href="#build-from-source"><b>Build from source</b></a> ·
@@ -16,9 +21,24 @@
   <a href="CONTRIBUTING.md"><b>Contributing</b></a>
 </p>
 
-> **Early days.** MATHOM is new: the inventory and search work, documents and
-> renewals are next, and there are no installers yet. To try it,
-> [build it from source](#build-from-source).
+## Work in progress
+
+MATHOM is very much still being built. It's made in the open, a piece at a
+time, and it changes most days.
+
+- **What's there works,** but expect rough edges, missing pieces and the odd
+  bug.
+- **Things will move.** Screens, names and how things work can change from one
+  week to the next.
+- **There are no installers yet.** To try it,
+  [build it from source](#build-from-source).
+- **Don't keep the only copy of anything important in it yet.** Your library
+  is upgraded as the app changes, but keep a backup of its folder (see
+  [Where your data lives](#where-your-data-lives)).
+
+<p align="center">
+  <img src="docs/images/progress.svg" width="480" alt="A departures board of where things stand. Inventory: works. Search: works. House plan: works. 3D house: building. Documents: next. Renewals: later. Sync: later. Installers: later.">
+</p>
 
 ## What MATHOM is
 
@@ -39,18 +59,24 @@ something you choose to turn on.
 ## What it does
 
 - **Your home, drawn.** Levels, rooms, the furniture in them, and the boxes
-  and bags that hold things, shown as an isometric house. Tap a room to fly
-  in on it. Edit the plan flat: drag and resize rooms, give them colours, place
-  furniture, and add levels above or below.
+  and bags that hold things, shown as an isometric house. Drag the house to
+  turn it round, and tap a room to fly in on it. A home with more than one
+  level shows them as a small stack beside the house, to pick from.
+- **A plan you can edit.** Draw the plan flat: drag and resize rooms, with
+  dotted guides that line them up with their neighbours' walls, give them
+  colours, place furniture, and add levels above or below.
 - **Items.** A name, photos and a place, picked by tapping the house. Every
   other field is added only when you want it: price, purchase date and shop,
   serial number, warranty end, tags, notes, files like receipts and manuals,
   and fields of your own (text, number, date or link). Photos and files are
   copied into the library, so moving the originals breaks nothing.
 - **Search.** Live search across names, tags, places, notes, serial numbers,
-  shops and your own fields. The rooms with matches light up on the house.
-- **Home.** What you have and what it's worth, warranties ending in the next
-  90 days, and what you added lately.
+  shops and your own fields. The house moves aside to sit next to the results,
+  and the rooms with matches light up on it.
+- **Home.** A board of widgets around the house: what you have and what it's
+  worth, warranties ending in the next 90 days, and what you added lately.
+  Arrange them to suit you: drag to move them, resize them from their corners,
+  and add or take them away.
 - **Themes.** Four dark colour themes: Ion, Ember, Sodium and Phosphor.
 
 Keyboard: <kbd>/</kbd> or <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>K</kbd> searches,
@@ -69,14 +95,17 @@ or closes.
     <td>An item shows only the fields you added, where it is, and its warranty.</td>
   </tr>
   <tr>
-    <td colspan="2"><img src="docs/images/plan.png" alt="The floor plan editor: seven rooms drawn flat on a dotted grid, with levels listed on the left and Add room and Done buttons below."></td>
+    <td width="50%"><img src="docs/images/turn.png" alt="The home screen with the house dragged round, so its rooms are seen from another side."></td>
+    <td width="50%"><img src="docs/images/plan.png" alt="The floor plan editor: seven rooms drawn flat on a dotted grid, with the home's levels listed on the left and Add room and Done buttons below."></td>
   </tr>
   <tr>
-    <td colspan="2">The floor plan editor: drag rooms and their edges, add rooms and levels.</td>
+    <td>Drag the house to turn it round and see it from another side.</td>
+    <td>The plan editor: drag rooms and their edges, and add rooms and levels.</td>
   </tr>
 </table>
 
-The screenshots show the sample home that development builds start with.
+The screenshots show the sample home that development builds start with, with
+an upper floor added.
 
 ## Where your data lives
 
@@ -180,8 +209,8 @@ laid out.
   scans and the dates that matter.
 - **Renewals and reminders:** insurance, passports, subscriptions and
   warranties, with a reminder before each one runs out.
-- **A house in 3D:** first turning the isometric house around, then a 3D view
-  that raises the floor plan into walls and rooms.
+- **A house in 3D:** the house already turns round; next is a 3D view that
+  raises the floor plan into walls and rooms.
 - **Backup and sync:** encrypted, to a folder you choose or a service like
   Google Drive, so the library can be on more than one computer.
 - **Releases:** installers for Windows, macOS and Linux, with updates.

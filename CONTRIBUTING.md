@@ -107,11 +107,12 @@ crates/core/         Rust core: database, migrations, search, files
 src-tauri/           Tauri shell: window, commands, permissions, icons
 src/                 Svelte interface
   lib/api/           typed calls into the core, and the browser stand-in
-  lib/screens/       Home, Items, Item, Search, Places, Renewals
-  lib/components/    the house, the dock, the item editor and friends
+  lib/screens/       Home, Items, Item, Add and edit, Search, Places
+  lib/components/    the house, the level stack, the dock and friends
   lib/plan.ts        floor-plan layout and the isometric projection
   themes.css         the colour themes
 seed/sample.json     the sample home, for development builds and the browser
+docs/images/         README screenshots, and led.mjs, which draws its LED signs
 ```
 
 The core has no desktop dependencies, so its tests run without a window. The
