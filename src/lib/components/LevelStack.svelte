@@ -27,12 +27,13 @@
   /** Gap left around each room, in plan units. */
   const INSET = 5;
   const PAD = 16;
-  /** The widest the drawing gets, in pixels. */
-  const MAX_WIDTH = 140;
   /** One level per scroll gesture: a trackpad sends many wheel events. */
   const WHEEL_PAUSE = 260;
 
   let nav = $state<HTMLElement>();
+  // The space the drawing may fill: as wide as Home allows for the window
+  // (--stack-width), and as tall as the stage.
+  let wide = $state(0);
   let room = $state(0);
   let hovered = $state<string | null>(null);
 
@@ -61,7 +62,7 @@
     const rise = (levels.length - 1) * RISE * Math.sin(tilt);
     return { x: -reach - PAD, y: -rise - half - PAD, w: 2 * (reach + PAD), h: rise + 2 * half + 2 * PAD };
   });
-  const scale = $derived(Math.min(MAX_WIDTH / box.w, Math.max(room, 1) / box.h));
+  const scale = $derived(Math.min(Math.max(wide, 1) / box.w, Math.max(room, 1) / box.h));
   /** Where the middle of a level sits, in pixels from the top of the drawing. */
   const middle = (i: number) => (view.project(0, 0, i * RISE)[1] - box.y) * scale;
 
@@ -109,7 +110,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<nav class="stack" aria-label="Levels" bind:this={nav} bind:clientHeight={room} {onkeydown}>
+<nav class="stack" aria-label="Levels" bind:this={nav} bind:clientWidth={wide} bind:clientHeight={room} {onkeydown}>
   <div class="drawing" style:width="{box.w * scale}px" style:height="{box.h * scale}px">
     <!-- The level names below are the keyboard-reachable controls; clicking a floor is a shortcut. -->
     <svg viewBox="{box.x} {box.y} {box.w} {box.h}" aria-hidden="true">
@@ -161,9 +162,9 @@
     left: 0;
     top: 44px;
     bottom: 44px;
+    width: var(--stack-width, 140px);
     display: flex;
     align-items: center;
-    outline: none;
   }
 
   .drawing {
@@ -223,7 +224,7 @@
     display: flex;
     align-items: baseline;
     gap: 8px;
-    max-width: 150px;
+    max-width: 130px;
     padding: 3px 6px;
     border: 0;
     border-radius: var(--radius-s);
