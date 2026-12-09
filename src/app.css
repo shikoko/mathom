@@ -295,6 +295,16 @@ p {
   animation: 260ms ease-out 160ms both vt-in;
 }
 
+/* The dock is shown live instead of cross-faded, so its selection slides
+   across to Search while the rest of the screen changes. */
+::view-transition-old(dock) {
+  display: none;
+}
+
+::view-transition-new(dock) {
+  animation: none;
+}
+
 @keyframes vt-out {
   to {
     opacity: 0;
