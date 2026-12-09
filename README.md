@@ -1,4 +1,8 @@
 <p align="center">
+  <img src="docs/images/work-in-progress.svg" width="720" alt="An LED sign reading WORK IN PROGRESS between two bands of amber roadworks stripes.">
+</p>
+
+<p align="center">
   <img src="docs/images/home.png" alt="MATHOM's home screen: a dot-matrix isometric house with its rooms labelled, the number of items and their total value on the left, warranties ending soon and recently added items on the right, and a dock at the bottom.">
 </p>
 
@@ -9,6 +13,7 @@
 </p>
 
 <p align="center">
+  <a href="#work-in-progress"><b>Work in progress</b></a> ·
   <a href="#what-it-does"><b>What it does</b></a> ·
   <a href="#see-it"><b>Screenshots</b></a> ·
   <a href="#build-from-source"><b>Build from source</b></a> ·
@@ -16,9 +21,24 @@
   <a href="CONTRIBUTING.md"><b>Contributing</b></a>
 </p>
 
-> **Early days.** MATHOM is new: the inventory and search work, documents and
-> renewals are next, and there are no installers yet. To try it,
-> [build it from source](#build-from-source).
+## Work in progress
+
+MATHOM is very much still being built. It's made in the open, a piece at a
+time, and it changes most days.
+
+- **What's there works,** but expect rough edges, missing pieces and the odd
+  bug.
+- **Things will move.** Screens, names and how things work can change from one
+  week to the next.
+- **There are no installers yet.** To try it,
+  [build it from source](#build-from-source).
+- **Don't keep the only copy of anything important in it yet.** Your library
+  is upgraded as the app changes, but keep a backup of its folder (see
+  [Where your data lives](#where-your-data-lives)).
+
+<p align="center">
+  <img src="docs/images/progress.svg" width="480" alt="A departures board of where things stand. Inventory: works. Search: works. House plan: works. 3D house: building. Documents: next. Renewals: later. Sync: later. Installers: later.">
+</p>
 
 ## What MATHOM is
 
