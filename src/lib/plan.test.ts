@@ -5,10 +5,12 @@ import {
   clampPoint,
   collides,
   contains,
+  fitLevel,
   focusArea,
   frame,
   freeSpot,
   furnitureOf,
+  groundIndex,
   guidesFor,
   layoutPins,
   layoutRooms,
@@ -16,6 +18,7 @@ import {
   linedUp,
   magnet,
   mergeGuides,
+  levelCode,
   levelsOf,
   moveRect,
   movingEdges,
@@ -247,6 +250,41 @@ describe("levels", () => {
     expect(layoutRooms(places, "up").map((r) => r.id)).toEqual(["b"]);
     expect(layoutRooms(places, null)).toEqual([]);
     expect(layoutRooms(places).map((r) => r.id)).toEqual(["a", "b"]);
+  });
+
+  it("finds the ground floor by name, or above the basements", () => {
+    const named = (...names: string[]) => names.map((name) => ({ name }));
+    expect(groundIndex(named("Basement", "Ground floor", "First floor"))).toBe(1);
+    expect(groundIndex(named("Cellar", "Main floor", "Attic"))).toBe(1);
+    expect(groundIndex(named("Downstairs", "Upstairs"))).toBe(0);
+    expect(groundIndex(named("Basement"))).toBe(0);
+    expect(groundIndex([])).toBe(0);
+  });
+
+  it("numbers levels from the ground floor", () => {
+    expect([0, 1, 2, 3].map((i) => levelCode(i, 1))).toEqual(["\u221201", "00", "+01", "+02"]);
+  });
+
+  it("fits every level into the same square", () => {
+    const room = (id: string, x: number, y: number, w: number, h: number) => ({ id, name: id, rect: { x, y, w, h } });
+    // A floor twice as long as it is deep keeps its shape, centred on the origin.
+    const square = fitLevel([room("a", 100, 100, 50, 50), room("b", 150, 100, 50, 50)], 400);
+    expect(square.map((r) => r.rect)).toEqual([
+      { x: -200, y: -100, w: 200, h: 200 },
+      { x: 0, y: -100, w: 200, h: 200 },
+    ]);
+    // A floor eight rooms long is squeezed to 2.5 to 1.
+    const long = fitLevel(
+      Array.from({ length: 8 }, (_, i) => room(`r${i}`, i * 300, 0, 300, 160)),
+      400,
+    );
+    const b = long.reduce(
+      (acc, r) => ({ w: Math.max(acc.w, r.rect.x + r.rect.w), h: Math.max(acc.h, r.rect.y + r.rect.h) }),
+      { w: -Infinity, h: -Infinity },
+    );
+    expect(b.w - long[0].rect.x).toBeCloseTo(400);
+    expect(b.h - long[0].rect.y).toBeCloseTo(160);
+    expect(fitLevel([], 400)).toEqual([]);
   });
 });
 

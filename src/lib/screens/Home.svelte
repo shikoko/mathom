@@ -4,6 +4,7 @@
   import { app } from "../app.svelte";
   import House, { type HousePin } from "../components/House.svelte";
   import Icon from "../components/Icon.svelte";
+  import LevelStack from "../components/LevelStack.svelte";
   import RoomColour from "../components/RoomColour.svelte";
   import Thumb from "../components/Thumb.svelte";
   import { addedLabel, countdown, daysUntil, money, plural, roomName, withinRoom } from "../format";
@@ -313,7 +314,7 @@
     </div>
   {/if}
 
-  <section class="center" aria-label="House">
+  <section class="center" class:stacked={levels.length > 0 && !editing} aria-label="House">
     {#if overview && (rooms.length || editing || levels.length)}
       <div class="stage" class:with-levels={levels.length > 0 || editing}>
         {#key levelId}
@@ -359,7 +360,9 @@
           </div>
         {/key}
 
-        {#if levels.length || editing}
+        {#if levels.length && !editing}
+          <LevelStack {levels} {places} current={levelId} onpick={showLevel} />
+        {:else if editing}
           <nav class="levels" aria-label="Levels">
             {#if editing}
               {@render levelAdder("above")}
@@ -603,10 +606,12 @@
   }
 
   .center {
+    /* Room on the left for the levels: a list while editing, the stack otherwise. */
+    --levels-width: 150px;
     position: relative;
     flex: 999 1 480px;
     min-width: 0;
-    max-width: calc(var(--stage) * 1.75 + 150px);
+    max-width: calc(var(--stage) * 1.75 + var(--levels-width));
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -631,8 +636,12 @@
     inset: 0;
   }
 
+  .center.stacked {
+    --levels-width: 300px;
+  }
+
   .with-levels .level-view {
-    left: 150px;
+    left: var(--levels-width);
   }
 
   .first-room {
