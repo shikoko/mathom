@@ -15,7 +15,7 @@
   let { page = null }: { page?: string | null } = $props();
 
   /** The pages, each with the word or two that says how it's set. A lit one
-   * has news, like a new version. */
+   * has news, like a new version: yellow, as on its page. */
   const pages = $derived([
     {
       id: "appearance",
@@ -64,7 +64,7 @@
   type Action = { label: string; run: () => unknown; primary?: boolean };
 
   /** What the last check found, with the one thing to do about it. */
-  const status = $derived.by((): { tone: "lit" | "quiet" | "failed"; title: string; detail: string | null; action: Action | null } => {
+  const status = $derived.by((): { tone: "new" | "quiet" | "good" | "failed"; title: string; detail: string | null; action: Action | null } => {
     const { available, checking, checkedAt, downloading, ready, restarting, error } = updates;
     const again = (label: string, run = () => updates.check()): Action => ({ label, run });
     if (app.preview) {
@@ -78,7 +78,7 @@
         action: null,
       };
     }
-    if (restarting) return { tone: "lit", title: "Restarting…", detail: "Installing the new version", action: null };
+    if (restarting) return { tone: "new", title: "Restarting…", detail: "Installing the new version", action: null };
     if (error && error.step !== "check") {
       return {
         tone: "failed",
@@ -89,7 +89,7 @@
     }
     if (ready && available) {
       return {
-        tone: "lit",
+        tone: "new",
         title: `MATHOM ${available.version} is ready`,
         detail: "It installs when you restart, or when you quit.",
         action: { label: "Restart now", run: () => updates.restart(), primary: true },
@@ -97,7 +97,7 @@
     }
     if (downloading && available) {
       return {
-        tone: "lit",
+        tone: "new",
         title: `Downloading MATHOM ${available.version}…`,
         detail: downloading.percent === null ? "Starting" : `${downloading.percent}%`,
         action: null,
@@ -106,7 +106,7 @@
     if (checking) return { tone: "quiet", title: "Checking for updates…", detail: "Asking MATHOM's GitHub releases", action: null };
     if (error) return { tone: "failed", title: "Couldn't check for updates", detail: error.message, action: again("Try again") };
     if (checkedAt) {
-      return { tone: "quiet", title: "You're up to date", detail: `Checked ${ago(checkedAt, now)}`, action: again("Check again") };
+      return { tone: "good", title: "You're up to date", detail: `Checked ${ago(checkedAt, now)}`, action: again("Check again") };
     }
     return { tone: "quiet", title: "Updates come from MATHOM's GitHub releases", detail: null, action: again("Check for updates") };
   });
@@ -313,14 +313,14 @@
   }
 
   .item-status.lit {
-    color: var(--accent);
+    color: var(--notice);
   }
 
   .dot {
     width: 6px;
     height: 6px;
-    background: var(--accent);
-    box-shadow: 0 0 6px var(--accent);
+    background: var(--notice);
+    box-shadow: 0 0 6px var(--notice);
   }
 
   .page {
@@ -484,7 +484,8 @@
     overflow-wrap: anywhere;
   }
 
-  /* The status light: lit while there's something new, red when it went wrong. */
+  /* The status light: yellow while there's a new version, green when you're
+     up to date, red when it went wrong. */
   .led {
     flex: none;
     width: 8px;
@@ -492,9 +493,14 @@
     background: var(--surface-5);
   }
 
-  .lit .led {
-    background: var(--accent);
-    box-shadow: 0 0 8px var(--accent);
+  .new .led {
+    background: var(--notice);
+    box-shadow: 0 0 8px var(--notice);
+  }
+
+  .good .led {
+    background: var(--ok);
+    box-shadow: 0 0 8px var(--ok);
   }
 
   .failed .led {
