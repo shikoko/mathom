@@ -2,14 +2,37 @@
 // coordinates project onto the screen, and the geometry the plan editor uses.
 
 import type { Place, Point, Rect } from "./api";
+import { boxAround, clampInside, isBox, outlinesOverlap, outwardNormals, rectCorners } from "./shape";
 
 export interface RoomShape {
   id: string;
   name: string;
+  /** The room, or the box around it when it isn't a rectangle. */
   rect: Rect;
+  /** Its corners, when it isn't a rectangle. */
+  outline?: Point[] | null;
   /** A swatch name or "#rrggbb"; none for the theme's own colour. */
   color?: string | null;
 }
+
+/** Where a room's floor is: a rectangle, or an outline of corners and the box around them. */
+export interface Footprint {
+  rect: Rect;
+  outline?: Point[] | null;
+}
+
+/** A room's corners: its outline, or its rectangle's four corners. */
+export function cornersOf(room: Footprint): Point[] {
+  return room.outline ?? rectCorners(room.rect);
+}
+
+/** The footprint some corners make: a plain rectangle when they make one. */
+export function footprint(corners: Point[]): Footprint & { outline: Point[] | null } {
+  const rect = boxAround(corners);
+  return { rect, outline: corners.length === 4 && isBox(corners) ? null : corners.map((p) => ({ x: p.x, y: p.y })) };
+}
+
+const asFootprint = (shape: Rect | Footprint): Footprint => ("rect" in shape ? shape : { rect: shape });
 
 export interface Pin {
   /** The furniture this pin stands for. */
@@ -138,14 +161,15 @@ export function fitLevel(rooms: RoomShape[], size: number, maxRatio = 2.5): Room
   const ratio = Math.min(Math.max(all.w / all.h, 1 / maxRatio), maxRatio);
   const w = ratio >= 1 ? size : size * ratio;
   const h = ratio >= 1 ? size / ratio : size;
+  const fit = (p: Point): Point => ({ x: -w / 2 + ((p.x - all.x) / all.w) * w, y: -h / 2 + ((p.y - all.y) / all.h) * h });
   return rooms.map((r) => ({
     ...r,
     rect: {
-      x: -w / 2 + ((r.rect.x - all.x) / all.w) * w,
-      y: -h / 2 + ((r.rect.y - all.y) / all.h) * h,
+      ...fit(r.rect),
       w: (r.rect.w / all.w) * w,
       h: (r.rect.h / all.h) * h,
     },
+    outline: r.outline?.map(fit) ?? null,
   }));
 }
 
@@ -156,14 +180,16 @@ export function fitLevel(rooms: RoomShape[], size: number, maxRatio = 2.5): Room
  */
 export function layoutRooms(places: Place[], levelId?: string | null): RoomShape[] {
   const rooms = places.filter((p) => p.kind === "room" && (levelId === undefined || p.levelId === levelId));
-  const placed = rooms.filter((r) => r.rect).map((r) => ({ id: r.id, name: r.name, rect: r.rect!, color: r.color }));
+  const placed = rooms
+    .filter((r) => r.rect)
+    .map((r) => ({ id: r.id, name: r.name, rect: r.rect!, outline: r.outline ?? null, color: r.color }));
   const loose = rooms.filter((r) => !r.rect);
   if (loose.length === 0) return placed;
 
   const right = Math.max(620, ...placed.map((r) => r.rect.x + r.rect.w));
   let x = 0;
   let y = placed.length ? Math.max(...placed.map((r) => r.rect.y + r.rect.h)) : 0;
-  const out = [...placed];
+  const out: RoomShape[] = [...placed];
   for (const room of loose) {
     if (x > 0 && x + NEW_ROOM.w > right) {
       x = 0;
@@ -186,13 +212,15 @@ function hash(text: string): number {
 }
 
 /** Where a piece of furniture stands: its own spot, or a steady one inside its room. */
-export function pinPoint(id: string, pin: Point | null, room: Rect): Point {
+export function pinPoint(id: string, pin: Point | null, room: Rect | Footprint): Point {
   if (pin) return pin;
+  const { rect, outline } = asFootprint(room);
   const margin = 24;
-  return {
-    x: room.x + margin + hash(id) * Math.max(0, room.w - 2 * margin),
-    y: room.y + margin + hash(`${id}:y`) * Math.max(0, room.h - 2 * margin),
+  const spot = {
+    x: rect.x + margin + hash(id) * Math.max(0, rect.w - 2 * margin),
+    y: rect.y + margin + hash(`${id}:y`) * Math.max(0, rect.h - 2 * margin),
   };
+  return outline ? clampInside(outline, spot, margin) : spot;
 }
 
 /** Pins for every piece of furniture in a laid-out room. */
@@ -202,7 +230,7 @@ export function layoutPins(places: Place[], rooms: RoomShape[]): Pin[] {
     .filter((p) => p.kind === "furniture" && p.roomId && byId.has(p.roomId))
     .map((p) => {
       const room = byId.get(p.roomId!)!;
-      return { id: p.id, roomId: room.id, ...pinPoint(p.id, p.pin, room.rect) };
+      return { id: p.id, roomId: room.id, ...pinPoint(p.id, p.pin, room) };
     });
 }
 
@@ -306,25 +334,20 @@ export function cameraBox(area: Rect, view: Projector, lift = 0, below = 0): Vie
   return { x: mix(turn.x, fit.x), y: mix(turn.y, fit.y), w: mix(turn.w, fit.w), h: mix(turn.h, fit.h) };
 }
 
-/** A side of a room's floor slab. */
-export type Side = "north" | "south" | "east" | "west";
-
 /**
- * The sides of a floor slab the camera can see, with the one facing left of
- * screen in shadow. At the default angle those are the south (lit) and west
+ * The walls of a floor slab the camera can see, by index (wall i runs from
+ * corner i to the next), with the ones facing left of screen in shadow. On a
+ * rectangle at the default angle, those are the south (lit) and west
  * (shaded) sides.
  */
-export function visibleSides(view: Projector): { side: Side; shaded: boolean }[] {
+export function facingWalls(floor: Point[], view: Projector): { wall: number; shaded: boolean }[] {
   const cs = Math.cos(view.spin);
   const ss = Math.sin(view.spin);
-  const sides: { side: Side; shaded: boolean }[] = [];
-  // A side shows when moving out through it comes towards the camera; its
+  // A wall shows when stepping out through it comes towards the camera; its
   // normal's sideways direction on screen decides the light.
-  if (cs > 1e-3) sides.push({ side: "south", shaded: -ss < 0 });
-  if (cs < -1e-3) sides.push({ side: "north", shaded: ss < 0 });
-  if (ss > 1e-3) sides.push({ side: "east", shaded: cs < 0 });
-  if (ss < -1e-3) sides.push({ side: "west", shaded: -cs < 0 });
-  return sides;
+  return outwardNormals(floor).flatMap((n, wall) =>
+    n.x * ss + n.y * cs > 1e-3 ? [{ wall, shaded: n.x * cs - n.y * ss < 0 }] : [],
+  );
 }
 
 /** A view box with the stage's proportions that shows `box` with `pad` pixels around it. */
@@ -350,7 +373,6 @@ export const snap = (value: number, step = SNAP) => (step > 0 ? Math.round(value
 
 /** Which edges a resize handle moves. */
 export type Handle = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
-export const HANDLES: Handle[] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
 
 /** A room dragged by (dx, dy), snapped to the grid; with a step of 0, not snapped. */
 export function moveRect(rect: Rect, dx: number, dy: number, step = SNAP): Rect {
@@ -375,20 +397,28 @@ export function overlaps(a: Rect, b: Rect): boolean {
   return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 }
 
-/** Whether `rect` would overlap any of `rooms` other than the one with id `except`. */
-export function collides(rect: Rect, rooms: RoomShape[], except?: string): boolean {
-  return rooms.some((room) => room.id !== except && overlaps(rect, room.rect));
+/** The same for rooms of any shape. */
+export function footprintsOverlap(a: Rect | Footprint, b: Rect | Footprint): boolean {
+  const fa = asFootprint(a);
+  const fb = asFootprint(b);
+  if (!overlaps(fa.rect, fb.rect)) return false;
+  if (!fa.outline && !fb.outline) return true;
+  return outlinesOverlap(cornersOf(fa), cornersOf(fb));
 }
 
-/** The rooms `rect` would overlap, other than the one with id `except`. */
-export function overlapping(rect: Rect, rooms: RoomShape[], except?: string): RoomShape[] {
-  return rooms.filter((room) => room.id !== except && overlaps(rect, room.rect));
+/** Whether a room would overlap any of `rooms` other than the one with id `except`. */
+export function collides(shape: Rect | Footprint, rooms: RoomShape[], except?: string): boolean {
+  return rooms.some((room) => room.id !== except && footprintsOverlap(shape, room));
 }
 
-/** A step of the way from one rectangle to another, for easing a room into place. */
-export function lerpRect(from: Rect, to: Rect, t: number): Rect {
-  const mix = (a: number, b: number) => a + (b - a) * t;
-  return { x: mix(from.x, to.x), y: mix(from.y, to.y), w: mix(from.w, to.w), h: mix(from.h, to.h) };
+/** The rooms a room would overlap, other than the one with id `except`. */
+export function overlapping(shape: Rect | Footprint, rooms: RoomShape[], except?: string): RoomShape[] {
+  return rooms.filter((room) => room.id !== except && footprintsOverlap(shape, room));
+}
+
+/** A point kept inside a room of any shape, `margin` away from its walls. */
+export function clampToRoom(point: Point, room: Footprint, margin = 8): Point {
+  return room.outline ? clampInside(room.outline, point, margin) : clampPoint(point, room.rect, margin);
 }
 
 /** A point kept inside a room, `margin` away from its walls. */

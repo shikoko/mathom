@@ -12,7 +12,8 @@
   import WidgetGallery from "../components/WidgetGallery.svelte";
   import { addedLabel, countdown, daysUntil, money, plural, roomName, withinRoom } from "../format";
   import { drawn } from "../motion";
-  import { clampPoint, collides, freeSpot, layoutPins, layoutRooms, levelsOf } from "../plan";
+  import { clampToRoom, collides, cornersOf, freeSpot, layoutPins, layoutRooms, levelsOf } from "../plan";
+  import { translate } from "../shape";
   import { paths } from "../router.svelte";
   import {
     COLS,
@@ -36,6 +37,8 @@
   let editing = $state(false);
   let selected = $state<string | null>(null);
   let addingRoom = $state(false);
+  /** The corner picked on the selected room, if any. */
+  let corner = $state<number | null>(null);
   let newRoom = $state("");
   let addingLevel = $state<"above" | "below" | null>(null);
   let newLevel = $state("");
@@ -341,18 +344,21 @@
   // Nothing waits behind the screen once it's gone.
   $effect(() => () => [...pending.keys()].forEach(flush));
 
-  function moveRoom(id: string, rect: Rect) {
+  function moveRoom(id: string, rect: Rect, outline: Point[] | null) {
     const place = places.find((p) => p.id === id);
-    const before = rooms.find((r) => r.id === id)?.rect;
-    if (!place || !before) return;
+    const room = rooms.find((r) => r.id === id);
+    if (!place || !room) return;
     place.rect = rect;
-    save(id, { rect });
-    // Furniture moves with its room, and stays inside it when it shrinks.
-    const resized = rect.w !== before.w || rect.h !== before.h;
+    place.outline = outline;
+    save(id, { rect, outline });
+    // Furniture moves with its room, and stays inside it when it's reshaped.
+    const [before, after] = [cornersOf(room), cornersOf({ rect, outline })];
+    const [dx, dy] = [after[0].x - before[0].x, after[0].y - before[0].y];
+    const moved =
+      before.length === after.length &&
+      before.every((p, i) => Math.abs(after[i].x - p.x - dx) < 1e-9 && Math.abs(after[i].y - p.y - dy) < 1e-9);
     for (const piece of places.filter((p) => p.kind === "furniture" && p.roomId === id && p.pin)) {
-      const pin = resized
-        ? clampPoint(piece.pin!, rect)
-        : { x: piece.pin!.x + rect.x - before.x, y: piece.pin!.y + rect.y - before.y };
+      const pin = moved ? { x: piece.pin!.x + dx, y: piece.pin!.y + dy } : clampToRoom(piece.pin!, { rect, outline });
       if (pin.x !== piece.pin!.x || pin.y !== piece.pin!.y) {
         piece.pin = pin;
         save(piece.id, { pin });
@@ -423,9 +429,10 @@
       // rooms there, keeping its size, and its furniture goes with it.
       const there = layoutRooms(places, parentId).filter((r) => r.id !== place.id);
       const from = place.rect;
-      if (from && collides(from, there)) {
+      if (from && collides({ rect: from, outline: place.outline }, there)) {
         const rect = freeSpot(there, { w: from.w, h: from.h });
-        await api.setPlan(place.id, { rect });
+        const outline = place.outline ? translate(place.outline, rect.x - from.x, rect.y - from.y) : null;
+        await api.setPlan(place.id, { rect, outline });
         for (const piece of places.filter((p) => p.kind === "furniture" && p.roomId === place.id && p.pin)) {
           await api.setPlan(piece.id, { pin: { x: piece.pin!.x + rect.x - from.x, y: piece.pin!.y + rect.y - from.y } });
         }
@@ -711,17 +718,24 @@
         >
       </div>
       <div class="hints">
-        <p class="hint">Drag rooms to move them, and their edges and corners to resize. Rooms can share walls but not overlap.</p>
+        <p class="hint">
+          Drag a room to move it, a wall to resize it and a corner anywhere; Shift keeps walls square. Double-click a
+          wall to add a corner. Rooms can share walls but not overlap.
+        </p>
         <p class="keys mono" aria-label="Keyboard shortcuts">
           <span><kbd>N</kbd> new room</span>
-          {#if picked}
+          {#if picked && corner !== null}
+            <span><kbd>←↑→↓</kbd> move corner</span>
+            <span><kbd>Shift</kbd><kbd>←↑→↓</kbd> keep square</span>
+            <span><kbd>Del</kbd> remove corner</span>
+          {:else if picked}
             <span><kbd>←↑→↓</kbd> move</span>
             <span><kbd>Shift</kbd><kbd>←↑→↓</kbd> resize</span>
             <span><kbd>Enter</kbd> rename</span>
             <span><kbd>Del</kbd> delete</span>
           {/if}
           {#if levels.length > 1}<span><kbd>PgUp</kbd><kbd>PgDn</kbd> level</span>{/if}
-          <span><kbd>Esc</kbd> {picked ? "deselect" : "done"}</span>
+          <span><kbd>Esc</kbd> {picked && corner !== null ? "let go" : picked ? "deselect" : "done"}</span>
         </p>
       </div>
     {:else if board.arranging}
@@ -778,6 +792,7 @@
             {spare}
             spareLit={addingRoom}
             {spareTile}
+            bind:pickedCorner={corner}
           />
           {#if editing && rooms.length === 0}
             <form class="first-room" onsubmit={(e) => (e.preventDefault(), addRoom())}>

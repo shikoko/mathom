@@ -26,8 +26,10 @@ export interface Place {
   kind: PlaceKind;
   name: string;
   position: number;
-  /** Rooms: where the room sits on the floor plan. */
+  /** Rooms: where the room sits on the floor plan; for one that isn't a rectangle, the box around it. */
   rect: Rect | null;
+  /** Rooms that aren't rectangles: their corners, in order around the room. */
+  outline: Point[] | null;
   /** Furniture: where it stands on the floor plan. */
   pin: Point | null;
   /** Rooms: a swatch name like "teal", or a custom "#rrggbb". Null is the theme's own colour. */
@@ -59,6 +61,8 @@ export interface NewPlace {
 export interface PlanInput {
   /** Rooms. */
   rect?: Rect;
+  /** Rooms that aren't rectangles: their corners. The rectangle becomes the box around them. */
+  outline?: Point[] | null;
   /** Furniture. */
   pin?: Point;
 }

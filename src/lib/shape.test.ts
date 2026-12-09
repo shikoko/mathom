@@ -1,0 +1,154 @@
+import { describe, expect, it } from "vitest";
+import {
+  addCorner,
+  boxAround,
+  clampInside,
+  inside,
+  insetPolygon,
+  isBox,
+  isSimple,
+  middleOf,
+  moveCorner,
+  moveCornerSquare,
+  moveWall,
+  moveWallAt,
+  nearestWall,
+  outlinesOverlap,
+  polygonArea,
+  rectCorners,
+  removeCorner,
+  tidy,
+  triangulate,
+  withoutFolds,
+} from "./shape";
+
+const pts = (...pairs: [number, number][]) => pairs.map(([x, y]) => ({ x, y }));
+const L = pts([0, 0], [280, 0], [280, 140], [200, 140], [200, 220], [0, 220]);
+const square = rectCorners({ x: 0, y: 0, w: 100, h: 100 });
+
+describe("outlines", () => {
+  it("knows a rectangle when it sees one", () => {
+    expect(isBox(square)).toBe(true);
+    expect(isBox(pts([0, 0], [50, 0], [100, 0], [100, 100], [0, 100]))).toBe(true);
+    expect(isBox(L)).toBe(false);
+    expect(isBox(pts([0, 0], [100, 0], [120, 100], [0, 100]))).toBe(false);
+  });
+
+  it("drops repeated corners and corners in the middle of a wall", () => {
+    expect(tidy(pts([0, 0], [0, 0], [50, 0], [100, 0], [100, 100], [0, 100]))).toEqual(square);
+  });
+
+  it("measures and boxes an outline", () => {
+    expect(polygonArea(L)).toBe(280 * 220 - 80 * 80);
+    expect(boxAround(L)).toEqual({ x: 0, y: 0, w: 280, h: 220 });
+  });
+
+  it("refuses walls that cross", () => {
+    expect(isSimple(L)).toBe(true);
+    expect(isSimple(pts([0, 0], [100, 100], [100, 0], [0, 100]))).toBe(false);
+    expect(isSimple(pts([0, 0], [100, 0]))).toBe(false);
+  });
+
+  it("tells inside from outside, notch included", () => {
+    expect(inside(L, { x: 100, y: 100 })).toBe(true);
+    expect(inside(L, { x: 240, y: 180 })).toBe(false);
+  });
+
+  it("insets every wall by the same distance, either way round", () => {
+    expect(insetPolygon(square, 4)).toEqual(pts([4, 4], [96, 4], [96, 96], [4, 96]));
+    expect(insetPolygon([...square].reverse(), 4)).toEqual(pts([4, 96], [96, 96], [96, 4], [4, 4]));
+  });
+
+  it("cuts an outline into triangles that cover it", () => {
+    const area = triangulate(L).reduce((sum, t) => sum + polygonArea(t), 0);
+    expect(area).toBeCloseTo(polygonArea(L));
+  });
+});
+
+describe("editing corners", () => {
+  it("moves a wall out, and the walls beside it follow", () => {
+    expect(moveWall(square, 1, 20)).toEqual(pts([0, 0], [120, 0], [120, 100], [0, 100]));
+    expect(moveWall(square, 0, -10)).toEqual(pts([0, 10], [100, 10], [100, 100], [0, 100]));
+  });
+
+  it("moves a slanted wall along its own angle", () => {
+    const slanted = pts([0, 0], [100, 0], [160, 100], [0, 100]);
+    const moved = moveWall(slanted, 1, 10);
+    expect(moved[1].y).toBeCloseTo(0);
+    expect(moved[2].y).toBeCloseTo(100);
+    expect(moved[1].x - 100).toBeCloseTo(moved[2].x - 160);
+  });
+
+  it("steps a wall out where it carries straight on, for a notch or an L", () => {
+    const split = pts([0, 0], [50, 0], [100, 0], [100, 100], [0, 100]);
+    expect(moveWallAt(split, 1, -30)).toEqual({
+      corners: pts([0, 0], [50, 0], [50, 30], [100, 30], [100, 100], [0, 100]),
+      wall: 2,
+    });
+    // The same, with the step falling across the first corner.
+    const round = pts([50, 0], [100, 0], [100, 100], [0, 100], [0, 0]);
+    expect(moveWallAt(round, 4, -30)).toEqual({
+      corners: pts([50, 30], [50, 0], [100, 0], [100, 100], [0, 100], [0, 30]),
+      wall: 5,
+    });
+    expect(moveWallAt(split, 1, 0).corners).toBe(split);
+  });
+
+  it("cuts a square notch from a corner that has corners on both its walls", () => {
+    const ready = pts([0, 0], [50, 0], [100, 0], [100, 50], [100, 100], [0, 100]);
+    const notched = withoutFolds(moveCornerSquare(ready, 2, -50, 50));
+    expect(notched).toEqual(pts([0, 0], [50, 0], [50, 50], [100, 50], [100, 100], [0, 100]));
+    expect(isSimple(notched)).toBe(true);
+  });
+
+  it("drops repeated corners and folds, but keeps corners on straight walls", () => {
+    const folded = pts([0, 0], [100, 0], [100, 0], [100, 50], [100, 30], [100, 100], [0, 100]);
+    expect(withoutFolds(folded)).toEqual(pts([0, 0], [100, 0], [100, 30], [100, 100], [0, 100]));
+    expect(withoutFolds(pts([0, 0], [50, 0], [100, 0], [100, 100], [0, 100]))).toHaveLength(5);
+  });
+
+  it("moves one corner on its own, or with its walls kept square", () => {
+    expect(moveCorner(square, 2, { x: 130, y: 120 })).toEqual(pts([0, 0], [100, 0], [130, 120], [0, 100]));
+    expect(moveCornerSquare(square, 2, 30, 20)).toEqual(pts([0, 0], [130, 0], [130, 120], [0, 120]));
+  });
+
+  it("adds a corner on a wall and takes corners away, down to three", () => {
+    const more = addCorner(square, 1, { x: 100, y: 50 });
+    expect(more).toEqual(pts([0, 0], [100, 0], [100, 50], [100, 100], [0, 100]));
+    expect(removeCorner(more, 2)).toEqual(square);
+    const triangle = pts([0, 0], [100, 0], [0, 100]);
+    expect(removeCorner(triangle, 0)).toEqual(triangle);
+  });
+
+  it("finds the wall nearest a point", () => {
+    expect(nearestWall(square, { x: 104, y: 40 })).toMatchObject({ index: 1, at: { x: 100, y: 40 }, distance: 4 });
+  });
+});
+
+describe("rooms that aren't rectangles", () => {
+  it("overlap only when their floors do, not when they share a wall", () => {
+    const notch = rectCorners({ x: 200, y: 140, w: 80, h: 80 });
+    expect(outlinesOverlap(L, notch)).toBe(false);
+    expect(outlinesOverlap(L, rectCorners({ x: 190, y: 140, w: 80, h: 80 }))).toBe(true);
+    expect(outlinesOverlap(L, L)).toBe(true);
+    // One inside the other.
+    expect(outlinesOverlap(L, rectCorners({ x: 20, y: 20, w: 40, h: 40 }))).toBe(true);
+    // A slanted wall shared by two rooms.
+    const left = pts([0, 0], [100, 0], [60, 100], [0, 100]);
+    const right = pts([100, 0], [200, 0], [200, 100], [60, 100]);
+    expect(outlinesOverlap(left, right)).toBe(false);
+  });
+
+  it("keeps furniture inside, away from the walls", () => {
+    expect(clampInside(L, { x: 100, y: 100 })).toEqual({ x: 100, y: 100 });
+    const pulled = clampInside(L, { x: 260, y: 200 });
+    expect(inside(L, pulled)).toBe(true);
+  });
+
+  it("finds the roomiest spot for a name", () => {
+    const spot = middleOf(L);
+    expect(inside(L, spot)).toBe(true);
+    // The wide part of the L, not the notch's corner.
+    expect(spot.x).toBeLessThan(200);
+  });
+});

@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use rusqlite::{Connection, params};
 
-use crate::model::{NewPlace, Place, PlaceChanges, PlaceKind, PlanInput, SWATCHES};
+use crate::model::{NewPlace, Place, PlaceChanges, PlaceKind, PlanInput, Point, Rect, SWATCHES};
 use crate::search;
 use crate::store::{PlaceIndex, new_id, now};
 use crate::{Error, Result, Store};
@@ -94,7 +94,16 @@ impl Store {
         let index = self.place_index()?;
         let row = index.get(id).ok_or(Error::NotFound("place"))?;
         let finite = |values: &[f64]| values.iter().all(|v| v.is_finite() && v.abs() < 1e6);
+        let mut outline = None;
         let values = match (row.kind, plan.rect, plan.pin) {
+            (PlaceKind::Room, _, _) if plan.outline.is_some() => {
+                let corners = plan.outline.unwrap_or_default();
+                let r = check_outline(&corners)?;
+                let pairs: Vec<[f64; 2]> = corners.iter().map(|p| [p.x, p.y]).collect();
+                outline =
+                    Some(serde_json::to_string(&pairs).map_err(|e| Error::invalid(e.to_string()))?);
+                [Some(r.x), Some(r.y), Some(r.w), Some(r.h)]
+            }
             (PlaceKind::Room, Some(r), _) => {
                 if !finite(&[r.x, r.y, r.w, r.h]) || r.w < 10.0 || r.h < 10.0 {
                     return Err(Error::invalid("That room is too small to draw."));
@@ -121,9 +130,9 @@ impl Store {
             }
         };
         self.conn.execute(
-            "UPDATE places SET plan_x = ?2, plan_y = ?3, plan_w = ?4, plan_h = ?5, updated_at = ?6
-             WHERE id = ?1",
-            params![id, values[0], values[1], values[2], values[3], now()],
+            "UPDATE places SET plan_x = ?2, plan_y = ?3, plan_w = ?4, plan_h = ?5, plan_outline = ?6,
+             updated_at = ?7 WHERE id = ?1",
+            params![id, values[0], values[1], values[2], values[3], outline, now()],
         )?;
         self.place(id)
     }
@@ -286,6 +295,83 @@ pub(crate) fn insert_place(
     Ok(id)
 }
 
+/// Most corners a room's outline can have.
+const MAX_CORNERS: usize = 64;
+
+/// Checks a room's outline: enough corners on the plan, walls that don't
+/// cross, and floor big enough to draw. Gives the box around it.
+fn check_outline(corners: &[Point]) -> Result<Rect> {
+    if corners.len() < 3 {
+        return Err(Error::invalid("A room needs at least three corners."));
+    }
+    if corners.len() > MAX_CORNERS {
+        return Err(Error::invalid(format!(
+            "A room can have at most {MAX_CORNERS} corners."
+        )));
+    }
+    if !corners
+        .iter()
+        .all(|p| p.x.is_finite() && p.y.is_finite() && p.x.abs() < 1e6 && p.y.abs() < 1e6)
+    {
+        return Err(Error::invalid("Those corners aren't on the plan."));
+    }
+    let n = corners.len();
+    let wall = |i: usize| (corners[i], corners[(i + 1) % n]);
+    for i in 0..n {
+        for j in i + 1..n {
+            // Walls that meet at a corner don't count as crossing.
+            if j == i + 1 || (i == 0 && j == n - 1) {
+                continue;
+            }
+            if walls_cross(wall(i), wall(j)) {
+                return Err(Error::invalid("That room's walls cross each other."));
+            }
+        }
+    }
+    let twice_area: f64 = (0..n)
+        .map(|i| {
+            let (a, b) = wall(i);
+            a.x * b.y - b.x * a.y
+        })
+        .sum();
+    if twice_area.abs() / 2.0 < 100.0 {
+        return Err(Error::invalid("That room is too small to draw."));
+    }
+    let (mut left, mut top) = (f64::INFINITY, f64::INFINITY);
+    let (mut right, mut bottom) = (f64::NEG_INFINITY, f64::NEG_INFINITY);
+    for p in corners {
+        left = left.min(p.x);
+        top = top.min(p.y);
+        right = right.max(p.x);
+        bottom = bottom.max(p.y);
+    }
+    Ok(Rect {
+        x: left,
+        y: top,
+        w: right - left,
+        h: bottom - top,
+    })
+}
+
+/// Whether two walls touch or cross anywhere.
+fn walls_cross((a, b): (Point, Point), (c, d): (Point, Point)) -> bool {
+    let side = |p: Point, q: Point, r: Point| (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+    let on = |p: Point, q: Point, r: Point| {
+        r.x >= p.x.min(q.x) && r.x <= p.x.max(q.x) && r.y >= p.y.min(q.y) && r.y <= p.y.max(q.y)
+    };
+    let (d1, d2) = (side(c, d, a), side(c, d, b));
+    let (d3, d4) = (side(a, b, c), side(a, b, d));
+    if ((d1 > 0.0 && d2 < 0.0) || (d1 < 0.0 && d2 > 0.0))
+        && ((d3 > 0.0 && d4 < 0.0) || (d3 < 0.0 && d4 > 0.0))
+    {
+        return true;
+    }
+    (d1 == 0.0 && on(c, d, a))
+        || (d2 == 0.0 && on(c, d, b))
+        || (d3 == 0.0 && on(a, b, c))
+        || (d4 == 0.0 && on(a, b, d))
+}
+
 /// A swatch name or `#rrggbb`, tidied; blank is no colour.
 fn room_color(color: Option<String>) -> Result<Option<String>> {
     let Some(color) = color.map(|c| c.trim().to_ascii_lowercase()) else {
@@ -330,6 +416,7 @@ pub(crate) fn build_place(index: &PlaceIndex, counts: &HashMap<String, i64>, id:
         name: row.name.clone(),
         position: row.position,
         rect: row.rect(),
+        outline: row.outline(),
         pin: row.pin(),
         color: if row.kind == PlaceKind::Room {
             row.color.clone()

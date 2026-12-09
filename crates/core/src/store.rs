@@ -110,6 +110,8 @@ pub(crate) struct PlaceRow {
     pub name: String,
     pub position: i64,
     pub plan: [Option<f64>; 4],
+    /// A room's corners as JSON, when it isn't a rectangle.
+    pub outline: Option<String>,
     pub color: Option<String>,
 }
 
@@ -119,6 +121,14 @@ impl PlaceRow {
             (PlaceKind::Room, [Some(x), Some(y), Some(w), Some(h)]) => Some(Rect { x, y, w, h }),
             _ => None,
         }
+    }
+
+    pub fn outline(&self) -> Option<Vec<Point>> {
+        if self.kind != PlaceKind::Room {
+            return None;
+        }
+        let pairs: Vec<[f64; 2]> = serde_json::from_str(self.outline.as_deref()?).ok()?;
+        Some(pairs.into_iter().map(|[x, y]| Point { x, y }).collect())
     }
 
     pub fn pin(&self) -> Option<Point> {
@@ -147,7 +157,7 @@ pub(crate) struct PlaceIndex {
 impl PlaceIndex {
     pub fn load(conn: &Connection) -> Result<Self> {
         let mut stmt = conn.prepare(
-            "SELECT id, parent_id, kind, name, position, plan_x, plan_y, plan_w, plan_h, color
+            "SELECT id, parent_id, kind, name, position, plan_x, plan_y, plan_w, plan_h, color, plan_outline
              FROM places ORDER BY position, name COLLATE NOCASE",
         )?;
         let rows = stmt
@@ -161,6 +171,7 @@ impl PlaceIndex {
                     position: row.get(4)?,
                     plan: [row.get(5)?, row.get(6)?, row.get(7)?, row.get(8)?],
                     color: row.get(9)?,
+                    outline: row.get(10)?,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;

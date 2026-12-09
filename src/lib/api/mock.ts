@@ -4,6 +4,7 @@
 
 import sample from "../../../seed/sample.json";
 import { isCustom, isSwatch } from "../colours";
+import { boxAround, isSimple, polygonArea } from "../shape";
 import { words } from "../search-words";
 import type {
   Api,
@@ -17,6 +18,7 @@ import type {
   PickedFile,
   Place,
   PlaceKind,
+  Point,
 } from "./types";
 
 interface SamplePlace {
@@ -33,6 +35,7 @@ interface PlaceRow {
   name: string;
   position: number;
   plan: (number | null)[];
+  outline?: Point[] | null;
   color?: string | null;
 }
 
@@ -178,6 +181,7 @@ class Library {
       name: row.name,
       position: row.position,
       rect: row.kind === "room" && x != null && y != null && w != null && h != null ? { x, y, w, h } : null,
+      outline: row.kind === "room" ? (row.outline ?? null) : null,
       pin: row.kind === "furniture" && x != null && y != null ? { x, y } : null,
       color: row.kind === "room" ? (row.color ?? null) : null,
       roomId: path.find((c) => c.kind === "room")?.id ?? null,
@@ -355,13 +359,23 @@ export const mockApi: Api = {
 
   async setPlan(id, plan) {
     const row = lib.row(id);
-    if (row.kind === "room") {
+    if (row.kind === "room" && plan.outline) {
+      const corners = plan.outline;
+      if (corners.length < 3) throw "A room needs at least three corners.";
+      if (!corners.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y))) throw "Those corners aren't on the plan.";
+      if (!isSimple(corners)) throw "That room's walls cross each other.";
+      if (polygonArea(corners) < 100) throw "That room is too small to draw.";
+      const box = boxAround(corners);
+      row.plan = [box.x, box.y, box.w, box.h];
+      row.outline = corners.map((p) => ({ x: p.x, y: p.y }));
+    } else if (row.kind === "room") {
       const r = plan.rect;
       if (!r) throw "A room needs a rectangle on the plan.";
       if (![r.x, r.y, r.w, r.h].every(Number.isFinite) || r.w < 10 || r.h < 10) {
         throw "That room is too small to draw.";
       }
       row.plan = [r.x, r.y, r.w, r.h];
+      row.outline = null;
     } else if (row.kind === "furniture") {
       const p = plan.pin;
       if (!p) throw "Furniture needs a spot on the plan.";
