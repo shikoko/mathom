@@ -1,5 +1,7 @@
 <script lang="ts">
   import { cubicOut } from "svelte/easing";
+  import { fade, scale } from "svelte/transition";
+  import { board } from "../board.svelte";
   import { api, type ItemSummary, type Overview, type Place, type PlanInput, type Point, type Rect } from "../api";
   import { app } from "../app.svelte";
   import House, { type HousePin } from "../components/House.svelte";
@@ -7,10 +9,23 @@
   import LevelStack from "../components/LevelStack.svelte";
   import RoomColour from "../components/RoomColour.svelte";
   import Thumb from "../components/Thumb.svelte";
+  import WidgetGallery from "../components/WidgetGallery.svelte";
   import { addedLabel, countdown, daysUntil, money, plural, roomName, withinRoom } from "../format";
   import { drawn } from "../motion";
   import { clampPoint, collides, freeSpot, layoutPins, layoutRooms, levelsOf } from "../plan";
   import { paths } from "../router.svelte";
+  import {
+    COLS,
+    ROWS,
+    WIDGETS,
+    fits,
+    moveCells,
+    resizeCells,
+    type Cells,
+    type Corner,
+    type Widget,
+    type WidgetKind,
+  } from "../widgets";
 
   const PILLS = 8;
 
@@ -23,6 +38,180 @@
   let newRoom = $state("");
   let addingLevel = $state<"above" | "below" | null>(null);
   let newLevel = $state("");
+  // The board: widgets on a fixed grid that stretches with the window.
+
+  const GAP = 12;
+  const CORNERS: Corner[] = ["nw", "ne", "sw", "se"];
+  let boardW = $state(0);
+  let boardH = $state(0);
+  let gallery = $state(false);
+  /** While the window is being resized, widgets keep up instead of easing. */
+  let resizing = $state(false);
+  let resized: ReturnType<typeof setTimeout> | undefined;
+
+  function onresize() {
+    resizing = true;
+    clearTimeout(resized);
+    resized = setTimeout(() => (resizing = false), 200);
+  }
+  const cellW = $derived(Math.max((boardW - GAP * (COLS - 1)) / COLS, 1));
+  const cellH = $derived(Math.max((boardH - GAP * (ROWS - 1)) / ROWS, 1));
+
+  interface Box {
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+  }
+
+  function boxOf(c: Cells): Box {
+    return {
+      left: c.x * (cellW + GAP),
+      top: c.y * (cellH + GAP),
+      width: c.w * cellW + (c.w - 1) * GAP,
+      height: c.h * cellH + (c.h - 1) * GAP,
+    };
+  }
+
+  /** A widget being moved (no corner) or resized (by a corner). */
+  interface Grab {
+    kind: WidgetKind;
+    corner: Corner | null;
+    from: Cells;
+    start: { x: number; y: number };
+    dx: number;
+    dy: number;
+    to: Cells;
+    ok: boolean;
+  }
+  let grab = $state<Grab | null>(null);
+
+  // Arranging is something you do on Home; it ends when you leave.
+  $effect(() => () => {
+    board.arranging = false;
+  });
+
+  function startGrab(event: PointerEvent, widget: Widget, corner: Corner | null) {
+    if (!board.arranging || event.button !== 0) return;
+    if (!corner && (event.target as HTMLElement).closest("button")) return;
+    event.preventDefault();
+    event.stopPropagation();
+    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+    const from = { x: widget.x, y: widget.y, w: widget.w, h: widget.h };
+    grab = { kind: widget.kind, corner, from, start: { x: event.clientX, y: event.clientY }, dx: 0, dy: 0, to: from, ok: true };
+  }
+
+  function moveGrab(event: PointerEvent) {
+    if (!grab) return;
+    grab.dx = event.clientX - grab.start.x;
+    grab.dy = event.clientY - grab.start.y;
+    const cx = Math.round(grab.dx / (cellW + GAP));
+    const cy = Math.round(grab.dy / (cellH + GAP));
+    grab.to = grab.corner
+      ? resizeCells(grab.from, grab.corner, cx, cy, WIDGETS[grab.kind])
+      : moveCells(grab.from, cx, cy);
+    grab.ok = fits(grab.to, board.others(grab.kind));
+  }
+
+  function endGrab() {
+    if (!grab) return;
+    if (grab.ok) board.place(grab.kind, grab.to);
+    grab = null;
+  }
+
+  /** Where a widget is drawn: its cells, or under the pointer while it's held. */
+  function boxFor(widget: Widget): Box {
+    if (editing && widget.kind === "house") return { left: 0, top: 0, width: boardW, height: boardH };
+    const at = boxOf(widget);
+    if (grab?.kind !== widget.kind) return at;
+    if (!grab.corner) return { ...at, left: at.left + grab.dx, top: at.top + grab.dy };
+    // Resizing follows the pointer, but no further than the widget can go.
+    const lo = boxOf({ ...grab.from, ...WIDGETS[grab.kind].min });
+    const hi = boxOf({ ...grab.from, ...WIDGETS[grab.kind].max });
+    const west = grab.corner.includes("w");
+    const north = grab.corner.includes("n");
+    const width = Math.min(Math.max(at.width + (west ? -grab.dx : grab.dx), lo.width), hi.width);
+    const height = Math.min(Math.max(at.height + (north ? -grab.dy : grab.dy), lo.height), hi.height);
+    return {
+      left: west ? at.left + at.width - width : at.left,
+      top: north ? at.top + at.height - height : at.top,
+      width,
+      height,
+    };
+  }
+
+  /** Arrow keys move the focused widget a cell; with Shift they resize it. */
+  function nudge(event: KeyboardEvent, widget: Widget) {
+    if (!board.arranging || event.target !== event.currentTarget) return;
+    if ((event.key === "Delete" || event.key === "Backspace") && widget.kind !== "house") {
+      event.preventDefault();
+      board.remove(widget.kind);
+      return;
+    }
+    const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
+    if (!step) return;
+    event.preventDefault();
+    const [dx, dy] = step;
+    const to = event.shiftKey ? resizeCells(widget, "se", dx, dy, WIDGETS[widget.kind]) : moveCells(widget, dx, dy);
+    board.place(widget.kind, to);
+  }
+
+  /** A widget dragged out of the gallery, on its way to the board. */
+  interface Incoming {
+    kind: WidgetKind;
+    x: number;
+    y: number;
+    to: Cells | null;
+    ok: boolean;
+  }
+  let incoming = $state<Incoming | null>(null);
+  let boardEl = $state<HTMLElement>();
+
+  /** Its size as it comes out of the gallery: the size it's added at. */
+  const incomingBox = $derived(incoming ? boxOf({ x: 0, y: 0, ...WIDGETS[incoming.kind].size }) : null);
+
+  function bring(kind: WidgetKind, event: PointerEvent) {
+    gallery = false;
+    incoming = { kind, x: event.clientX, y: event.clientY, to: null, ok: false };
+    follow(event);
+  }
+
+  function follow(event: PointerEvent) {
+    if (!incoming || !boardEl || !incomingBox) return;
+    incoming.x = event.clientX;
+    incoming.y = event.clientY;
+    const at = boardEl.getBoundingClientRect();
+    const over = event.clientX >= at.left && event.clientX <= at.right && event.clientY >= at.top && event.clientY <= at.bottom;
+    const { w, h } = WIDGETS[incoming.kind].size;
+    // Held by the middle of its top edge, as it was picked up.
+    const left = event.clientX - incomingBox.width / 2 - at.left;
+    const top = event.clientY - 20 - at.top;
+    const to = moveCells({ x: 0, y: 0, w, h }, Math.round(left / (cellW + GAP)), Math.round(top / (cellH + GAP)));
+    incoming.to = over ? to : null;
+    incoming.ok = over && fits(to, board.widgets);
+  }
+
+  function land() {
+    if (!incoming) return;
+    const { kind, to, ok } = incoming;
+    incoming = null;
+    // Dropped where it can't go: back to the gallery to try again.
+    if (ok && to) board.add(kind, to);
+    else gallery = true;
+  }
+
+  /** Where a held widget will land, lit in the accent, or in red where it can't. */
+  const landing = $derived.by(() => {
+    if (grab) return { box: boxOf(grab.to), ok: grab.ok };
+    if (incoming?.to) return { box: boxOf(incoming.to), ok: incoming.ok };
+    return null;
+  });
+
+  function startArranging() {
+    app.homeRoom = null;
+    board.arranging = true;
+  }
+
   /** Which way the last change of level went: 1 up, -1 down. */
   let climb = $state(1);
 
@@ -108,6 +297,7 @@
   // Editing the plan.
 
   function startEditing() {
+    board.arranging = false;
     selected = focus;
     editing = true;
     // Rooms that were only lined up get their spot written down, so moving
@@ -275,7 +465,16 @@
   function onkeydown(event: KeyboardEvent) {
     if (event.key !== "Escape" || event.defaultPrevented) return;
     if ((event.target as HTMLElement).closest("input, textarea, select")) return;
-    if (editing) {
+    if (gallery) {
+      gallery = false;
+    } else if (incoming) {
+      incoming = null;
+      gallery = true;
+    } else if (grab) {
+      grab = null;
+    } else if (board.arranging) {
+      board.arranging = false;
+    } else if (editing) {
       if (selected) selected = null;
       else stopEditing();
     } else if (focus) {
@@ -293,252 +492,372 @@
     };
   }
 </script>
+<svelte:window {onkeydown} {onresize} onpointermove={(e) => incoming && follow(e)} onpointerup={land} />
 
-<svelte:window {onkeydown} />
-
-<div class="home" class:editing>
-  {#if !editing}
-    <div class="stats">
-      <div class="card stat">
-        <div class="label">Items</div>
-        <div class="value mono">{overview?.itemCount ?? "–"}</div>
-      </div>
-      <div class="card stat">
-        <div class="label">Total value</div>
-        <div class="value mono">{overview ? money(overview.totalValueCents, overview.currency) : "–"}</div>
-      </div>
-      <div class="card stat">
-        <div class="label">Rooms</div>
-        <div class="value mono">{overview?.roomCount ?? "–"}</div>
-      </div>
+<div class="home" class:editing class:arranging={board.arranging} class:resizing>
+  {#if overview && !(rooms.length || editing || levels.length)}
+    <div class="setup">
+      <h1>Start with your home</h1>
+      <p>Draw its rooms, then add the furniture and boxes in them. Everything you own gets a place.</p>
+      <button class="btn primary" onclick={startEditing}>Draw rooms</button>
     </div>
-  {/if}
-
-  <section class="center" class:stacked={levels.length > 0 && !editing} aria-label="House">
-    {#if overview && (rooms.length || editing || levels.length)}
-      <div class="stage" class:with-levels={levels.length > 0 || editing}>
-        {#key levelId}
-          <div class="level-view" data-morph="house" in:slide={{ dir: climb, entering: true }} out:slide={{ dir: climb, entering: false }}>
-            {#if rooms.length || editing}
-              <House
-                {rooms}
-                raised={focus ? [focus] : []}
-                {pins}
-                labels="all"
-                {focus}
-                onpick={pick}
-                {editing}
-                {selected}
-                onselect={(id) => (selected = id)}
-                onmove={moveRoom}
-                onpinmove={movePin}
-              />
-              {#if editing && rooms.length === 0}
-                <form class="first-room" onsubmit={(e) => (e.preventDefault(), addRoom())}>
-                  <div class="ghost" aria-hidden="true"></div>
-                  <p class="label">{level?.name ?? "Your home"} has no rooms yet</p>
-                  <p class="lead">Add the first one to start the plan. You can move and resize it after.</p>
-                  <div class="group">
-                    <!-- svelte-ignore a11y_autofocus -->
-                    <input
-                      class="field"
-                      bind:value={newRoom}
-                      autofocus
-                      placeholder="Room name, like Bedroom"
-                      aria-label="Name of the first room"
-                    />
-                    <button class="btn primary" disabled={!newRoom.trim()}><Icon name="plus" />Add room</button>
-                  </div>
-                </form>
-              {/if}
-            {:else}
-              <div class="empty-level">
-                <p>No rooms on {level?.name ?? "this level"} yet.</p>
-                <button class="btn" onclick={startEditing}><Icon name="plan" />Draw rooms</button>
-              </div>
-            {/if}
-          </div>
-        {/key}
-
-        {#if levels.length && !editing}
-          <LevelStack {levels} {places} current={levelId} onpick={showLevel} />
-        {:else if editing}
-          <nav class="levels" aria-label="Levels">
-            {#if editing}
-              {@render levelAdder("above")}
-            {/if}
-            {#each [...levels].reverse() as l (l.id)}
-              <button class="level" aria-pressed={l.id === levelId} onclick={() => showLevel(l.id)}>
-                <span class="mark"></span>{l.name}
-              </button>
-            {:else}
-              <span class="level implicit" aria-current="true"><span class="mark"></span>Ground floor</span>
+  {:else}
+    <div class="board" bind:this={boardEl} bind:clientWidth={boardW} bind:clientHeight={boardH}>
+      {#if board.arranging}
+        <!-- The grid's cells, so you can see where things will land. -->
+        <div class="slots" aria-hidden="true" transition:fade={{ duration: 200 }}>
+          {#each { length: ROWS } as _, y (y)}
+            {#each { length: COLS } as _, x (x)}
+              {@const box = boxOf({ x, y, w: 1, h: 1 })}
+              <span
+                class="slot"
+                style:left="{box.left}px"
+                style:top="{box.top}px"
+                style:width="{box.width}px"
+                style:height="{box.height}px"
+              ></span>
             {/each}
-            {#if editing}
-              {@render levelAdder("below")}
+          {/each}
+        </div>
+      {/if}
+
+      {#if landing}
+        <div
+          class="landing"
+          class:blocked={!landing.ok}
+          style:left="{landing.box.left}px"
+          style:top="{landing.box.top}px"
+          style:width="{landing.box.width}px"
+          style:height="{landing.box.height}px"
+          aria-hidden="true"
+        ></div>
+      {/if}
+
+      {#each board.widgets as widget (widget.kind)}
+        {#if !editing || widget.kind === "house"}
+          {@const box = boxFor(widget)}
+          <!-- While arranging, a widget is a thing you pick up: it takes focus,
+               the arrow keys and the pointer. -->
+          <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+          <section
+            class="tile kind-{widget.kind}"
+            class:held={grab?.kind === widget.kind}
+            class:card={widget.kind !== "house"}
+            style:left="{box.left}px"
+            style:top="{box.top}px"
+            style:width="{box.width}px"
+            style:height="{box.height}px"
+            aria-label={WIDGETS[widget.kind].name}
+            tabindex={board.arranging ? 0 : undefined}
+            onpointerdown={(e) => startGrab(e, widget, null)}
+            onpointermove={moveGrab}
+            onpointerup={endGrab}
+            onpointercancel={() => (grab = null)}
+            onkeydown={(e) => nudge(e, widget)}
+            in:scale={{ start: board.added === widget.kind ? 0.9 : 1, duration: 260, easing: cubicOut }}
+            out:fade={{ duration: 150 }}
+          >
+            {#if widget.kind === "house"}
+              {@render houseTile()}
+            {:else}
+              <div class="content">{@render widgetBody(widget.kind, box)}</div>
             {/if}
-          </nav>
+            {#if board.arranging}
+              {#if widget.kind !== "house"}
+                <button
+                  class="remove"
+                  title="Remove {WIDGETS[widget.kind].name}"
+                  aria-label="Remove {WIDGETS[widget.kind].name}"
+                  onclick={() => board.remove(widget.kind)}><Icon name="close" size={12} stroke={2.4} /></button
+                >
+              {/if}
+              {#each CORNERS as corner (corner)}
+                <i
+                  class="grip {corner}"
+                  class:active={grab?.kind === widget.kind && grab.corner === corner}
+                  onpointerdown={(e) => startGrab(e, widget, corner)}
+                  aria-hidden="true"
+                ></i>
+              {/each}
+            {/if}
+          </section>
+        {/if}
+      {/each}
+    </div>
+
+    {#if editing}
+      <div class="toolbar">
+        {#if rooms.length === 0}
+          <!-- The first room is added on the plan itself. -->
+        {:else if addingRoom}
+          <div class="group">
+            <!-- svelte-ignore a11y_autofocus -->
+            <input
+              class="field"
+              bind:value={newRoom}
+              autofocus
+              placeholder="Room name, like Pantry"
+              aria-label="Name of the new room"
+              onkeydown={(e) => keys(e, addRoom, cancelRoom)}
+            />
+            <button class="btn" onclick={cancelRoom}>Cancel</button>
+            <button class="btn primary" onclick={addRoom} disabled={!newRoom.trim()}>Add</button>
+          </div>
+        {:else}
+          <button class="btn" onclick={() => ((newRoom = ""), (addingRoom = true))}><Icon name="plus" />Add room</button>
         {/if}
 
+        {#if picked && !addingRoom}
+          {#key picked.id}
+            <div class="group">
+              <input
+                class="field"
+                value={picked.name}
+                aria-label="Room name"
+                onchange={(e) => rename(picked, e.currentTarget.value)}
+                onkeydown={(e) =>
+                  keys(
+                    e,
+                    () => e.currentTarget.blur(),
+                    () => {
+                      e.currentTarget.value = picked.name;
+                      e.currentTarget.blur();
+                    },
+                  )}
+              />
+              <RoomColour color={picked.color} onchange={(color) => recolor(picked, color)} />
+              {#if levels.length > 1}
+                <select
+                  class="field"
+                  value={picked.levelId}
+                  aria-label="Level"
+                  onchange={(e) => moveToLevel(picked, e.currentTarget.value)}
+                >
+                  {#each [...levels].reverse() as l (l.id)}
+                    <option value={l.id}>{l.name}</option>
+                  {/each}
+                </select>
+              {/if}
+              <button class="btn icon" title="Delete {picked.name}" aria-label="Delete {picked.name}" onclick={() => remove(picked)}>
+                <Icon name="trash" />
+              </button>
+            </div>
+          {/key}
+        {:else if level && !addingRoom}
+          {#key level.id}
+            <div class="group">
+              <input
+                class="field"
+                value={level.name}
+                aria-label="Level name"
+                onchange={(e) => rename(level, e.currentTarget.value)}
+                onkeydown={(e) => keys(e, () => e.currentTarget.blur(), () => e.currentTarget.blur())}
+              />
+              <button class="btn icon" title="Delete {level.name}" aria-label="Delete {level.name}" onclick={() => remove(level)}>
+                <Icon name="trash" />
+              </button>
+            </div>
+          {/key}
+        {/if}
+
+        <!-- The accent goes to adding a room while that's what you're doing. -->
+        <button class="btn done" class:primary={!addingRoom && rooms.length > 0} onclick={stopEditing}>Done</button>
+      </div>
+      <p class="hint">
+        Drag rooms to move them, and their edges and corners to resize. Rooms can share walls but not overlap. Arrow
+        keys nudge the selected room; with Shift they resize it.
+      </p>
+    {:else if board.arranging}
+      <div class="toolbar">
+        <p class="hint">
+          Drag widgets to move them, and their corners to resize them. They snap to the grid and can't overlap. Arrow
+          keys move the focused one; with Shift they resize it.
+        </p>
+        <button class="btn" onclick={() => board.reset()}>Reset</button>
+        <button class="btn" onclick={() => (gallery = true)}><Icon name="plus" />Add widget</button>
+        <button class="btn primary" onclick={() => (board.arranging = false)}>Done</button>
+      </div>
+    {/if}
+  {/if}
+</div>
+
+{#if gallery}
+  <WidgetGallery onclose={() => (gallery = false)} ondrag={bring} preview={widgetBody} />
+{/if}
+
+{#if incoming && incomingBox}
+  <div
+    class="tile card held incoming"
+    style:left="{incoming.x - incomingBox.width / 2}px"
+    style:top="{incoming.y - 20}px"
+    style:width="{incomingBox.width}px"
+    style:height="{incomingBox.height}px"
+    aria-hidden="true"
+  >
+    <div class="content">{@render widgetBody(incoming.kind, incomingBox)}</div>
+  </div>
+{/if}
+
+<!-- The house, with its levels beside it and its name in the corner. -->
+{#snippet houseTile()}
+  <div class="stage" class:with-levels={levels.length > 0 || editing} class:stacked={levels.length > 0 && !editing}>
+    {#key levelId}
+      <div class="level-view" data-morph="house" in:slide={{ dir: climb, entering: true }} out:slide={{ dir: climb, entering: false }}>
+        {#if !overview}
+          <!-- Nothing to draw until the plan has loaded. -->
+        {:else if rooms.length || editing}
+          <House
+            {rooms}
+            raised={focus ? [focus] : []}
+            {pins}
+            labels="all"
+            {focus}
+            onpick={pick}
+            {editing}
+            {selected}
+            onselect={(id) => (selected = id)}
+            onmove={moveRoom}
+            onpinmove={movePin}
+          />
+          {#if editing && rooms.length === 0}
+            <form class="first-room" onsubmit={(e) => (e.preventDefault(), addRoom())}>
+              <div class="ghost" aria-hidden="true"></div>
+              <p class="label">{level?.name ?? "Your home"} has no rooms yet</p>
+              <p class="lead">Add the first one to start the plan. You can move and resize it after.</p>
+              <div class="group">
+                <!-- svelte-ignore a11y_autofocus -->
+                <input
+                  class="field"
+                  bind:value={newRoom}
+                  autofocus
+                  placeholder="Room name, like Bedroom"
+                  aria-label="Name of the first room"
+                />
+                <button class="btn primary" disabled={!newRoom.trim()}><Icon name="plus" />Add room</button>
+              </div>
+            </form>
+          {/if}
+        {:else}
+          <div class="empty-level">
+            <p>No rooms on {level?.name ?? "this level"} yet.</p>
+            <button class="btn" onclick={startEditing}><Icon name="plan" />Draw rooms</button>
+          </div>
+        {/if}
+      </div>
+    {/key}
+
+    {#if levels.length && !editing}
+      <LevelStack {levels} {places} current={levelId} onpick={showLevel} />
+    {:else if editing}
+      <nav class="levels" aria-label="Levels">
+        {@render levelAdder("above")}
+        {#each [...levels].reverse() as l (l.id)}
+          <button class="level" aria-pressed={l.id === levelId} onclick={() => showLevel(l.id)}>
+            <span class="mark"></span>{l.name}
+          </button>
+        {:else}
+          <span class="level implicit" aria-current="true"><span class="mark"></span>Ground floor</span>
+        {/each}
+        {@render levelAdder("below")}
+      </nav>
+    {/if}
+
+    {#if !editing && !board.arranging}
+      <div class="corner">
         {#if focus}
-          <button class="quiet back" onclick={() => (app.homeRoom = null)}>
+          <button class="quiet" onclick={() => (app.homeRoom = null)}>
             <Icon name="expand" />{level ? `All of ${level.name}` : "Whole home"}
           </button>
         {/if}
-        {#if !editing}
-          <div class="corner">
-            <button class="quiet" onclick={startEditing}><Icon name="plan" />Edit plan</button>
-            <a class="quiet" href={paths.places()}>All places</a>
+        <button class="quiet" onclick={startArranging}><Icon name="arrange" />Arrange</button>
+        <button class="quiet" onclick={startEditing}><Icon name="plan" />Edit plan</button>
+        <a class="quiet" href={paths.places()}>All places</a>
+      </div>
+
+      <div class="caption">
+        {#if room}
+          <div class="room-head">
+            <h1>{room.name}</h1>
+            <p>{summary}</p>
+          </div>
+          <div class="pills">
+            {#each roomItems.slice(0, PILLS) as item (item.id)}
+              <a class="pill" href={paths.item(item.id)}>
+                <Thumb src={item.cover} />
+                {item.name}
+                {#if withinRoom(item.placePath)}<span class="faint">{withinRoom(item.placePath)}</span>{/if}
+              </a>
+            {/each}
+            {#if roomItems.length > PILLS}
+              <a class="pill more" href={paths.items(focus)}>{roomItems.length - PILLS} more</a>
+            {/if}
+          </div>
+        {:else}
+          <div class="room-head">
+            <h1>{level?.name ?? "Your home"}</h1>
+            <p>{levelSummary}{rooms.length ? " · Tap a room to look inside" : ""}</p>
           </div>
         {/if}
       </div>
-
-      {#if editing}
-        <div class="toolbar">
-          {#if rooms.length === 0}
-            <!-- The first room is added on the plan itself. -->
-          {:else if addingRoom}
-            <div class="group">
-              <!-- svelte-ignore a11y_autofocus -->
-              <input
-                class="field"
-                bind:value={newRoom}
-                autofocus
-                placeholder="Room name, like Pantry"
-                aria-label="Name of the new room"
-                onkeydown={(e) => keys(e, addRoom, cancelRoom)}
-              />
-              <button class="btn" onclick={cancelRoom}>Cancel</button>
-              <button class="btn primary" onclick={addRoom} disabled={!newRoom.trim()}>Add</button>
-            </div>
-          {:else}
-            <button class="btn" onclick={() => ((newRoom = ""), (addingRoom = true))}><Icon name="plus" />Add room</button>
-          {/if}
-
-          {#if picked && !addingRoom}
-            {#key picked.id}
-              <div class="group">
-                <input
-                  class="field"
-                  value={picked.name}
-                  aria-label="Room name"
-                  onchange={(e) => rename(picked, e.currentTarget.value)}
-                  onkeydown={(e) =>
-                    keys(
-                      e,
-                      () => e.currentTarget.blur(),
-                      () => {
-                        e.currentTarget.value = picked.name;
-                        e.currentTarget.blur();
-                      },
-                    )}
-                />
-                <RoomColour color={picked.color} onchange={(color) => recolor(picked, color)} />
-                {#if levels.length > 1}
-                  <select
-                    class="field"
-                    value={picked.levelId}
-                    aria-label="Level"
-                    onchange={(e) => moveToLevel(picked, e.currentTarget.value)}
-                  >
-                    {#each [...levels].reverse() as l (l.id)}
-                      <option value={l.id}>{l.name}</option>
-                    {/each}
-                  </select>
-                {/if}
-                <button class="btn icon" title="Delete {picked.name}" aria-label="Delete {picked.name}" onclick={() => remove(picked)}>
-                  <Icon name="trash" />
-                </button>
-              </div>
-            {/key}
-          {:else if level && !addingRoom}
-            {#key level.id}
-              <div class="group">
-                <input
-                  class="field"
-                  value={level.name}
-                  aria-label="Level name"
-                  onchange={(e) => rename(level, e.currentTarget.value)}
-                  onkeydown={(e) => keys(e, () => e.currentTarget.blur(), () => e.currentTarget.blur())}
-                />
-                <button class="btn icon" title="Delete {level.name}" aria-label="Delete {level.name}" onclick={() => remove(level)}>
-                  <Icon name="trash" />
-                </button>
-              </div>
-            {/key}
-          {/if}
-
-          <!-- The accent goes to adding a room while that's what you're doing. -->
-          <button class="btn done" class:primary={!addingRoom && rooms.length > 0} onclick={stopEditing}>Done</button>
-        </div>
-        <p class="hint">
-          Drag rooms to move them, and their edges and corners to resize. Rooms can share walls but not overlap. Arrow
-          keys nudge the selected room; with Shift they resize it.
-        </p>
-      {:else if room}
-        <div class="room-head">
-          <h1>{room.name}</h1>
-          <p>{summary}</p>
-        </div>
-        <div class="pills">
-          {#each roomItems.slice(0, PILLS) as item (item.id)}
-            <a class="pill" href={paths.item(item.id)}>
-              <Thumb src={item.cover} />
-              {item.name}
-              {#if withinRoom(item.placePath)}<span class="faint">{withinRoom(item.placePath)}</span>{/if}
-            </a>
-          {/each}
-          {#if roomItems.length > PILLS}
-            <a class="pill more" href={paths.items(focus)}>{roomItems.length - PILLS} more</a>
-          {/if}
-        </div>
-      {:else}
-        <div class="room-head">
-          <h1>{level?.name ?? "Your home"}</h1>
-          <p>{levelSummary}{rooms.length ? " · Tap a room to look inside" : ""}</p>
-        </div>
-        <div class="pills"></div>
-      {/if}
-    {:else if overview}
-      <div class="setup">
-        <h1>Start with your home</h1>
-        <p>Draw its rooms, then add the furniture and boxes in them. Everything you own gets a place.</p>
-        <button class="btn primary" onclick={startEditing}>Draw rooms</button>
-      </div>
     {/if}
-  </section>
+  </div>
+{/snippet}
 
-  {#if !editing}
-    <div class="side">
-      <section class="card list" aria-labelledby="ending-soon">
-        <h2 id="ending-soon" class="label">Ending soon</h2>
-        {#each overview?.endingSoon ?? [] as item (item.id)}
-          {@const left = countdown(daysUntil(item.warrantyUntil!))}
-          <a class="soon" href={paths.item(item.id)}>
-            <div>
-              <div class="name" data-hero="name">{item.name}</div>
-              <div class="sub">Warranty{roomName(item.placePath) ? ` · ${roomName(item.placePath)}` : ""}</div>
-            </div>
-            <div class="count mono">{left.value}<span> {left.unit}</span></div>
-          </a>
-        {:else}
-          <p class="none">No warranties end in the next 90 days.</p>
-        {/each}
-      </section>
-
-      <section class="card list" aria-labelledby="recent">
-        <h2 id="recent" class="label">Recently added</h2>
-        {#each overview?.recent.slice(0, 3) ?? [] as item (item.id)}
-          <a class="recent" href={paths.item(item.id)}>
-            <span data-hero="name">{item.name}</span><span class="mono faint">{addedLabel(item.createdAt)}</span>
-          </a>
-        {:else}
-          <p class="none">Things you add show up here.</p>
-        {/each}
-      </section>
+<!-- What each widget shows. `box` is its size on screen, so lists show as many rows as fit. -->
+{#snippet widgetBody(kind: WidgetKind, box: { width: number; height: number })}
+  {#if kind === "totals"}
+    <div class="totals" class:wide={box.width > box.height * 2.4}>
+      <h2 class="label">Totals</h2>
+      <div class="readouts">
+        <div class="readout"><span class="label">Items</span><span class="mono">{overview?.itemCount ?? "–"}</span></div>
+        <div class="readout">
+          <span class="label">Value</span><span class="mono"
+            >{overview ? money(overview.totalValueCents, overview.currency) : "–"}</span
+          >
+        </div>
+        <div class="readout"><span class="label">Rooms</span><span class="mono">{overview?.roomCount ?? "–"}</span></div>
+      </div>
+    </div>
+  {:else if kind === "items" || kind === "value" || kind === "rooms"}
+    <div class="stat">
+      <h2 class="label">{WIDGETS[kind].name}</h2>
+      <div class="value mono">
+        {#if kind === "items"}{overview?.itemCount ?? "–"}
+        {:else if kind === "rooms"}{overview?.roomCount ?? "–"}
+        {:else}{overview ? money(overview.totalValueCents, overview.currency) : "–"}{/if}
+      </div>
+    </div>
+  {:else if kind === "ending"}
+    {@const fit = Math.max(1, Math.floor((box.height - 56) / 50))}
+    <div class="list">
+      <h2 class="label">Ending soon</h2>
+      {#each overview?.endingSoon.slice(0, fit) ?? [] as item (item.id)}
+        {@const left = countdown(daysUntil(item.warrantyUntil!))}
+        <a class="soon" href={paths.item(item.id)}>
+          <div>
+            <div class="name" data-hero="name">{item.name}</div>
+            <div class="sub">Warranty{roomName(item.placePath) ? ` · ${roomName(item.placePath)}` : ""}</div>
+          </div>
+          <div class="count mono">{left.value}<span> {left.unit}</span></div>
+        </a>
+      {:else}
+        <p class="none">No warranties end in the next 90 days.</p>
+      {/each}
+    </div>
+  {:else if kind === "recent"}
+    {@const fit = Math.max(1, Math.floor((box.height - 56) / 40))}
+    <div class="list">
+      <h2 class="label">Recently added</h2>
+      {#each overview?.recent.slice(0, fit) ?? [] as item (item.id)}
+        <a class="recent" href={paths.item(item.id)}>
+          <span data-hero="name">{item.name}</span><span class="mono faint">{addedLabel(item.createdAt)}</span>
+        </a>
+      {:else}
+        <p class="none">Things you add show up here.</p>
+      {/each}
     </div>
   {/if}
-</div>
+{/snippet}
 
 {#snippet levelAdder(where: "above" | "below")}
   {#if addingLevel === where}
@@ -565,67 +884,230 @@
   {/if}
 {/snippet}
 
+
 <style>
   /*
-   * On wide windows everything stays gathered around the house: the row has
-   * a maximum width, the house grows with the window's height, and the
-   * house's column is only as wide as a house that tall needs, so its
-   * corner links sit next to it.
+   * Home is a board of widgets on a fixed grid (see widgets.ts) that fills
+   * the space between the top bar and the dock. Widgets are placed in pixels
+   * from their cells, so moving one between cells, or the house opening up
+   * for editing, eases from one spot to the other.
    */
   .home {
-    --stage: clamp(300px, calc(100vh - 380px), 720px);
     flex: 1;
-    align-self: center;
-    width: 100%;
-    max-width: 1720px;
+    min-height: 0;
     display: flex;
-    flex-wrap: wrap;
-    gap: 20px;
-    align-items: center;
-    justify-content: center;
+    flex-direction: column;
+    gap: 12px;
     padding: 16px 24px 0;
   }
 
-  .stats {
-    flex: 1 1 200px;
-    max-width: 260px;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-  }
-
-  .stat {
-    padding: 18px;
-  }
-
-  .value {
-    margin-top: 8px;
-    font-size: 30px;
-    letter-spacing: -0.03em;
-  }
-
-  .center {
-    /* Room on the left for the levels: a list while editing, the stack otherwise. */
-    --levels-width: 150px;
+  /* On very wide screens the board stops growing, so widgets keep their shape. */
+  .board {
     position: relative;
-    flex: 999 1 480px;
-    min-width: 0;
-    max-width: calc(var(--stage) * 1.75 + var(--levels-width));
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 12px;
-  }
-
-  .stage {
-    position: relative;
+    flex: 1;
+    align-self: center;
     width: 100%;
-    height: var(--stage);
+    max-width: 1920px;
+    min-height: 360px;
+  }
+
+  .tile {
+    position: absolute;
+    min-width: 0;
+    transition:
+      left 260ms cubic-bezier(0.2, 0.8, 0.2, 1),
+      top 260ms cubic-bezier(0.2, 0.8, 0.2, 1),
+      width 260ms cubic-bezier(0.2, 0.8, 0.2, 1),
+      height 260ms cubic-bezier(0.2, 0.8, 0.2, 1),
+      box-shadow 200ms ease;
+  }
+
+  .resizing .tile {
+    transition: none;
+  }
+
+  /* A held widget follows the pointer and sits above the rest. */
+  .tile.held {
+    z-index: 5;
+    transition: box-shadow 200ms ease;
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.5);
+    cursor: grabbing;
+  }
+
+  .tile.card {
+    overflow: hidden;
+  }
+
+  .content {
+    height: 100%;
+    container-type: size;
+  }
+
+  /* Arranging: every widget can be picked up, and nothing inside it reacts. */
+  .arranging .tile {
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+  }
+
+  .arranging .tile.kind-house {
+    border-radius: var(--radius-l);
+    background: var(--bg);
+  }
+
+  .arranging .tile .content,
+  .arranging .tile .stage {
+    pointer-events: none;
+  }
+
+  .arranging .tile:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+  }
+
+  .slots {
+    position: absolute;
+    inset: 0;
+  }
+
+  .slot {
+    position: absolute;
+    border-radius: var(--radius);
+    background: var(--surface-1);
+    transition: background 120ms ease;
+  }
+
+  /* Drawn over the other widgets, so it shows even where it can't land. */
+  .landing {
+    position: absolute;
+    z-index: 4;
+    border-radius: var(--radius-l);
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    pointer-events: none;
+    transition:
+      left 120ms ease,
+      top 120ms ease,
+      width 120ms ease,
+      height 120ms ease;
+  }
+
+  .landing.blocked {
+    background: color-mix(in srgb, var(--danger) 18%, transparent);
+  }
+
+  .tile.incoming {
+    position: fixed;
+    z-index: 50;
+    pointer-events: none;
+    transition: none;
+  }
+
+  /* The corners are the resize handles, drawn like the plan editor's: an L of
+     LED dots, lit in the accent under the pointer. */
+  .grip {
+    --ink: var(--text-strong);
+    position: absolute;
+    z-index: 2;
+    width: 26px;
+    height: 26px;
+    touch-action: none;
+  }
+
+  .grip:hover,
+  .grip.active {
+    --ink: var(--accent);
+  }
+
+  .grip::before,
+  .grip::after {
+    content: "";
+    position: absolute;
+    left: 5px;
+    top: 5px;
+    width: 13px;
+    height: 3px;
+    background: repeating-linear-gradient(90deg, var(--ink) 0 3px, transparent 3px 5px);
+  }
+
+  .grip::after {
+    width: 3px;
+    height: 13px;
+    background: repeating-linear-gradient(180deg, var(--ink) 0 3px, transparent 3px 5px);
+  }
+
+  .grip.nw {
+    top: -5px;
+    left: -5px;
+    cursor: nwse-resize;
+  }
+
+  .grip.ne {
+    top: -5px;
+    right: -5px;
+    transform: scaleX(-1);
+    cursor: nesw-resize;
+  }
+
+  .grip.sw {
+    bottom: -5px;
+    left: -5px;
+    transform: scaleY(-1);
+    cursor: nesw-resize;
+  }
+
+  .grip.se {
+    bottom: -5px;
+    right: -5px;
+    transform: scale(-1, -1);
+    cursor: nwse-resize;
+  }
+
+  .remove {
+    position: absolute;
+    z-index: 3;
+    top: 8px;
+    right: 8px;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: var(--surface-4);
+    color: var(--text);
+  }
+
+  .remove:hover {
+    background: var(--danger);
+    color: var(--accent-ink);
+  }
+
+  /* It shows on the widget under the pointer or in focus, so it never sits
+     on a figure for long. */
+  .remove {
+    opacity: 0;
+    transition: opacity 120ms ease;
+  }
+
+  .tile:hover .remove,
+  .tile:focus-within .remove {
+    opacity: 1;
+  }
+
+  .tile.held .remove {
+    opacity: 0;
+  }
+
+  /* The house tile: the plan, its levels down the left, links in the top
+     right and its name in the bottom left, like a map's legend. */
+  .stage {
+    position: absolute;
+    inset: 0;
+    container-type: size;
   }
 
   .editing .stage {
-    height: max(360px, calc(100vh - 300px));
     border-radius: var(--radius-l);
     background: var(--surface-1);
   }
@@ -636,16 +1118,59 @@
     inset: 0;
   }
 
-  /* The level stack grows with the window, from 44px wide in a small one to
-     72px in a large one, so it never outweighs the house; its codes take
-     the rest of the column. */
-  .center.stacked {
-    --stack-width: clamp(44px, min(4.5vw, calc(var(--stage) * 0.16)), 72px);
+  /* The level stack grows with the house, from 44px wide to 72px, so it
+     never outweighs it; its codes take the rest of the column. */
+  .stage {
+    --levels-width: 150px;
+  }
+
+  .stage.stacked {
+    --stack-width: clamp(44px, min(4.5vw, 16cqh), 72px);
     --levels-width: calc(var(--stack-width) + 44px);
   }
 
   .with-levels .level-view {
     left: var(--levels-width);
+  }
+
+  .corner {
+    position: absolute;
+    z-index: 2;
+    top: 0;
+    right: 0;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 4px;
+  }
+
+  .caption {
+    position: absolute;
+    z-index: 2;
+    left: 0;
+    bottom: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+    max-width: min(60%, 640px);
+    pointer-events: none;
+  }
+
+  .caption > * {
+    pointer-events: auto;
+  }
+
+  .room-head p {
+    margin-top: 4px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+
+  h1 {
+    font-size: 22px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
   }
 
   .first-room {
@@ -759,20 +1284,6 @@
     width: 160px;
   }
 
-  .corner {
-    position: absolute;
-    top: 0;
-    right: 0;
-    display: flex;
-    gap: 4px;
-  }
-
-  .back {
-    position: absolute;
-    top: 0;
-    left: 0;
-  }
-
   .quiet {
     display: inline-flex;
     align-items: center;
@@ -798,6 +1309,15 @@
     justify-content: center;
     gap: 12px;
     width: 100%;
+  }
+
+  .arranging .toolbar {
+    justify-content: flex-end;
+  }
+
+  .arranging .toolbar .hint {
+    flex: 1;
+    min-width: 280px;
   }
 
   .group {
@@ -835,31 +1355,10 @@
     color: var(--faint);
   }
 
-  .room-head {
-    text-align: center;
-  }
-
-  h1 {
-    font-size: 22px;
-    font-weight: 600;
-    letter-spacing: -0.01em;
-  }
-
-  .room-head p {
-    margin-top: 4px;
-    font-size: 13px;
-    color: var(--muted);
-  }
-
   .pills {
     display: flex;
     flex-wrap: wrap;
-    justify-content: center;
     gap: 8px;
-    align-content: flex-start;
-    max-width: 640px;
-    /* Room for two rows, so the house doesn't jump between rooms. */
-    min-height: 88px;
   }
 
   .pill {
@@ -883,6 +1382,7 @@
   }
 
   .setup {
+    align-self: center;
     max-width: 380px;
     padding: 80px 0;
     display: flex;
@@ -897,24 +1397,120 @@
     margin-bottom: 8px;
   }
 
-  .side {
-    flex: 1 1 260px;
-    max-width: 320px;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-  }
-
-  .list {
+  /* Widgets. Each is a card that shows what fits its size. */
+  .list,
+  .stat,
+  .totals {
+    height: 100%;
     padding: 18px;
     display: flex;
     flex-direction: column;
   }
 
-  .list h2 {
+  .list h2,
+  .stat h2,
+  .totals h2 {
     margin-bottom: 8px;
     font-weight: 400;
+  }
+
+  .stat {
+    justify-content: space-between;
+  }
+
+  /* One row high, a figure reads across: its name, then the number. */
+  @container (max-height: 84px) {
+    .stat {
+      flex-direction: row;
+      align-items: center;
+      gap: 12px;
+      padding: 0 16px;
+    }
+
+    .stat h2 {
+      margin: 0;
+    }
+
+    .stat .value {
+      font-size: 20px;
+    }
+  }
+
+  .stat .value {
+    font-size: clamp(18px, 30cqh, 56px);
+    line-height: 1;
+    letter-spacing: -0.03em;
+    color: var(--text-strong);
+    white-space: nowrap;
+  }
+
+  .readouts {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .readout {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 12px;
+    min-height: 26px;
+  }
+
+  .readout .label {
+    font-size: 10px;
+    color: var(--faint);
+  }
+
+  .readout .mono {
+    font-size: 16px;
+    color: var(--text-strong);
+  }
+
+  /* Short, the totals drop their title to keep all three figures. */
+  @container (max-height: 140px) {
+    .totals {
+      justify-content: center;
+      padding: 10px 16px;
+    }
+
+    .totals h2 {
+      display: none;
+    }
+
+    .readout {
+      min-height: 22px;
+    }
+  }
+
+  /* Wide and low, the totals read across like a readout. */
+  .totals.wide {
+    flex-direction: row;
+    align-items: center;
+    gap: 24px;
+    padding: 0 18px;
+  }
+
+  .totals.wide h2 {
+    display: none;
+  }
+
+  .totals.wide .readouts {
+    flex: 1;
+    flex-direction: row;
+    justify-content: space-between;
+    gap: 24px;
+  }
+
+  .totals.wide .readout {
+    flex-direction: column;
+    justify-content: center;
+    gap: 6px;
+  }
+
+  .totals.wide .readout .mono {
+    font-size: 20px;
   }
 
   .soon {
