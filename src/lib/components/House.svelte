@@ -121,6 +121,12 @@
     painting?: boolean;
     /** While painting, the brush takes floor away instead. Alt does the other one. */
     erasing?: boolean;
+    /**
+     * A spot to point out, like where an item is kept: once the camera has
+     * landed, crosshairs run through it along the plan, it pings, and its
+     * place on the plan is shown beside it.
+     */
+    locate?: (Point & { roomId: string }) | null;
   }
 
   let {
@@ -145,6 +151,7 @@
     freeCorners = false,
     painting = false,
     erasing = false,
+    locate = null,
   }: Props = $props();
 
   const LIFT = 20;
@@ -164,6 +171,8 @@
   /** Let go this many pixels short of another room's edge, a room is pulled onto it. */
   const MAGNET = 6;
   const PAD = 24;
+  /** Where the plan position of a spot being pointed out sits from it, in pixels. */
+  const TAG = { dx: 14, dy: -32 };
   const EMPTY: Rect = { x: 0, y: 0, w: 620, h: 400 };
   const uid = Math.random().toString(36).slice(2, 8);
 
@@ -290,6 +299,13 @@
   });
 
   const view = $derived(projector(camera.current.flat, app.orbit.current));
+  /** The camera has come to rest where it's headed (worked out from the shot, which moves on as soon as the focus does). */
+  const landed = $derived.by(() => {
+    const want = shot();
+    return (["flat", "x", "y", "w", "h"] as const).every((k) => Math.abs(camera.current[k] - want[k]) < (k === "flat" ? 0.01 : 0.5));
+  });
+  /** The spot to point out, outside the editor. */
+  const spot = $derived(editing ? null : locate);
   const box = $derived(frame(cameraBox(camera.current, view, LIFT, THICK), { w: width, h: height }, PAD));
   /** Plan-space units per screen pixel, for things that keep their size. */
   const unit = $derived(box.w / Math.max(width, 1));
@@ -573,6 +589,13 @@
         const { left, top } = restScreen(pin.x, pin.y, restLift(pin.roomId));
         return { x: left - 6, y: top - 6, w: 12, h: 12 };
       });
+    // The spot being pointed out, and its plan position, come first.
+    if (spot) {
+      const { left, top } = restScreen(spot.x, spot.y, restLift(spot.roomId));
+      dots.push({ x: left - 10, y: top - 10, w: 20, h: 20 });
+      const w = labelWidths.locate ?? 110;
+      dots.push({ x: left + TAG.dx, y: top + TAG.dy, w, h: 20 });
+    }
     return declutter(boxes, dots);
   });
   /**
@@ -1369,6 +1392,26 @@
         </g>
       {/each}
 
+      {#if spot}
+        <!-- Crosshairs along the plan through the spot being pointed out, at
+             its room's height, and a ping on it. -->
+        {@const z = lift(spot.roomId)}
+        {@const reach = Math.max(whole.w, whole.h) * 3}
+        {@const [ax, ay] = view.project(spot.x - reach, spot.y, z)}
+        {@const [bx, by] = view.project(spot.x + reach, spot.y, z)}
+        {@const [cx, cy] = view.project(spot.x, spot.y - reach, z)}
+        {@const [dx, dy] = view.project(spot.x, spot.y + reach, z)}
+        {@const [px, py] = view.project(spot.x, spot.y, z)}
+        <g class="locator" class:landed>
+          <line x1={ax} y1={ay} x2={bx} y2={by} stroke-width={unit} stroke-dasharray="{4 * unit} {4 * unit}" />
+          <line x1={cx} y1={cy} x2={dx} y2={dy} stroke-width={unit} stroke-dasharray="{4 * unit} {4 * unit}" />
+          <circle class="ping" cx={px} cy={py} r={9 * unit} stroke-width={2 * unit} />
+          {#if !placedPins.some((pin) => pin.x === spot.x && pin.y === spot.y)}
+            <circle class="spot" cx={px} cy={py} r={4 * unit} />
+          {/if}
+        </g>
+      {/if}
+
       {#if brushing && brush}
         <!-- The brush: the squares a press would paint on, or take away. -->
         <g class="brush" class:erase={brush.erase} transform={view.matrix(0)}>
@@ -1470,6 +1513,17 @@
         >
       {/if}
     {/each}
+
+    {#if spot}
+      {@const at = screen(spot.x, spot.y, lift(spot.roomId))}
+      <span
+        class="locate-tag mono"
+        class:landed
+        style:left="{at.left + TAG.dx}px"
+        style:top="{at.top + TAG.dy}px"
+        bind:offsetWidth={null, measured("locate")}>X {Math.round(spot.x)} · Y {Math.round(spot.y)}</span
+      >
+    {/if}
 
     {#each pinLabels as pin (pin.id)}
       {@const at = screen(pin.x, pin.y, lift(pin.roomId))}
@@ -1765,6 +1819,66 @@
 
   .pin {
     fill: var(--pin);
+  }
+
+  /* The spot being pointed out: hidden while the camera moves, so the
+     crosshairs don't swing about, then faded in where it landed. */
+  .locator,
+  .locate-tag {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 120ms ease-out;
+  }
+
+  .locator.landed,
+  .locate-tag.landed {
+    opacity: 1;
+    transition-duration: 450ms;
+  }
+
+  .locator line {
+    stroke: color-mix(in srgb, var(--accent) 50%, transparent);
+  }
+
+  .locator .spot {
+    fill: var(--accent);
+  }
+
+  .locator .ping {
+    fill: none;
+    stroke: var(--accent);
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: ping 1.6s cubic-bezier(0, 0, 0.2, 1) infinite;
+  }
+
+  @keyframes ping {
+    from {
+      transform: scale(1);
+      opacity: 0.9;
+    }
+    to {
+      transform: scale(3.4);
+      opacity: 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .locator .ping {
+      animation: none;
+      opacity: 0.6;
+    }
+  }
+
+  .locate-tag {
+    position: absolute;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--bg) 80%, transparent);
+    color: var(--accent);
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    white-space: nowrap;
   }
 
   .halo {
