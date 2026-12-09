@@ -5,7 +5,7 @@
   import Icon from "../components/Icon.svelte";
   import { countdown, daysUntil, fileSize, levelName, money, placeLabel, shortDate, warranty } from "../format";
   import { drawn } from "../motion";
-  import { furnitureOf, layoutPins, layoutRooms } from "../plan";
+  import { furnitureOf, layoutPins, layoutRooms, layoutZones } from "../plan";
   import { go, paths } from "../router.svelte";
 
   let { id }: { id: string } = $props();
@@ -36,10 +36,11 @@
   const photo = $derived(item?.photos[Math.min(photoIndex, (item?.photos.length ?? 1) - 1)] ?? null);
   const status = $derived(warranty(item?.warrantyUntil ?? null));
   const rooms = $derived(layoutRooms(places, item?.levelId ?? null));
+  const zones = $derived(layoutZones(places, rooms));
   const place = $derived(places.find((p) => p.id === item?.placeId) ?? null);
   const pins = $derived.by(() => {
     const furniture = place ? furnitureOf(place) : null;
-    return layoutPins(places, rooms)
+    return layoutPins(places, rooms, zones)
       .filter((pin) => pin.id === furniture)
       .map((pin) => ({ ...pin, on: true }));
   });
@@ -252,7 +253,7 @@
           <div class="label">Where it is</div>
           {#if place && item.roomId}
             <div class="mini">
-              <House {rooms} raised={[item.roomId]} {pins} />
+              <House {rooms} {zones} raised={[item.zoneId ?? item.roomId]} {pins} />
             </div>
           {/if}
           <div class="where-foot">

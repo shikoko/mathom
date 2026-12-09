@@ -20,7 +20,7 @@
   import Icon from "../components/Icon.svelte";
   import { moneyInput, parseMoney, placeLabel, withinRoom } from "../format";
   import { drawn } from "../motion";
-  import { furnitureOf, layoutPins, layoutRooms, levelsOf } from "../plan";
+  import { furnitureOf, layoutPins, layoutRooms, layoutZones, levelsOf } from "../plan";
   import { go, paths, swap } from "../router.svelte";
 
   let { id = null, placeId = null }: { id?: string | null; placeId?: string | null } = $props();
@@ -125,16 +125,17 @@
     );
   });
   const rooms = $derived(layoutRooms(places, levelId));
+  const zones = $derived(layoutZones(places, rooms));
   const roomId = $derived(chosen?.roomId && rooms.some((r) => r.id === chosen.roomId) ? chosen.roomId : null);
   const room = $derived(places.find((p) => p.id === roomId) ?? null);
   const furnitureId = $derived(chosen ? furnitureOf(chosen) : null);
   const pins = $derived<HousePin[]>(
-    layoutPins(places, rooms)
+    layoutPins(places, rooms, zones)
       .filter((pin) => pin.roomId === roomId)
       .map((pin) => ({ ...pin, on: pin.id === furnitureId, name: places.find((p) => p.id === pin.id)?.name })),
   );
   const spots = $derived(
-    places.filter((p) => p.roomId === roomId && (p.kind === "furniture" || p.kind === "container")),
+    places.filter((p) => p.roomId === roomId && (p.kind === "zone" || p.kind === "furniture" || p.kind === "container")),
   );
 
   function spotLabel(spot: Place) {
@@ -503,12 +504,14 @@
           {#if rooms.length}
             <House
               {rooms}
-              raised={roomId ? [roomId] : []}
+              {zones}
+              raised={chosen?.zoneId ? [chosen.zoneId] : roomId ? [roomId] : []}
               {pins}
               labels="all"
               focus={roomId}
               onpick={(id) => (place = id)}
               onpinpick={(id) => (place = id)}
+              onzonepick={(id) => (place = id)}
             />
           {:else}
             <p class="none">No rooms here yet. Draw them with Edit plan on the home screen.</p>

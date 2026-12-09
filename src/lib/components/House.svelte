@@ -53,6 +53,8 @@
     type Orbit,
     union,
     type RoomShape,
+    type ZoneShape,
+    zoneFits,
   } from "../plan";
   import {
     addCorner,
@@ -83,12 +85,16 @@
     onpick?: (roomId: string) => void;
     /** Makes the furniture names in the room in focus buttons. */
     onpinpick?: (pinId: string) => void;
+    /** Parts of rooms, like the kitchen of an open-plan room, drawn on their floors. */
+    zones?: ZoneShape[];
+    /** Makes the zone names in the room in focus buttons. */
+    onzonepick?: (zoneId: string) => void;
     /** The flat floor-plan editor. */
     editing?: boolean;
-    /** The room being edited. */
+    /** The room or zone being edited. */
     selected?: string | null;
     onselect?: (roomId: string | null) => void;
-    /** A room moved or reshaped: its box, and its corners when it isn't a rectangle. */
+    /** A room or zone moved or reshaped: its box, and its corners when it isn't a rectangle. */
     onmove?: (roomId: string, rect: Rect, outline: Point[] | null) => void;
     onpinmove?: (pinId: string, point: Point) => void;
     /** In the editor, where the next room will go, drawn as a faint tile. */
@@ -109,6 +115,8 @@
     focus = null,
     onpick,
     onpinpick,
+    zones = [],
+    onzonepick,
     editing = false,
     selected = null,
     onselect,
@@ -123,6 +131,8 @@
   const LIFT = 20;
   const THICK = 6;
   const INSET = 4;
+  /** A zone's outline sits this far in from its own edges, inside the room's floor. */
+  const ZONE_INSET = INSET + 5;
   /** Let go this many pixels short of another room's edge, a room is pulled onto it. */
   const MAGNET = 6;
   const PAD = 24;
@@ -159,10 +169,16 @@
     dx: number;
     dy: number;
     moved: boolean;
-    /** The rooms it would overlap if dropped now. */
+    /** For a zone, its room. */
+    parent: RoomShape | null;
+    /** The rooms, or zones of the same room, it would overlap if dropped now. */
     blocked: RoomShape[];
     /** Its walls would cross each other if dropped now. */
     crossed: boolean;
+    /** A zone that would stick out of its room if dropped now. */
+    outside: boolean;
+    /** A room's zones that wouldn't fit in it if dropped now. */
+    strays: ZoneShape[];
     /** How far the magnet would shift it on each axis, if at all, when let go. */
     pull: { dx: number | null; dy: number | null };
   }
@@ -253,7 +269,32 @@
       return easing ? at(easing) : { ...room, corners: cornersOf(room) };
     }),
   );
-  const isUp = (id: string) => !editing && raised.includes(id);
+  /** Zones as drawn: moving with their room, under the pointer while dragged, easing while they settle. */
+  const shownZones = $derived(
+    zones.map((zone) => {
+      const at = (corners: Point[]) => ({ ...zone, ...footprint(corners), corners });
+      if (drag?.kind === "room" && drag.id === zone.id) return at(drawnCorners(drag));
+      const easing = easedCorners(zone.id);
+      if (easing) return at(easing);
+      const own = cornersOf(zone);
+      if (drag?.kind === "room" && drag.id === zone.roomId && !drag.handle && !drag.grip) {
+        return at(translate(own, drag.rect.x - drag.from.x, drag.rect.y - drag.from.y));
+      }
+      const room = easedCorners(zone.roomId);
+      if (room && settling && !settling.resize) {
+        return at(translate(own, room[0].x - settling.to[0].x, room[0].y - settling.to[0].y));
+      }
+      return { ...zone, corners: own };
+    }),
+  );
+  /** A room or a zone, by id. */
+  const areaOf = (id: string | null): RoomShape | ZoneShape | undefined =>
+    id ? (rooms.find((r) => r.id === id) ?? zones.find((z) => z.id === id)) : undefined;
+  const zonesOf = (roomId: string) => zones.filter((z) => z.roomId === roomId);
+  const selectedZone = $derived(zones.find((z) => z.id === selected) ?? null);
+
+  /** A room rises when it, or one of its zones, is what the screen is about. */
+  const isUp = (id: string) => !editing && (raised.includes(id) || zonesOf(id).some((z) => raised.includes(z.id)));
 
   // Raised rooms rise and settle over a short tween of their own, so the
   // tiles and their names move together.
@@ -261,7 +302,7 @@
   let nowUp = $state<string[]>(untrack(() => (editing ? [] : [...raised])));
   const rise = new Tween(1, { duration: 300, easing: cubicOut });
   $effect(() => {
-    const next = editing ? [] : [...raised];
+    const next = editing ? [] : rooms.filter((r) => isUp(r.id)).map((r) => r.id);
     untrack(() => {
       if (next.length === nowUp.length && next.every((id) => nowUp.includes(id))) return;
       wasUp = nowUp;
@@ -279,7 +320,8 @@
     [...shown].sort(
       (a, b) =>
         Number(isUp(a.id)) - Number(isUp(b.id)) ||
-        Number(editing && a.id === selected) - Number(editing && b.id === selected) ||
+        Number(editing && (a.id === selected || a.id === selectedZone?.roomId)) -
+          Number(editing && (b.id === selected || b.id === selectedZone?.roomId)) ||
         view.depth(a.rect) - view.depth(b.rect),
     ),
   );
@@ -288,12 +330,12 @@
   const placedPins = $derived(
     pins.map((pin) => {
       if (drag?.kind === "pin" && drag.id === pin.id) return { ...pin, ...drag.point };
-      if (drag?.kind === "room" && drag.id === pin.roomId) {
+      if (drag?.kind === "room" && (drag.id === pin.roomId || drag.id === pin.zoneId)) {
         if (drag.handle || drag.grip) return { ...pin, ...clampToRoom(pin, footprint(drawnCorners(drag))) };
         return { ...pin, x: pin.x + drag.rect.x - drag.from.x, y: pin.y + drag.rect.y - drag.from.y };
       }
-      // The room's furniture already has its final spot; it eases in with the room.
-      const easing = easedCorners(pin.roomId);
+      // The furniture already has its final spot; it eases in with its room or zone.
+      const easing = settling && (settling.id === pin.zoneId || settling.id === pin.roomId) ? easedCorners(settling.id) : null;
       if (easing && settling) {
         if (settling.resize) return { ...pin, ...clampToRoom(pin, footprint(easing)) };
         return { ...pin, x: pin.x + easing[0].x - settling.to[0].x, y: pin.y + easing[0].y - settling.to[0].y };
@@ -303,13 +345,17 @@
   );
 
   /** The floor as drawn: a little in from the walls, so rooms side by side show a gap. */
-  function floorOf(room: { rect: Rect; outline?: Point[] | null }): Point[] {
+  function floorOf(room: { rect: Rect; outline?: Point[] | null }, inset = INSET): Point[] {
     if (!room.outline) {
       const { x, y, w, h } = room.rect;
-      return rectCorners({ x: x + INSET, y: y + INSET, w: Math.max(w - 2 * INSET, 1), h: Math.max(h - 2 * INSET, 1) });
+      return rectCorners({ x: x + inset, y: y + inset, w: Math.max(w - 2 * inset, 1), h: Math.max(h - 2 * inset, 1) });
     }
-    return insetPolygon(room.outline, INSET);
+    return insetPolygon(room.outline, inset);
   }
+  const isZone = (area: RoomShape) => "roomId" in area;
+  /** How far in from its edges a room's or zone's outline is drawn. */
+  const insetOf = (area: RoomShape) => (isZone(area) ? ZONE_INSET : INSET);
+  const pointList = (pts: Point[]) => pts.map((p) => `${p.x},${p.y}`).join(" ");
 
   function tile(room: { rect: Rect; outline?: Point[] | null }) {
     const floor = floorOf(room);
@@ -413,6 +459,27 @@
     editing || labels === "all" ? shown : labels === "raised" ? shown.filter((r) => raised.includes(r.id)) : [],
   );
 
+  /** Zone names: all of them in the editor, and the ones in the room in focus, or lit, on the house. */
+  const visibleZones = $derived(
+    editing
+      ? shownZones
+      : labels === "none"
+        ? []
+        : shownZones.filter((z) => z.roomId === focus || raised.includes(z.id)),
+  );
+
+  /** Where a zone's name goes: tucked into its top corner on the plan, in its middle on the house. */
+  function zoneNameAt(zone: ZoneShape) {
+    const floor = floorOf(zone, ZONE_INSET);
+    if (settled) {
+      const corner = floor.reduce((best, p) => (p.x + p.y < best.x + best.y ? p : best), floor[0]);
+      const at = screen(corner.x, corner.y);
+      return { left: at.left + 8, top: at.top + 8, corner: true };
+    }
+    const middle = zone.outline ? middleOf(floor) : { x: zone.rect.x + zone.rect.w / 2, y: zone.rect.y + zone.rect.h / 2 };
+    return { ...screen(middle.x, middle.y, lift(zone.roomId) + 10), corner: false };
+  }
+
   /** Furniture names shown beside their pins. */
   const pinLabels = $derived(
     placedPins.filter((pin) => pin.name && pin.roomId === (editing ? selected : focus)),
@@ -478,15 +545,25 @@
     const pin = pinId ? placedPins.find((p) => p.id === pinId) : undefined;
     const roomId = target.closest("[data-room]")?.getAttribute("data-room");
     const room = rooms.find((r) => r.id === (pin?.roomId ?? roomId));
+    // A room's zones are picked once the room, or one of its zones, is: the
+    // first press on a room is for the room.
+    const zoneId = target.closest("[data-zone]")?.getAttribute("data-zone");
+    const zone = zones.find((z) => z.id === zoneId && (selected === z.roomId || selectedZone?.roomId === z.roomId));
+    let picked: string;
     if (pin && room) {
       drag = { kind: "pin", id: pin.id, room, from: pin, point: pin, start, moved: false };
+      picked = pin.zoneId && selectedZone?.id === pin.zoneId ? pin.zoneId : room.id;
+    } else if (zone) {
+      drag = roomDrag(zone, null, null, false, start);
+      picked = zone.id;
     } else if (room) {
       drag = roomDrag(room, null, null, false, start);
+      picked = room.id;
     } else {
       onselect?.(null);
       return;
     }
-    if (room.id !== selected) onselect?.(room.id);
+    if (picked !== selected) onselect?.(picked);
     pickedCorner = null;
     svg.setPointerCapture(event.pointerId);
     event.preventDefault();
@@ -499,6 +576,7 @@
   function roomDrag(room: RoomShape, handle: Handle | null, grip: Grip | null, square: boolean, start: Point): RoomDrag {
     settling = null;
     const corners = cornersOf(room);
+    const parent = "roomId" in room ? (rooms.find((r) => r.id === room.roomId) ?? null) : null;
     return {
       kind: "room",
       id: room.id,
@@ -514,9 +592,40 @@
       dx: 0,
       dy: 0,
       moved: false,
+      parent,
       blocked: [],
       crossed: false,
+      outside: false,
+      strays: [],
       pull: { dx: null, dy: null },
+    };
+  }
+
+  /** What a dragged room or zone can't overlap: the other rooms, or its room's other zones. */
+  const peers = (d: RoomDrag): RoomShape[] => (d.parent ? zonesOf(d.parent.id) : rooms).filter((r) => r.id !== d.id);
+  /** What it lines up with and is pulled onto: those, and a zone's own room. */
+  const neighbours = (d: RoomDrag): RoomShape[] => (d.parent ? [...peers(d), d.parent] : peers(d));
+  /** Whether it can't be dropped where it is. */
+  const stuck = (d: RoomDrag) => d.blocked.length > 0 || d.crossed || d.outside || d.strays.length > 0;
+
+  /** Why a room or zone can't go where it's dragged, for its name tag. */
+  function warning(d: RoomDrag): string {
+    if (d.crossed) return "Walls cross";
+    if (d.outside) return `Keep it in ${d.parent?.name}`;
+    if (d.blocked.length > 0) return `Overlaps ${nameList(d.blocked.map((r) => r.name))}`;
+    return `${nameList(d.strays.map((z) => z.name))} wouldn't fit`;
+  }
+
+  /** Whether some corners are a fine spot for a room or zone: walls not crossing, nothing overlapped, zones in their room. */
+  function check(area: RoomShape, corners: Point[]) {
+    const crossed = !isSimple(corners);
+    const fp = footprint(corners);
+    const parent = "roomId" in area ? rooms.find((r) => r.id === area.roomId) : undefined;
+    return {
+      crossed,
+      blocked: crossed ? [] : overlapping(fp, (parent ? zonesOf(parent.id) : rooms).filter((r) => r.id !== area.id), area.id),
+      outside: !crossed && !!parent && !zoneFits(fp, parent),
+      strays: crossed || parent ? [] : zonesOf(area.id).filter((z) => !zoneFits(z, fp)),
     };
   }
 
@@ -564,16 +673,14 @@
   function cornerLanding(d: RoomDrag, p: Point): Point {
     const reach = MAGNET * unit;
     let best: { at: Point; distance: number } | null = null;
-    for (const room of rooms) {
-      if (room.id === d.id) continue;
+    for (const room of neighbours(d)) {
       for (const c of cornersOf(room)) {
         const distance = Math.hypot(c.x - p.x, c.y - p.y);
         if (distance <= reach && (!best || distance < best.distance)) best = { at: c, distance };
       }
     }
     if (best) return best.at;
-    for (const room of rooms) {
-      if (room.id === d.id) continue;
+    for (const room of neighbours(d)) {
       const wall = nearestWall(cornersOf(room), p);
       if (wall.distance <= reach && (!best || wall.distance < best.distance)) best = wall;
     }
@@ -595,7 +702,7 @@
   }
 
   function grabHandle(event: PointerEvent, grip: Grip) {
-    const room = rooms.find((r) => r.id === selected);
+    const room = areaOf(selected);
     if (!room || event.button !== 0 || !svg) return;
     event.stopPropagation();
     // A rectangle's walls, and its corners with Shift, resize it as before,
@@ -627,11 +734,11 @@
         drag.wall = wall;
       } else {
         drag.rect = dragged(drag, dx, dy, 0);
-        drag.pull = magnet(drag.rect, dragged(drag, dx, dy), rooms, drag.id, MAGNET * unit, movingEdges(drag.handle));
+        const near = neighbours(drag);
+        drag.pull = magnet(drag.rect, dragged(drag, dx, dy), near, drag.id, MAGNET * unit, movingEdges(drag.handle));
       }
-      const lands = landingCorners(drag);
-      drag.crossed = !isSimple(lands);
-      drag.blocked = drag.crossed ? [] : overlapping(footprint(lands), rooms, drag.id);
+      const area = areaOf(drag.id);
+      if (area) Object.assign(drag, check(area, landingCorners(drag)));
     } else {
       drag.point = clampToRoom({ x: drag.from.x + dx, y: drag.from.y + dy }, drag.room);
     }
@@ -653,7 +760,7 @@
     if (!done?.moved) return;
     if (done.kind === "room") {
       const reshape = !!done.handle || !!done.grip;
-      if (done.blocked.length > 0 || done.crossed) {
+      if (stuck(done)) {
         settle(done.id, drawnCorners(done), done.fromCorners, reshape, 320);
         return;
       }
@@ -668,7 +775,8 @@
   /** A room reshaped from the keyboard, if its walls don't cross and it doesn't overlap another. */
   function reshape(room: RoomShape, to: Point[]): boolean {
     const corners = withoutFolds(to);
-    if (!isSimple(corners) || overlapping(footprint(corners), rooms, room.id).length > 0) return false;
+    const found = check(room, corners);
+    if (found.crossed || found.outside || found.blocked.length > 0 || found.strays.length > 0) return false;
     save(room.id, corners);
     return true;
   }
@@ -689,7 +797,7 @@
     if (!editing || !selected || !arrow || drag || event.defaultPrevented) return;
     const target = event.target as HTMLElement;
     if (target.closest("input, textarea, select, [contenteditable]")) return;
-    const room = rooms.find((r) => r.id === selected);
+    const room = areaOf(selected);
     if (!room) return;
     event.preventDefault();
     const [dx, dy] = [arrow[0] * SNAP, arrow[1] * SNAP];
@@ -714,7 +822,7 @@
     if (!editing || pickedCorner === null || drag) return;
     const target = event.target as HTMLElement;
     if (target.closest("input, textarea, select, [contenteditable]")) return;
-    const room = rooms.find((r) => r.id === selected);
+    const room = areaOf(selected);
     if (!room) return;
     if (event.key === "Escape") {
       event.preventDefault();
@@ -728,7 +836,7 @@
 
   /** Double-clicking a wall of the selected room puts a corner there, to drag out. */
   function addCornerAt(event: MouseEvent) {
-    const room = rooms.find((r) => r.id === selected);
+    const room = areaOf(selected);
     if (!room || !svg) return false;
     const matrix = svg.getScreenCTM();
     if (!matrix) return false;
@@ -736,7 +844,7 @@
     const at = view.unproject(point.x, point.y, 0);
     const corners = cornersOf(room);
     const wall = nearestWall(corners, at);
-    if (wall.distance > INSET + 14 * unit) return false;
+    if (wall.distance > insetOf(room) + 14 * unit) return false;
     splitWall(room, wall.index, wall.at);
     return true;
   }
@@ -754,9 +862,9 @@
 
   /** The selected room's corner and wall handles, on the floor as drawn, once the plan lies flat. */
   const handles = $derived.by(() => {
-    const room = settled ? shown.find((r) => r.id === selected) : undefined;
+    const room = settled ? [...shown, ...shownZones].find((r) => r.id === selected) : undefined;
     if (!room) return null;
-    const floor = floorOf({ rect: room.rect, outline: room.outline ?? null });
+    const floor = floorOf({ rect: room.rect, outline: room.outline ?? null }, insetOf(room));
     const corners = floor.map((p, i) => {
       const prev = floor[(i - 1 + floor.length) % floor.length];
       const next = floor[(i + 1) % floor.length];
@@ -795,8 +903,8 @@
 
   /** While a room is dragged, what it will line up with where it lands; nothing while it can't land. */
   const guides = $derived.by(() => {
-    if (drag?.kind !== "room" || !drag.moved || drag.grip || drag.blocked.length > 0 || drag.crossed) return [];
-    return guidesFor(landing(drag), rooms, drag.id, movingEdges(drag.handle));
+    if (drag?.kind !== "room" || !drag.moved || drag.grip || stuck(drag)) return [];
+    return guidesFor(landing(drag), neighbours(drag), drag.id, movingEdges(drag.handle));
   });
   /** A guide's line, moved onto the tiles' drawn edges when both rooms line up on the same side. */
   function guideLine(g: Guide) {
@@ -884,8 +992,8 @@
       {#each ordered as room (room.id)}
         {@const t = tile(room)}
         {@const up = isUp(room.id)}
-        {@const lit = up || (editing && room.id === selected)}
-        {@const bad = drag?.kind === "room" && drag.id === room.id && (drag.blocked.length > 0 || drag.crossed)}
+        {@const lit = editing ? room.id === selected : raised.includes(room.id)}
+        {@const bad = drag?.kind === "room" && drag.id === room.id && stuck(drag)}
         {@const hit = drag?.kind === "room" && drag.blocked.some((r) => r.id === room.id)}
         {@const hue = roomHue(room.color)}
         {@const dots = `url(#${bad ? "dots-bad" : hit ? "dots-hit" : lit ? "dots-on" : "dots"}${hue && !bad && !hit ? `-${room.id}` : ""}-${uid})`}
@@ -917,9 +1025,42 @@
                 <polygon points={t.floor} fill={dots} />
               {/if}
             </g>
+            <!-- Its zones: a dotted outline on the floor, filled in when lit. -->
+            {#each shownZones.filter((z) => z.roomId === room.id) as zone (zone.id)}
+              {@const outline = pointList(floorOf(zone, ZONE_INSET))}
+              {@const zoneLit = editing ? zone.id === selected : raised.includes(zone.id)}
+              {@const zoneBad = drag?.kind === "room" && drag.id === zone.id && stuck(drag)}
+              {@const zoneHit = drag?.kind === "room" && drag.blocked.some((r) => r.id === zone.id)}
+              <g
+                class="zone"
+                class:lit={zoneLit}
+                class:bad={zoneBad}
+                class:hit={zoneHit}
+                transform={view.matrix(0)}
+                data-zone={editing ? zone.id : undefined}
+              >
+                {#if zoneLit || zoneBad || zoneHit}
+                  <polygon
+                    class="zone-floor"
+                    points={outline}
+                    fill="url(#{zoneBad ? 'dots-bad' : zoneHit ? 'dots-hit' : 'dots-on'}-{uid})"
+                  />
+                {/if}
+                <polygon
+                  class="zone-edge"
+                  points={outline}
+                  stroke-width={(editing ? 2 : 1.6) * unit}
+                  stroke-dasharray="0 {(editing ? 6 : 5) * unit}"
+                />
+              </g>
+            {/each}
             {#each placedPins.filter((p) => p.roomId === room.id) as pin (pin.id)}
               {@const [px, py] = view.project(pin.x, pin.y, 0)}
-              <g class="pin-mark" class:on={pin.on || (editing && room.id === selected)} data-pin={editing ? pin.id : undefined}>
+              <g
+                class="pin-mark"
+                class:on={pin.on || (editing && (room.id === selected || (!!pin.zoneId && pin.zoneId === selected)))}
+                data-pin={editing ? pin.id : undefined}
+              >
                 <circle class="halo" cx={px} cy={py} r={(editing ? 12 : 10) * unit} />
                 <circle class="pin" cx={px} cy={py} r={5 * unit} />
               </g>
@@ -939,7 +1080,7 @@
 
     {#each visibleLabels as room (room.id)}
       {@const at = labelAt(room)}
-      {@const up = isUp(room.id) || (editing && room.id === selected)}
+      {@const up = editing ? room.id === selected : raised.includes(room.id)}
       {#if onpick && !editing}
         <button
           class="name"
@@ -952,9 +1093,8 @@
           onclick={() => onpick(room.id)}>{room.name}</button
         >
       {:else}
-        {@const blocked = drag?.kind === "room" && drag.id === room.id ? drag.blocked : []}
-        {@const crossed = drag?.kind === "room" && drag.id === room.id && drag.crossed}
-        {@const warn = blocked.length > 0 || crossed}
+        {@const held = drag?.kind === "room" && drag.id === room.id ? drag : null}
+        {@const warn = !!held && stuck(held)}
         {@const spot = editing ? nameAt(room, warn) : { ...at, turned: false }}
         <span
           class="name"
@@ -970,7 +1110,33 @@
             (w) => {
               if (w && !warn) nameWidths[room.id] = w;
             }
-          }>{crossed ? "Walls cross" : blocked.length > 0 ? `Overlaps ${nameList(blocked.map((r) => r.name))}` : room.name}</span
+          }>{held && warn ? warning(held) : room.name}</span
+        >
+      {/if}
+    {/each}
+
+    {#each visibleZones as zone (zone.id)}
+      {@const held = drag?.kind === "room" && drag.id === zone.id ? drag : null}
+      {@const warn = !!held && stuck(held)}
+      {@const on = editing ? zone.id === selected : raised.includes(zone.id)}
+      {@const at = zoneNameAt(zone)}
+      {#if onzonepick && !editing}
+        <button
+          class="zone-name"
+          class:on
+          style:left="{at.left}px"
+          style:top="{at.top}px"
+          aria-pressed={on}
+          onclick={() => onzonepick(zone.id)}>{zone.name}</button
+        >
+      {:else}
+        <span
+          class="zone-name still"
+          class:on
+          class:bad={warn}
+          class:corner={at.corner}
+          style:left="{at.left}px"
+          style:top="{at.top}px">{held && warn ? warning(held) : zone.name}</span
         >
       {/if}
     {/each}
@@ -1410,6 +1576,79 @@
     height: 3px;
     transform-origin: 1.5px 1.5px;
     background: repeating-linear-gradient(90deg, var(--ink) 0 3px, transparent 3px 5px);
+  }
+
+  /* Zones: a dotted line round each one, on its room's floor. */
+  .zone-edge {
+    fill: transparent;
+    stroke: color-mix(in oklab, var(--text) 40%, transparent);
+    stroke-linecap: round;
+    transition: stroke 0.2s ease;
+  }
+
+  .editing .zone-edge {
+    stroke: color-mix(in oklab, var(--text) 60%, transparent);
+  }
+
+  /* On a lit floor, or a lit zone, the line shows up white. */
+  .room.lit .zone-edge,
+  .zone.lit .zone-edge {
+    stroke: var(--text-strong);
+  }
+
+  .zone.bad .zone-edge {
+    stroke: var(--danger);
+  }
+
+  .house:not(.editing) .zone {
+    pointer-events: none;
+  }
+
+  .editing .zone {
+    cursor: grab;
+  }
+
+  .zone-name {
+    position: absolute;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    height: 18px;
+    padding: 0 6px;
+    border: 0;
+    border-radius: var(--radius-s);
+    background: color-mix(in srgb, var(--surface-2) 88%, transparent);
+    color: var(--text-2);
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    transform: translate(-50%, -50%);
+  }
+
+  /* On the flat plan a zone's name is tucked into its top corner. */
+  .zone-name.corner {
+    transform: none;
+  }
+
+  button.zone-name:hover {
+    background: var(--surface-4);
+  }
+
+  .zone-name.on,
+  button.zone-name.on:hover {
+    background: var(--accent);
+    color: var(--accent-ink);
+  }
+
+  .zone-name.bad {
+    z-index: 3;
+    background: var(--danger);
+    color: var(--bg);
+    text-transform: none;
+    font-family: inherit;
+    letter-spacing: 0;
   }
 
   /* Dotted guides: round dots, never dashes, so every line reads as dots end to end. */

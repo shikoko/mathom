@@ -10,6 +10,8 @@ pub enum PlaceKind {
     /// A floor of a home. Homes with a single floor don't need one.
     Level,
     Room,
+    /// A part of a room, like the kitchen of an open-plan room.
+    Zone,
     Furniture,
     Container,
 }
@@ -20,6 +22,7 @@ impl PlaceKind {
             PlaceKind::Home => "home",
             PlaceKind::Level => "level",
             PlaceKind::Room => "room",
+            PlaceKind::Zone => "zone",
             PlaceKind::Furniture => "furniture",
             PlaceKind::Container => "container",
         }
@@ -30,6 +33,7 @@ impl PlaceKind {
             "home" => Some(PlaceKind::Home),
             "level" => Some(PlaceKind::Level),
             "room" => Some(PlaceKind::Room),
+            "zone" => Some(PlaceKind::Zone),
             "furniture" => Some(PlaceKind::Furniture),
             "container" => Some(PlaceKind::Container),
             _ => None,
@@ -44,8 +48,9 @@ impl PlaceKind {
             (Home, None)
                 | (Level, Some(Home))
                 | (Room, Some(Home | Level))
-                | (Furniture, Some(Room))
-                | (Container, Some(Room | Furniture | Container))
+                | (Zone, Some(Room))
+                | (Furniture, Some(Room | Zone))
+                | (Container, Some(Room | Zone | Furniture | Container))
         )
     }
 
@@ -54,6 +59,7 @@ impl PlaceKind {
             PlaceKind::Home => "home",
             PlaceKind::Level => "level",
             PlaceKind::Room => "room",
+            PlaceKind::Zone => "zone",
             PlaceKind::Furniture => "piece of furniture",
             PlaceKind::Container => "container",
         }
@@ -93,10 +99,10 @@ pub struct Place {
     pub kind: PlaceKind,
     pub name: String,
     pub position: i64,
-    /// Rooms: where the room sits on the floor plan. For a room that isn't
+    /// Rooms and zones: where they sit on the floor plan. For one that isn't
     /// a rectangle, the box around its outline.
     pub rect: Option<Rect>,
-    /// Rooms that aren't rectangles: their corners, in order around the room.
+    /// Rooms and zones that aren't rectangles: their corners, in order around.
     pub outline: Option<Vec<Point>>,
     /// Furniture: where it stands on the floor plan.
     pub pin: Option<Point>,
@@ -105,6 +111,8 @@ pub struct Place {
     pub color: Option<String>,
     /// The room this place is in, or its own id if it is a room.
     pub room_id: Option<String>,
+    /// The zone this place is in, or its own id if it is a zone.
+    pub zone_id: Option<String>,
     /// The level this place is on, or its own id if it is a level.
     pub level_id: Option<String>,
     /// From the home down to the parent.
@@ -132,13 +140,13 @@ pub struct NewPlace {
 pub const SWATCHES: &[&str] = &["rose", "amber", "lime", "teal", "blue", "violet"];
 
 /// Where a place sits on the floor plan: a rectangle or an outline of
-/// corners for a room, a point for a piece of furniture.
+/// corners for a room or a zone, a point for a piece of furniture.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlanInput {
     pub rect: Option<Rect>,
-    /// A room's corners, in order around it. Its rectangle becomes the box
-    /// around them, whatever `rect` says.
+    /// A room's or zone's corners, in order around it. Its rectangle becomes
+    /// the box around them, whatever `rect` says.
     #[serde(default)]
     pub outline: Option<Vec<Point>>,
     pub pin: Option<Point>,
@@ -159,6 +167,8 @@ pub struct ItemSummary {
     pub name: String,
     pub place_id: Option<String>,
     pub room_id: Option<String>,
+    /// The zone of its room the item is in, if any.
+    pub zone_id: Option<String>,
     pub level_id: Option<String>,
     /// From the home down to the item's place.
     pub place_path: Vec<Crumb>,

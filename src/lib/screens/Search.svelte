@@ -6,7 +6,7 @@
   import Thumb from "../components/Thumb.svelte";
   import { placeLabel, plural, warranty } from "../format";
   import { drawn } from "../motion";
-  import { furnitureOf, layoutPins, layoutRooms, levelsOf } from "../plan";
+  import { furnitureOf, layoutPins, layoutRooms, layoutZones, levelsOf } from "../plan";
   import { paths, replaceQuietly } from "../router.svelte";
 
   let { query: initial }: { query: string } = $props();
@@ -79,9 +79,21 @@
     return levels.reduce((a, b) => (b.totalCount > a.totalCount ? b : a), levels[0]).id;
   });
   const rooms = $derived(layoutRooms(places, levelId));
+  const zones = $derived(layoutZones(places, rooms));
   const hitRooms = $derived([
     ...new Set(
       [...items.map((i) => i.roomId), ...matchedPlaces.map((p) => p.roomId)].filter((id): id is string => !!id),
+    ),
+  ]);
+  /**
+   * What lights up on the house: the zone a match is in, or else its room.
+   * A room lights up whole only for matches outside its zones.
+   */
+  const lit = $derived([
+    ...new Set(
+      [...items.map((i) => i.zoneId ?? i.roomId), ...matchedPlaces.map((p) => p.zoneId ?? p.roomId)].filter(
+        (id): id is string => !!id,
+      ),
     ),
   ]);
   const pins = $derived.by(() => {
@@ -95,7 +107,7 @@
       const furniture = furnitureOf(place);
       if (furniture) wanted.add(furniture);
     }
-    return layoutPins(places, rooms)
+    return layoutPins(places, rooms, zones)
       .filter((pin) => wanted.has(pin.id))
       .map((pin) => ({ ...pin, on: true }));
   });
@@ -207,7 +219,7 @@
   <aside class="house" aria-label="Where the results are">
     <div class="label">In the house</div>
     <div class="mini" data-morph="house">
-      <House {rooms} raised={hitRooms} {pins} labels="all" />
+      <House {rooms} {zones} raised={lit} {pins} labels="all" />
     </div>
     {#if levels.length > 1}
       <div class="levels" role="group" aria-label="Levels">

@@ -4,7 +4,7 @@
   import type { Place } from "../api";
   import House, { type HousePin } from "../components/House.svelte";
   import Icon from "../components/Icon.svelte";
-  import { groundIndex, layoutPins, layoutRooms, levelsOf } from "../plan";
+  import { groundIndex, layoutPins, layoutRooms, layoutZones, levelsOf } from "../plan";
 
   interface Props {
     places: Place[];
@@ -33,17 +33,22 @@
     levels.length === 0 ? null : (pickedLevel ?? place?.levelId ?? levels[groundIndex(levels)]?.id ?? null),
   );
   const rooms = $derived(layoutRooms(places, levels.length ? levelId : undefined));
+  const zones = $derived(layoutZones(places, rooms));
   /** Flown in on the chosen room, or looking at the whole floor. */
   let zoomed = $state(true);
   const focus = $derived(zoomed && roomId && rooms.some((r) => r.id === roomId) ? roomId : null);
   const pins = $derived<HousePin[]>(
-    layoutPins(places, rooms)
+    layoutPins(places, rooms, zones)
       .filter((pin) => pin.roomId === focus)
       .map((pin) => ({ ...pin, name: byId.get(pin.id)?.name, on: pin.id === chosen || place?.ancestors.some((a) => a.id === pin.id) })),
   );
   /** Everything inside the chosen room, for picking what isn't on the plan, like a box on a shelf. */
   const inside = $derived(
-    roomId ? places.filter((p) => p.roomId === roomId && p.id !== roomId && (p.kind === "furniture" || p.kind === "container")) : [],
+    roomId
+      ? places.filter(
+          (p) => p.roomId === roomId && p.id !== roomId && (p.kind === "zone" || p.kind === "furniture" || p.kind === "container"),
+        )
+      : [],
   );
 
   function within(p: Place): string {
@@ -84,7 +89,17 @@
 
   <div class="house">
     {#if rooms.length}
-      <House {rooms} raised={roomId ? [roomId] : []} {pins} labels="all" {focus} onpick={pickRoom} onpinpick={(id) => (chosen = id)} />
+      <House
+        {rooms}
+        {zones}
+        raised={place?.zoneId ? [place.zoneId] : roomId ? [roomId] : []}
+        {pins}
+        labels="all"
+        {focus}
+        onpick={pickRoom}
+        onzonepick={(id) => (chosen = id)}
+        onpinpick={(id) => (chosen = id)}
+      />
     {:else}
       <div class="no-rooms">
         {#each places.filter((p) => p.kind === "room") as room (room.id)}

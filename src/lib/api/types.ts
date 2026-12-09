@@ -1,6 +1,7 @@
 // Mirrors of the Rust types in crates/core/src/model.rs.
 
-export type PlaceKind = "home" | "level" | "room" | "furniture" | "container";
+/** A zone is a part of a room, like the kitchen of an open-plan room. */
+export type PlaceKind = "home" | "level" | "room" | "zone" | "furniture" | "container";
 
 export interface Rect {
   x: number;
@@ -26,9 +27,9 @@ export interface Place {
   kind: PlaceKind;
   name: string;
   position: number;
-  /** Rooms: where the room sits on the floor plan; for one that isn't a rectangle, the box around it. */
+  /** Rooms and zones: where they sit on the floor plan; for one that isn't a rectangle, the box around it. */
   rect: Rect | null;
-  /** Rooms that aren't rectangles: their corners, in order around the room. */
+  /** Rooms and zones that aren't rectangles: their corners, in order around. */
   outline: Point[] | null;
   /** Furniture: where it stands on the floor plan. */
   pin: Point | null;
@@ -36,6 +37,8 @@ export interface Place {
   color: string | null;
   /** The room this place is in, or its own id for a room. */
   roomId: string | null;
+  /** The zone this place is in, or its own id for a zone. */
+  zoneId: string | null;
   /** The level this place is on, or its own id for a level. */
   levelId: string | null;
   /** From the home down to the parent. */
@@ -77,6 +80,8 @@ export interface ItemSummary {
   name: string;
   placeId: string | null;
   roomId: string | null;
+  /** The zone of its room the item is in, if any. */
+  zoneId: string | null;
   levelId: string | null;
   /** From the home down to the item's place. */
   placePath: Crumb[];

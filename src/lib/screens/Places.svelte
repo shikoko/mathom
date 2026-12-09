@@ -28,7 +28,8 @@
   function kindsInside(kind: PlaceKind): PlaceKind[] {
     if (kind === "home") return hasLevels ? ["level"] : ["room", "level"];
     if (kind === "level") return ["room"];
-    if (kind === "room") return ["furniture", "container"];
+    // Zones are drawn on the plan, so they're added there.
+    if (kind === "room" || kind === "zone") return ["furniture", "container"];
     return ["container"];
   }
 
@@ -36,6 +37,7 @@
     home: "Home",
     level: "Level",
     room: "Room",
+    zone: "Zone",
     furniture: "Furniture",
     container: "Box or bag",
   };

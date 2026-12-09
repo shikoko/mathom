@@ -67,7 +67,9 @@ something you choose to turn on.
   dotted guides that line them up with their neighbours' walls, give them
   colours, place furniture, and add levels above or below. Rooms needn't be
   rectangles: drag any corner anywhere, double-click a wall to add a corner,
-  and drag part of a wall out or in for an L or a notch.
+  and drag part of a wall out or in for an L or a notch. An open-plan room
+  can be split into zones, like its kitchen and living area, which hold
+  furniture and things of their own and light up when search finds them.
 - **Items.** A name, photos and a place, picked by tapping the house. Every
   other field is added only when you want it: price, purchase date and shop,
   serial number, warranty end, tags, notes, files like receipts and manuals,
@@ -86,8 +88,9 @@ Keyboard: <kbd>/</kbd> or <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>K</kbd> searches,
 <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>N</kbd> adds an item, <kbd>Esc</kbd> clears
 or closes. On Home, <kbd>E</kbd> edits the plan and <kbd>Page Up</kbd> and
 <kbd>Page Down</kbd> change level. In the plan editor, <kbd>N</kbd> adds a
-room, the arrow keys move the selected room (with <kbd>Shift</kbd>, resize
-it), <kbd>Enter</kbd> renames it, <kbd>Delete</kbd> deletes it and
+room, <kbd>Z</kbd> adds a zone to the selected room, the arrow keys move the
+selected room or zone (with <kbd>Shift</kbd>, resize it), <kbd>Enter</kbd>
+renames it, <kbd>Delete</kbd> deletes it and
 <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>Enter</kbd> is done. With a corner picked,
 the arrow keys move the corner (with <kbd>Shift</kbd>, its walls too) and
 <kbd>Delete</kbd> takes it away.
