@@ -572,6 +572,8 @@
     !!overview && overview.itemCount === 0 && !firstRun.stepsHidden && !board.arranging,
   );
   const startingHouse = DEFAULT_BOARD.find((w) => w.kind === "house")!;
+  /** Every room on every level: with only one, placing furniture starts in it. */
+  const roomIds = $derived(places.filter((p) => p.kind === "room").map((p) => p.id));
   const stepsCells: Cells = { x: startingHouse.w, y: 0, w: COLS - startingHouse.w, h: ROWS };
 
   async function addLevel() {
@@ -780,7 +782,7 @@
             rooms={overview?.roomCount ?? 0}
             holders={places.filter((p) => p.kind === "furniture" || p.kind === "container").length}
             items={overview?.itemCount ?? 0}
-            room={rooms[0]?.id ?? null}
+            room={roomIds.length === 1 ? roomIds[0] : null}
             ondraw={startEditing}
             compact={box.height < 420}
           />

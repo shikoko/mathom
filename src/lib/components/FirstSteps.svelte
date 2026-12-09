@@ -19,7 +19,7 @@
     /** Furniture and boxes. */
     holders: number;
     items: number;
-    /** A room to put the first furniture in. */
+    /** The home's only room, to put the first furniture in; with more, Places asks which. */
     room: string | null;
     /** Opens the plan, for a home with levels but no rooms yet. */
     ondraw: () => void;
