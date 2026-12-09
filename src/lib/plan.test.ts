@@ -5,6 +5,7 @@ import {
   clampPoint,
   collides,
   contains,
+  facingWalls,
   fitLevel,
   focusArea,
   frame,
@@ -14,7 +15,6 @@ import {
   guidesFor,
   layoutPins,
   layoutRooms,
-  lerpRect,
   linedUp,
   magnet,
   mergeGuides,
@@ -32,16 +32,17 @@ import {
   resizeRect,
   union,
   viewBox,
-  visibleSides,
   wrapAngle,
 } from "./plan";
 import type { Place } from "./api/types";
+import { rectCorners } from "./shape";
 
 function place(over: Partial<Place> & Pick<Place, "id" | "kind" | "name">): Place {
   return {
     parentId: null,
     position: 0,
     rect: null,
+    outline: null,
     pin: null,
     color: null,
     roomId: null,
@@ -130,13 +131,18 @@ describe("camera", () => {
   });
 
   it("shows the slab sides that face the camera, lit or shaded", () => {
-    expect(visibleSides(projector(0))).toEqual([
-      { side: "south", shaded: false },
-      { side: "west", shaded: true },
+    // A rectangle's walls go north, east, south, west.
+    const floor = rectCorners({ x: 0, y: 0, w: 100, h: 60 });
+    expect(facingWalls(floor, projector(0))).toEqual([
+      { wall: 2, shaded: false },
+      { wall: 3, shaded: true },
     ]);
-    const behind = visibleSides(projector(0, { spin: 135, tilt: 55 })).map((s) => s.side);
-    expect(behind.sort()).toEqual(["east", "north"]);
-    expect(visibleSides(projector(1))).toEqual([{ side: "south", shaded: false }]);
+    const behind = facingWalls(floor, projector(0, { spin: 135, tilt: 55 })).map((s) => s.wall);
+    expect(behind).toEqual([0, 1]);
+    expect(facingWalls(floor, projector(1))).toEqual([{ wall: 2, shaded: false }]);
+    // A slanted wall facing the camera head on shows; the walls behind don't.
+    const slanted = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }];
+    expect(facingWalls(slanted, projector(0)).map((s) => s.wall)).toEqual([2]);
   });
 
   it("keeps the house the same size while it turns", () => {
@@ -210,10 +216,6 @@ describe("plan editor", () => {
     expect(contains(view, { x: 10, y: 10, w: 100, h: 100 })).toBe(true);
     expect(contains(view, { x: 350, y: 10, w: 100, h: 100 })).toBe(false);
     expect(union(view, { x: 350, y: -20, w: 100, h: 100 })).toEqual({ x: 0, y: -20, w: 450, h: 320 });
-  });
-
-  it("eases a room between two places", () => {
-    expect(lerpRect(rect, { x: 110, y: 90, w: 220, h: 120 }, 0.5)).toEqual({ x: 105, y: 95, w: 210, h: 120 });
   });
 
   it("resizes rooms from any handle, but not below the smallest size", () => {

@@ -65,7 +65,9 @@ something you choose to turn on.
   level shows them as a small stack beside the house, to pick from.
 - **A plan you can edit.** Draw the plan flat: drag and resize rooms, with
   dotted guides that line them up with their neighbours' walls, give them
-  colours, place furniture, and add levels above or below.
+  colours, place furniture, and add levels above or below. Rooms needn't be
+  rectangles: drag any corner anywhere, double-click a wall to add a corner,
+  and drag part of a wall out or in for an L or a notch.
 - **Items.** A name, photos and a place, picked by tapping the house. Every
   other field is added only when you want it: price, purchase date and shop,
   serial number, warranty end, tags, notes, files like receipts and manuals,
@@ -86,7 +88,9 @@ or closes. On Home, <kbd>E</kbd> edits the plan and <kbd>Page Up</kbd> and
 <kbd>Page Down</kbd> change level. In the plan editor, <kbd>N</kbd> adds a
 room, the arrow keys move the selected room (with <kbd>Shift</kbd>, resize
 it), <kbd>Enter</kbd> renames it, <kbd>Delete</kbd> deletes it and
-<kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>Enter</kbd> is done.
+<kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>Enter</kbd> is done. With a corner picked,
+the arrow keys move the corner (with <kbd>Shift</kbd>, its walls too) and
+<kbd>Delete</kbd> takes it away.
 
 ## See it
 
@@ -101,11 +105,11 @@ it), <kbd>Enter</kbd> renames it, <kbd>Delete</kbd> deletes it and
   </tr>
   <tr>
     <td width="50%"><img src="docs/images/turn.png" alt="The home screen with the house dragged round, so its rooms are seen from another side."></td>
-    <td width="50%"><img src="docs/images/plan.png" alt="The floor plan editor: seven rooms drawn flat on a dotted grid, a faint spare tile beside them to add the next room, the home's levels listed on the left, and Done and the editor's keyboard shortcuts below."></td>
+    <td width="50%"><img src="docs/images/plan.png" alt="The floor plan editor: seven rooms drawn flat on a dotted grid, the living room an L, a faint spare tile beside them to add the next room, the home's levels listed on the left, and Done and the editor's keyboard shortcuts below."></td>
   </tr>
   <tr>
     <td>Drag the house to turn it round and see it from another side.</td>
-    <td>The plan editor: drag rooms and their edges, and add rooms and levels.</td>
+    <td>The plan editor: drag rooms, their walls and their corners, and add rooms and levels.</td>
   </tr>
 </table>
 

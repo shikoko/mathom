@@ -8,7 +8,8 @@
   // the stack, or use the arrow keys to move between levels.
   import type { Place } from "../api";
   import { app } from "../app.svelte";
-  import { DEFAULT_ORBIT, bounds, fitLevel, groundIndex, layoutRooms, levelCode, points, projector } from "../plan";
+  import { DEFAULT_ORBIT, bounds, fitLevel, groundIndex, layoutRooms, levelCode, points, projector, type RoomShape } from "../plan";
+  import { insetPolygon } from "../shape";
 
   let {
     levels,
@@ -80,6 +81,15 @@
     );
   }
 
+  /** A room's floor at height z: its rectangle, or its outline when it has other corners. */
+  function roomFloor(r: RoomShape, z: number) {
+    if (!r.outline) return floor(r.rect.x, r.rect.y, r.rect.w, r.rect.h, z);
+    return points(
+      insetPolygon(r.outline, INSET).map((p) => [p.x, p.y, z]),
+      view,
+    );
+  }
+
   function step(by: number) {
     const at = levels.findIndex((l) => l.id === current);
     const next = levels[at + by];
@@ -133,7 +143,7 @@
           onpointerleave={() => (hovered = null)}
         >
           {#each rooms as r (r.id)}
-            <polygon points={floor(r.rect.x, r.rect.y, r.rect.w, r.rect.h, i * RISE)} />
+            <polygon points={roomFloor(r, i * RISE)} />
           {:else}
             <polygon class="vacant" points={floor(outline.x, outline.y, outline.w, outline.h, i * RISE, INSET * 3)} />
           {/each}

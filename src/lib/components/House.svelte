@@ -24,20 +24,20 @@
   import { roomHue } from "../colours";
   import { nameList } from "../format";
   import {
-    HANDLES,
     SNAP,
     TILT_RANGE,
     atLeast,
     bounds,
     cameraBox,
-    clampPoint,
-    collides,
+    clampToRoom,
     contains,
+    cornersOf,
+    facingWalls,
     focusArea,
+    footprint,
     frame,
     grow,
     guidesFor,
-    lerpRect,
     magnet,
     moveRect,
     movingEdges,
@@ -46,13 +46,30 @@
     points,
     projector,
     resizeRect,
+    snap,
+    type Footprint,
     type Guide,
     type Handle,
     type Orbit,
     union,
-    visibleSides,
     type RoomShape,
   } from "../plan";
+  import {
+    addCorner,
+    insetPolygon,
+    inside,
+    isSimple,
+    middleOf,
+    moveCorner,
+    moveCornerSquare,
+    moveWallAt,
+    nearestWall,
+    outwardNormals,
+    rectCorners,
+    removeCorner,
+    translate,
+    withoutFolds,
+  } from "../shape";
 
   interface Props {
     rooms: RoomShape[];
@@ -71,7 +88,8 @@
     /** The room being edited. */
     selected?: string | null;
     onselect?: (roomId: string | null) => void;
-    onmove?: (roomId: string, rect: Rect) => void;
+    /** A room moved or reshaped: its box, and its corners when it isn't a rectangle. */
+    onmove?: (roomId: string, rect: Rect, outline: Point[] | null) => void;
     onpinmove?: (pinId: string, point: Point) => void;
     /** In the editor, where the next room will go, drawn as a faint tile. */
     spare?: Rect | null;
@@ -79,6 +97,8 @@
     spareLit?: boolean;
     /** What sits on the spare tile, given its size on screen. */
     spareTile?: Snippet<[{ width: number; height: number }]>;
+    /** The corner picked on the selected room, for the arrow keys and Delete. */
+    pickedCorner?: number | null;
   }
 
   let {
@@ -97,6 +117,7 @@
     spare = null,
     spareLit = false,
     spareTile,
+    pickedCorner = $bindable(null),
   }: Props = $props();
 
   const LIFT = 20;
@@ -112,33 +133,62 @@
   let height = $state(0);
   let svg = $state<SVGSVGElement>();
 
+  /** A corner, or a wall (from corner `wall` to the next), grabbed to reshape a room. */
+  type Grip = { corner: number } | { wall: number };
+
   interface RoomDrag {
     kind: "room";
     id: string;
+    /**
+     * Moving the whole room (null), or resizing a rectangle the usual way:
+     * both go through the grid, the magnet and the guides.
+     */
     handle: Handle | null;
+    /** Otherwise a corner or wall being dragged, which reshapes the room. */
+    grip: Grip | null;
+    /** A corner dragged with its walls kept square. */
+    square: boolean;
     from: Rect;
     /** Where the room is drawn: right under the pointer, off the grid. */
     rect: Rect;
+    fromCorners: Point[];
+    /** Its corners as drawn, for a reshape, and where the wall being dragged is among them. */
+    corners: Point[];
+    wall: number | null;
     start: Point;
     dx: number;
     dy: number;
     moved: boolean;
     /** The rooms it would overlap if dropped now. */
     blocked: RoomShape[];
+    /** Its walls would cross each other if dropped now. */
+    crossed: boolean;
     /** How far the magnet would shift it on each axis, if at all, when let go. */
     pull: { dx: number | null; dy: number | null };
   }
-  type Drag = RoomDrag | { kind: "pin"; id: string; room: Rect; from: Point; point: Point; start: Point; moved: boolean };
+  type Drag = RoomDrag | { kind: "pin"; id: string; room: Footprint; from: Point; point: Point; start: Point; moved: boolean };
   let drag = $state<Drag | null>(null);
+  // Picking another room, or leaving the editor, lets go of the corner.
+  $effect(() => {
+    void editing;
+    void selected;
+    pickedCorner = null;
+  });
 
   // A dropped room eases onto the grid, or back to where it was if it
   // would have overlapped another one.
-  let settling = $state<{ id: string; from: Rect; to: Rect; resize: boolean } | null>(null);
+  let settling = $state<{ id: string; from: Point[]; to: Point[]; resize: boolean } | null>(null);
   const ease = new Tween(1, { easing: cubicOut });
   let settles = 0;
-  const easedRect = (id: string) => (settling?.id === id ? lerpRect(settling.from, settling.to, ease.current) : null);
+  const easedCorners = (id: string) =>
+    settling?.id === id && settling.from.length === settling.to.length
+      ? settling.from.map((p, i) => ({
+          x: p.x + (settling!.to[i].x - p.x) * ease.current,
+          y: p.y + (settling!.to[i].y - p.y) * ease.current,
+        }))
+      : null;
 
-  function settle(id: string, from: Rect, to: Rect, resize: boolean, duration: number) {
+  function settle(id: string, from: Point[], to: Point[], resize: boolean, duration: number) {
     const ticket = ++settles;
     settling = { id, from, to, resize };
     ease.set(0, { duration: 0 });
@@ -189,17 +239,18 @@
   });
 
   const view = $derived(projector(camera.current.flat, app.orbit.current));
-  const sides = $derived(visibleSides(view));
   const box = $derived(frame(cameraBox(camera.current, view, LIFT, THICK), { w: width, h: height }, PAD));
   /** Plan-space units per screen pixel, for things that keep their size. */
   const unit = $derived(box.w / Math.max(width, 1));
   const settled = $derived(editing && camera.current.flat > 0.995);
 
+  /** Rooms as drawn, with their corners: under the pointer while dragged, easing while they settle. */
   const shown = $derived(
     rooms.map((room) => {
-      if (drag?.kind === "room" && drag.id === room.id) return { ...room, rect: drag.rect };
-      const easing = easedRect(room.id);
-      return easing ? { ...room, rect: easing } : room;
+      const at = (corners: Point[]) => ({ ...room, ...footprint(corners), corners });
+      if (drag?.kind === "room" && drag.id === room.id) return at(drawnCorners(drag));
+      const easing = easedCorners(room.id);
+      return easing ? at(easing) : { ...room, corners: cornersOf(room) };
     }),
   );
   const isUp = (id: string) => !editing && raised.includes(id);
@@ -238,62 +289,59 @@
     pins.map((pin) => {
       if (drag?.kind === "pin" && drag.id === pin.id) return { ...pin, ...drag.point };
       if (drag?.kind === "room" && drag.id === pin.roomId) {
-        if (drag.handle) return { ...pin, ...clampPoint(pin, drag.rect) };
+        if (drag.handle || drag.grip) return { ...pin, ...clampToRoom(pin, footprint(drawnCorners(drag))) };
         return { ...pin, x: pin.x + drag.rect.x - drag.from.x, y: pin.y + drag.rect.y - drag.from.y };
       }
       // The room's furniture already has its final spot; it eases in with the room.
-      const easing = easedRect(pin.roomId);
+      const easing = easedCorners(pin.roomId);
       if (easing && settling) {
-        if (settling.resize) return { ...pin, ...clampPoint(pin, easing) };
-        return { ...pin, x: pin.x + easing.x - settling.to.x, y: pin.y + easing.y - settling.to.y };
+        if (settling.resize) return { ...pin, ...clampToRoom(pin, footprint(easing)) };
+        return { ...pin, x: pin.x + easing[0].x - settling.to[0].x, y: pin.y + easing[0].y - settling.to[0].y };
       }
       return pin;
     }),
   );
 
-  function tile(rect: Rect) {
-    const x = rect.x + INSET;
-    const y = rect.y + INSET;
-    const w = Math.max(rect.w - 2 * INSET, 1);
-    const h = Math.max(rect.h - 2 * INSET, 1);
-    // The edge of the floor along each side, from one corner to the other.
-    const edges = {
-      north: [x + w, y, x, y],
-      south: [x, y + h, x + w, y + h],
-      east: [x + w, y + h, x + w, y],
-      west: [x, y, x, y + h],
-    };
+  /** The floor as drawn: a little in from the walls, so rooms side by side show a gap. */
+  function floorOf(room: { rect: Rect; outline?: Point[] | null }): Point[] {
+    if (!room.outline) {
+      const { x, y, w, h } = room.rect;
+      return rectCorners({ x: x + INSET, y: y + INSET, w: Math.max(w - 2 * INSET, 1), h: Math.max(h - 2 * INSET, 1) });
+    }
+    return insetPolygon(room.outline, INSET);
+  }
+
+  function tile(room: { rect: Rect; outline?: Point[] | null }) {
+    const floor = floorOf(room);
+    const ss = Math.sin(view.spin);
+    const cs = Math.cos(view.spin);
+    const ct = Math.cos(view.tilt);
+    const box = room.outline ? null : { x: floor[0].x, y: floor[0].y, w: floor[2].x - floor[0].x, h: floor[2].y - floor[0].y };
     return {
-      x,
-      y,
-      w,
-      h,
+      box,
+      floor: floor.map((p) => `${p.x},${p.y}`).join(" "),
       shadow: points(
-        [
-          [x, y, 0],
-          [x + w, y, 0],
-          [x + w, y + h, 0],
-          [x, y + h, 0],
-        ],
+        floor.map((p) => [p.x, p.y, 0]),
         view,
       ),
-      // The sides of the slab facing the camera.
-      sides: sides.map(({ side, shaded }) => {
-        const [x1, y1, x2, y2] = edges[side];
-        return {
-          side,
-          shaded,
-          points: points(
+      // The sides of the slab facing the camera, furthest first.
+      sides: facingWalls(floor, view)
+        .map(({ wall, shaded }) => {
+          const p = floor[wall];
+          const q = floor[(wall + 1) % floor.length];
+          const depth = ct * (((p.x + q.x) / 2) * ss + ((p.y + q.y) / 2) * cs);
+          const at = points(
             [
-              [x1, y1, 0],
-              [x2, y2, 0],
-              [x2, y2, -THICK],
-              [x1, y1, -THICK],
+              [p.x, p.y, 0],
+              [q.x, q.y, 0],
+              [q.x, q.y, -THICK],
+              [p.x, p.y, -THICK],
             ],
             view,
-          ),
-        };
-      }),
+          );
+          return { key: wall, shaded, depth, points: at };
+        })
+        .sort((a, b) => a.depth - b.depth),
     };
   }
 
@@ -303,8 +351,15 @@
     return { left: ((sx - box.x) / box.w) * width, top: ((sy - box.y) / box.h) * height };
   }
 
+  /** The middle of a room: of its rectangle, or the roomiest spot inside its outline. */
+  function middle(room: RoomShape): Point {
+    if (room.outline) return middleOf(room.outline);
+    return { x: room.rect.x + room.rect.w / 2, y: room.rect.y + room.rect.h / 2 };
+  }
+
   function labelAt(room: RoomShape) {
-    return screen(room.rect.x + room.rect.w / 2, room.rect.y + room.rect.h / 2, lift(room.id) + 10);
+    const at = middle(room);
+    return screen(at.x, at.y, lift(room.id) + 10);
   }
 
   /** How wide each room's name is drawn, so the editor can find it a spot. */
@@ -317,12 +372,41 @@
    */
   function nameAt(room: RoomShape, blocked: boolean) {
     if (!settled || blocked) return { ...labelAt(room), turned: false };
-    const t = tile(room.rect);
-    const corner = screen(t.x, t.y);
     const width = nameWidths[room.id] ?? room.name.length * 7 + 16;
-    const spot = nameSpot({ w: t.w / unit, h: t.h / unit }, { w: width, h: 24 });
-    if (spot.above && room.id !== selected) return { ...labelAt(room), turned: false };
-    return { left: corner.left + spot.x, top: corner.top + spot.y, turned: spot.turned };
+    const floor = floorOf(room);
+    if (!room.outline) {
+      const [corner, far] = [screen(floor[0].x, floor[0].y), screen(floor[2].x, floor[2].y)];
+      const spot = nameSpot({ w: far.left - corner.left, h: far.top - corner.top }, { w: width, h: 24 });
+      if (spot.above && room.id !== selected) return { ...labelAt(room), turned: false };
+      return { left: corner.left + spot.x, top: corner.top + spot.y, turned: spot.turned };
+    }
+    // Any other shape: its roomiest spot, level or turned, clear of the
+    // corner and wall handles; else above the selected room.
+    const at = middleOf(floor);
+    const grip = 14 * unit;
+    const handles = floor.flatMap((p, i) => {
+      const q = floor[(i + 1) % floor.length];
+      return [p, { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 }];
+    });
+    const fits = (turned: boolean) => {
+      const hw = ((turned ? 24 : width) / 2) * unit;
+      const hh = ((turned ? width : 24) / 2) * unit;
+      const box = [
+        { x: at.x - hw, y: at.y - hh },
+        { x: at.x + hw, y: at.y - hh },
+        { x: at.x + hw, y: at.y + hh },
+        { x: at.x - hw, y: at.y + hh },
+      ];
+      if (!box.every((p) => inside(floor, p))) return false;
+      if (floor.some((p) => Math.abs(p.x - at.x) < hw && Math.abs(p.y - at.y) < hh)) return false;
+      return handles.every((p) => Math.abs(p.x - at.x) >= hw + grip || Math.abs(p.y - at.y) >= hh + grip);
+    };
+    for (const turned of [false, true]) if (fits(turned)) return { ...screen(at.x, at.y), turned };
+    if (room.id === selected) {
+      const top = screen(room.rect.x + room.rect.w / 2, room.rect.y + INSET);
+      return { left: top.left, top: top.top - 14 - 2 - 12, turned: false };
+    }
+    return { ...screen(at.x, at.y), turned: false };
   }
 
   const visibleLabels = $derived(
@@ -395,21 +479,45 @@
     const roomId = target.closest("[data-room]")?.getAttribute("data-room");
     const room = rooms.find((r) => r.id === (pin?.roomId ?? roomId));
     if (pin && room) {
-      drag = { kind: "pin", id: pin.id, room: room.rect, from: pin, point: pin, start, moved: false };
+      drag = { kind: "pin", id: pin.id, room, from: pin, point: pin, start, moved: false };
     } else if (room) {
-      drag = roomDrag(room.id, null, room.rect, start);
+      drag = roomDrag(room, null, null, false, start);
     } else {
       onselect?.(null);
       return;
     }
     if (room.id !== selected) onselect?.(room.id);
+    pickedCorner = null;
     svg.setPointerCapture(event.pointerId);
     event.preventDefault();
   }
 
-  function roomDrag(id: string, handle: Handle | null, from: Rect, start: Point): RoomDrag {
+  /** On a rectangle, the walls and corners in the order rectCorners gives them. */
+  const RECT_WALLS: Handle[] = ["n", "e", "s", "w"];
+  const RECT_CORNERS: Handle[] = ["nw", "ne", "se", "sw"];
+
+  function roomDrag(room: RoomShape, handle: Handle | null, grip: Grip | null, square: boolean, start: Point): RoomDrag {
     settling = null;
-    return { kind: "room", id, handle, from, rect: from, start, dx: 0, dy: 0, moved: false, blocked: [], pull: { dx: null, dy: null } };
+    const corners = cornersOf(room);
+    return {
+      kind: "room",
+      id: room.id,
+      handle,
+      grip,
+      square,
+      from: room.rect,
+      rect: room.rect,
+      fromCorners: corners,
+      corners,
+      wall: grip && "wall" in grip ? grip.wall : null,
+      start,
+      dx: 0,
+      dy: 0,
+      moved: false,
+      blocked: [],
+      crossed: false,
+      pull: { dx: null, dy: null },
+    };
   }
 
   /** The room dragged by (dx, dy), on the grid, or off it with a step of 0. */
@@ -426,10 +534,78 @@
     return { x: x.x, w: x.w, y: y.y, h: y.h };
   }
 
-  function grabHandle(event: PointerEvent, handle: Handle) {
+  /**
+   * A reshape: the corners with the grip moved by (dx, dy), with `fit`
+   * putting the moved part in place, and where the dragged wall ends up.
+   */
+  function reshaped(d: RoomDrag, dx: number, dy: number, fit: (p: Point) => Point): { corners: Point[]; wall: number | null } {
+    const from = d.fromCorners;
+    const grip = d.grip!;
+    if ("corner" in grip) {
+      const at = from[grip.corner];
+      const to = fit({ x: at.x + dx, y: at.y + dy });
+      const corners = d.square ? moveCornerSquare(from, grip.corner, to.x - at.x, to.y - at.y) : moveCorner(from, grip.corner, to);
+      return { corners, wall: null };
+    }
+    const n = outwardNormals(from)[grip.wall];
+    const by = dx * n.x + dy * n.y;
+    const a = from[grip.wall];
+    // A wall square to the plan lands on the grid; a slanted one moves in grid steps.
+    if (Math.abs(n.x) < 1e-9) return moveWallAt(from, grip.wall, fit({ x: 0, y: a.y + by * n.y }).y * n.y - a.y * n.y);
+    if (Math.abs(n.y) < 1e-9) return moveWallAt(from, grip.wall, fit({ x: a.x + by * n.x, y: 0 }).x * n.x - a.x * n.x);
+    return moveWallAt(from, grip.wall, fit === same ? by : snap(by));
+  }
+  const same = (p: Point) => p;
+
+  /**
+   * Where a dragged corner lands: on another room's corner or wall when it's
+   * let go just short of one, so slanted walls can meet; otherwise on the grid.
+   */
+  function cornerLanding(d: RoomDrag, p: Point): Point {
+    const reach = MAGNET * unit;
+    let best: { at: Point; distance: number } | null = null;
+    for (const room of rooms) {
+      if (room.id === d.id) continue;
+      for (const c of cornersOf(room)) {
+        const distance = Math.hypot(c.x - p.x, c.y - p.y);
+        if (distance <= reach && (!best || distance < best.distance)) best = { at: c, distance };
+      }
+    }
+    if (best) return best.at;
+    for (const room of rooms) {
+      if (room.id === d.id) continue;
+      const wall = nearestWall(cornersOf(room), p);
+      if (wall.distance <= reach && (!best || wall.distance < best.distance)) best = wall;
+    }
+    return best ? best.at : { x: snap(p.x), y: snap(p.y) };
+  }
+
+  /** Where a dragged room's corners are drawn: right under the pointer. */
+  function drawnCorners(d: RoomDrag): Point[] {
+    if (d.grip) return d.corners;
+    if (d.handle) return rectCorners(d.rect);
+    return translate(d.fromCorners, d.rect.x - d.from.x, d.rect.y - d.from.y);
+  }
+
+  /** Where they land when let go. */
+  function landingCorners(d: RoomDrag): Point[] {
+    if (d.grip) return withoutFolds(reshaped(d, d.dx, d.dy, (p) => cornerLanding(d, p)).corners);
+    const r = landing(d);
+    return d.handle ? rectCorners(r) : translate(d.fromCorners, r.x - d.from.x, r.y - d.from.y);
+  }
+
+  function grabHandle(event: PointerEvent, grip: Grip) {
     const room = rooms.find((r) => r.id === selected);
     if (!room || event.button !== 0 || !svg) return;
-    drag = roomDrag(room.id, handle, room.rect, toPlan(event));
+    event.stopPropagation();
+    // A rectangle's walls, and its corners with Shift, resize it as before,
+    // through the guides and the magnet.
+    const plain = !room.outline;
+    const handle = !plain ? null : "wall" in grip ? RECT_WALLS[grip.wall] : event.shiftKey ? RECT_CORNERS[grip.corner] : null;
+    drag = handle
+      ? roomDrag(room, handle, null, false, toPlan(event))
+      : roomDrag(room, null, grip, event.shiftKey, toPlan(event));
+    pickedCorner = "corner" in grip ? grip.corner : null;
     svg.setPointerCapture(event.pointerId);
     event.preventDefault();
   }
@@ -445,13 +621,30 @@
     if (drag.kind === "room") {
       drag.dx = dx;
       drag.dy = dy;
-      drag.rect = dragged(drag, dx, dy, 0);
-      drag.pull = magnet(drag.rect, dragged(drag, dx, dy), rooms, drag.id, MAGNET * unit, movingEdges(drag.handle));
-      drag.blocked = overlapping(landing(drag), rooms, drag.id);
+      if (drag.grip) {
+        const { corners, wall } = reshaped(drag, dx, dy, same);
+        drag.corners = corners;
+        drag.wall = wall;
+      } else {
+        drag.rect = dragged(drag, dx, dy, 0);
+        drag.pull = magnet(drag.rect, dragged(drag, dx, dy), rooms, drag.id, MAGNET * unit, movingEdges(drag.handle));
+      }
+      const lands = landingCorners(drag);
+      drag.crossed = !isSimple(lands);
+      drag.blocked = drag.crossed ? [] : overlapping(footprint(lands), rooms, drag.id);
     } else {
-      drag.point = clampPoint({ x: drag.from.x + dx, y: drag.from.y + dy }, drag.room);
+      drag.point = clampToRoom({ x: drag.from.x + dx, y: drag.from.y + dy }, drag.room);
     }
   }
+
+  /** Saves a room's new corners, as a rectangle when they make one. */
+  function save(id: string, corners: Point[]) {
+    const { rect, outline } = footprint(corners);
+    onmove?.(id, rect, outline);
+  }
+
+  const unchanged = (a: Point[], b: Point[]) =>
+    a.length === b.length && a.every((p, i) => Math.abs(p.x - b[i].x) < 1e-9 && Math.abs(p.y - b[i].y) < 1e-9);
 
   function drop() {
     if (turning) return endTurn();
@@ -459,17 +652,25 @@
     drag = null;
     if (!done?.moved) return;
     if (done.kind === "room") {
-      const f = done.from;
-      if (done.blocked.length > 0) {
-        settle(done.id, done.rect, f, !!done.handle, 320);
+      const reshape = !!done.handle || !!done.grip;
+      if (done.blocked.length > 0 || done.crossed) {
+        settle(done.id, drawnCorners(done), done.fromCorners, reshape, 320);
         return;
       }
-      const r = landing(done);
-      settle(done.id, done.rect, r, !!done.handle, 160);
-      if (r.x !== f.x || r.y !== f.y || r.w !== f.w || r.h !== f.h) onmove?.(done.id, r);
+      const lands = landingCorners(done);
+      settle(done.id, drawnCorners(done), lands, reshape, 160);
+      if (!unchanged(lands, done.fromCorners)) save(done.id, lands);
     } else {
       onpinmove?.(done.id, done.point);
     }
+  }
+
+  /** A room reshaped from the keyboard, if its walls don't cross and it doesn't overlap another. */
+  function reshape(room: RoomShape, to: Point[]): boolean {
+    const corners = withoutFolds(to);
+    if (!isSimple(corners) || overlapping(footprint(corners), rooms, room.id).length > 0) return false;
+    save(room.id, corners);
+    return true;
   }
 
   const ARROWS: Record<string, [number, number]> = {
@@ -479,7 +680,10 @@
     ArrowDown: [0, 1],
   };
 
-  /** Arrow keys move the selected room; with Shift they resize it. */
+  /**
+   * Arrow keys move the selected room; with Shift they resize a rectangle.
+   * With a corner picked, they move the corner (with Shift, its walls too).
+   */
   function nudge(event: KeyboardEvent) {
     const arrow = ARROWS[event.key];
     if (!editing || !selected || !arrow || drag || event.defaultPrevented) return;
@@ -489,32 +693,109 @@
     if (!room) return;
     event.preventDefault();
     const [dx, dy] = [arrow[0] * SNAP, arrow[1] * SNAP];
-    const next = event.shiftKey ? resizeRect(room.rect, "se", dx, dy) : moveRect(room.rect, dx, dy);
-    // Rooms can meet but not overlap.
-    if (!collides(next, rooms, room.id)) onmove?.(room.id, next);
+    const corners = cornersOf(room);
+    if (pickedCorner !== null && pickedCorner < corners.length) {
+      const at = corners[pickedCorner];
+      reshape(
+        room,
+        event.shiftKey
+          ? moveCornerSquare(corners, pickedCorner, dx, dy)
+          : moveCorner(corners, pickedCorner, { x: at.x + dx, y: at.y + dy }),
+      );
+    } else if (event.shiftKey && !room.outline) {
+      reshape(room, rectCorners(resizeRect(room.rect, "se", dx, dy)));
+    } else if (!event.shiftKey) {
+      reshape(room, translate(corners, moveRect(room.rect, dx, dy).x - room.rect.x, moveRect(room.rect, dx, dy).y - room.rect.y));
+    }
   }
 
-  /** Where a handle sits on screen: on the edge of the tile as drawn. */
-  function handleAt(room: Rect, handle: Handle) {
-    const rect = tile(room);
-    const x = rect.x + (handle.includes("w") ? 0 : handle.includes("e") ? rect.w : rect.w / 2);
-    const y = rect.y + (handle.includes("n") ? 0 : handle.includes("s") ? rect.h : rect.h / 2);
-    return screen(x, y);
+  /** Delete takes the picked corner away, and Escape lets go of it, before Home hears either. */
+  function cornerKeys(event: KeyboardEvent) {
+    if (!editing || pickedCorner === null || drag) return;
+    const target = event.target as HTMLElement;
+    if (target.closest("input, textarea, select, [contenteditable]")) return;
+    const room = rooms.find((r) => r.id === selected);
+    if (!room) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      pickedCorner = null;
+    } else if (event.key === "Delete" || event.key === "Backspace") {
+      event.preventDefault();
+      const corners = cornersOf(room);
+      if (corners.length > 3 && reshape(room, removeCorner(corners, pickedCorner))) pickedCorner = null;
+    }
   }
 
-  const handleRoom = $derived(settled ? shown.find((r) => r.id === selected) : undefined);
+  /** Double-clicking a wall of the selected room puts a corner there, to drag out. */
+  function addCornerAt(event: MouseEvent) {
+    const room = rooms.find((r) => r.id === selected);
+    if (!room || !svg) return false;
+    const matrix = svg.getScreenCTM();
+    if (!matrix) return false;
+    const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
+    const at = view.unproject(point.x, point.y, 0);
+    const corners = cornersOf(room);
+    const wall = nearestWall(corners, at);
+    if (wall.distance > INSET + 14 * unit) return false;
+    splitWall(room, wall.index, wall.at);
+    return true;
+  }
+
+  function splitWall(room: RoomShape, index: number, at: Point) {
+    const corners = cornersOf(room);
+    const a = corners[index];
+    const b = corners[(index + 1) % corners.length];
+    // On a wall square to the plan, the new corner goes on the grid.
+    const spot = a.x === b.x ? { x: a.x, y: snap(at.y) } : a.y === b.y ? { x: snap(at.x), y: a.y } : at;
+    if (Math.hypot(spot.x - a.x, spot.y - a.y) < 1 || Math.hypot(spot.x - b.x, spot.y - b.y) < 1) return;
+    save(room.id, addCorner(corners, index, spot));
+    pickedCorner = index + 1;
+  }
+
+  /** The selected room's corner and wall handles, on the floor as drawn, once the plan lies flat. */
+  const handles = $derived.by(() => {
+    const room = settled ? shown.find((r) => r.id === selected) : undefined;
+    if (!room) return null;
+    const floor = floorOf({ rect: room.rect, outline: room.outline ?? null });
+    const corners = floor.map((p, i) => {
+      const prev = floor[(i - 1 + floor.length) % floor.length];
+      const next = floor[(i + 1) % floor.length];
+      const angle = (q: Point) => (Math.atan2(q.y - p.y, q.x - p.x) * 180) / Math.PI;
+      return { index: i, at: screen(p.x, p.y), arms: [angle(prev), angle(next)] };
+    });
+    const walls = floor.flatMap((p, i) => {
+      const q = floor[(i + 1) % floor.length];
+      // A short wall is handled by its corners.
+      if (Math.hypot(q.x - p.x, q.y - p.y) / unit < 44) return [];
+      const angle = (Math.atan2(q.y - p.y, q.x - p.x) * 180) / Math.PI;
+      // The pointer shows which way the wall moves: square to it, to the nearest of four.
+      const across = ((((angle + 90) % 180) + 180) % 180) / 45;
+      const cursor = ["ew-resize", "nwse-resize", "ns-resize", "nesw-resize"][Math.round(across) % 4];
+      return [{ index: i, at: screen((p.x + q.x) / 2, (p.y + q.y) / 2), angle, cursor }];
+    });
+    return { room, corners, walls };
+  });
+
+  /** Whether a handle is the one being dragged or picked. */
+  function active(kind: "corner" | "wall", index: number) {
+    if (kind === "corner" && pickedCorner === index && !(drag?.kind === "room" && drag.moved && !drag.grip && !drag.handle)) return true;
+    if (drag?.kind !== "room") return false;
+    if (drag.grip) return "corner" in drag.grip ? kind === "corner" && drag.grip.corner === index : kind === "wall" && drag.wall === index;
+    if (!drag.handle) return false;
+    return kind === "wall" ? RECT_WALLS[index] === drag.handle : RECT_CORNERS[index] === drag.handle;
+  }
 
   /** The spare tile on screen, once the plan lies flat. */
   const spareBox = $derived.by(() => {
     if (!sparing || !settled) return null;
-    const t = tile(sparing);
-    const at = screen(t.x, t.y);
-    return { left: at.left, top: at.top, width: t.w / unit, height: t.h / unit };
+    const floor = floorOf({ rect: sparing });
+    const at = screen(floor[0].x, floor[0].y);
+    return { left: at.left, top: at.top, width: (floor[2].x - floor[0].x) / unit, height: (floor[2].y - floor[0].y) / unit };
   });
 
   /** While a room is dragged, what it will line up with where it lands; nothing while it can't land. */
   const guides = $derived.by(() => {
-    if (drag?.kind !== "room" || !drag.moved || drag.blocked.length > 0) return [];
+    if (drag?.kind !== "room" || !drag.moved || drag.grip || drag.blocked.length > 0 || drag.crossed) return [];
     return guidesFor(landing(drag), rooms, drag.id, movingEdges(drag.handle));
   });
   /** A guide's line, moved onto the tiles' drawn edges when both rooms line up on the same side. */
@@ -533,7 +814,7 @@
   const tinted = $derived(rooms.flatMap((room) => (roomHue(room.color) ? [{ id: room.id, hue: roomHue(room.color)! }] : [])));
 </script>
 
-<svelte:window onkeydown={nudge} />
+<svelte:window onkeydown={nudge} onkeydowncapture={cornerKeys} />
 
 <div class="house" class:editing class:focused={!!focus && !editing} bind:clientWidth={width} bind:clientHeight={height}>
   {#if width > 0}
@@ -552,7 +833,8 @@
       onpointerup={drop}
       onpointercancel={drop}
       ondblclick={(event) => {
-        if (!editing && !(event.target as Element).closest("[data-room]")) app.resetOrbit();
+        if (editing) addCornerAt(event);
+        else if (!(event.target as Element).closest("[data-room]")) app.resetOrbit();
       }}
     >
       <defs>
@@ -590,7 +872,7 @@
       {/if}
 
       {#if sparing && camera.current.flat > 0.01}
-        {@const t = tile(sparing)}
+        {@const t = tile({ rect: sparing }).box!}
         <g opacity={camera.current.flat}>
           <g class="spare" class:lit={spareLit} class:away={!!drag?.moved} transform={view.matrix(0)}>
             <rect class="top" x={t.x} y={t.y} width={t.w} height={t.h} rx="2" />
@@ -600,12 +882,13 @@
       {/if}
 
       {#each ordered as room (room.id)}
-        {@const t = tile(room.rect)}
+        {@const t = tile(room)}
         {@const up = isUp(room.id)}
         {@const lit = up || (editing && room.id === selected)}
-        {@const bad = drag?.kind === "room" && drag.id === room.id && drag.blocked.length > 0}
+        {@const bad = drag?.kind === "room" && drag.id === room.id && (drag.blocked.length > 0 || drag.crossed)}
         {@const hit = drag?.kind === "room" && drag.blocked.some((r) => r.id === room.id)}
         {@const hue = roomHue(room.color)}
+        {@const dots = `url(#${bad ? "dots-bad" : hit ? "dots-hit" : lit ? "dots-on" : "dots"}${hue && !bad && !hit ? `-${room.id}` : ""}-${uid})`}
         <g
           class="room"
           class:up
@@ -621,14 +904,18 @@
           <polygon class="shadow" points={t.shadow} data-morph-body />
           <g transform="translate(0 {view.project(0, 0, lift(room.id))[1]})">
             {#if camera.current.flat < 0.99}
-              {#each t.sides as face (face.side)}
+              {#each t.sides as face (face.key)}
                 <polygon class={face.shaded ? "west" : "south"} points={face.points} />
               {/each}
             {/if}
             <g transform={view.matrix(0)}>
-              <rect class="top" x={t.x} y={t.y} width={t.w} height={t.h} rx="2" />
-              <rect x={t.x} y={t.y} width={t.w} height={t.h} rx="2" fill="url(#{bad ? 'dots-bad' : hit ? 'dots-hit' : lit ? 'dots-on' : 'dots'}{hue && !bad && !hit ? `-${room.id}` : ''}-{uid})"
-              />
+              {#if t.box}
+                <rect class="top" x={t.box.x} y={t.box.y} width={t.box.w} height={t.box.h} rx="2" />
+                <rect x={t.box.x} y={t.box.y} width={t.box.w} height={t.box.h} rx="2" fill={dots} />
+              {:else}
+                <polygon class="top" points={t.floor} />
+                <polygon points={t.floor} fill={dots} />
+              {/if}
             </g>
             {#each placedPins.filter((p) => p.roomId === room.id) as pin (pin.id)}
               {@const [px, py] = view.project(pin.x, pin.y, 0)}
@@ -666,11 +953,13 @@
         >
       {:else}
         {@const blocked = drag?.kind === "room" && drag.id === room.id ? drag.blocked : []}
-        {@const spot = editing ? nameAt(room, blocked.length > 0) : { ...at, turned: false }}
+        {@const crossed = drag?.kind === "room" && drag.id === room.id && drag.crossed}
+        {@const warn = blocked.length > 0 || crossed}
+        {@const spot = editing ? nameAt(room, warn) : { ...at, turned: false }}
         <span
           class="name"
           class:up
-          class:bad={blocked.length > 0}
+          class:bad={warn}
           class:still={editing}
           class:turned={spot.turned}
           style:left="{spot.left}px"
@@ -679,9 +968,9 @@
           bind:offsetWidth={
             null,
             (w) => {
-              if (w && blocked.length === 0) nameWidths[room.id] = w;
+              if (w && !warn) nameWidths[room.id] = w;
             }
-          }>{blocked.length > 0 ? `Overlaps ${nameList(blocked.map((r) => r.name))}` : room.name}</span
+          }>{crossed ? "Walls cross" : blocked.length > 0 ? `Overlaps ${nameList(blocked.map((r) => r.name))}` : room.name}</span
         >
       {/if}
     {/each}
@@ -717,17 +1006,34 @@
       </div>
     {/if}
 
-    {#if handleRoom}
-      {#each HANDLES as handle (handle)}
-        {@const at = handleAt(handleRoom.rect, handle)}
+    {#if handles}
+      <!-- Walls first, so where a short wall's handle meets a corner's, the corner wins. -->
+      {#each handles.walls as w (w.index)}
         <div
-          class="handle {handle}"
-          class:active={drag?.kind === "room" && drag.handle === handle}
-          style:left="{at.left}px"
-          style:top="{at.top}px"
-          onpointerdown={(event) => grabHandle(event, handle)}
+          class="handle wall"
+          class:active={active("wall", w.index)}
+          style:left="{w.at.left}px"
+          style:top="{w.at.top}px"
+          style:transform="rotate({w.angle}deg)"
+          style:cursor={w.cursor}
+          onpointerdown={(event) => grabHandle(event, { wall: w.index })}
+          ondblclick={(event) => addCornerAt(event)}
           aria-hidden="true"
         ></div>
+      {/each}
+      {#each handles.corners as c (c.index)}
+        <div
+          class="handle corner"
+          class:active={active("corner", c.index)}
+          style:left="{c.at.left}px"
+          style:top="{c.at.top}px"
+          onpointerdown={(event) => grabHandle(event, { corner: c.index })}
+          aria-hidden="true"
+        >
+          {#each c.arms as arm, n (n)}
+            <i style:transform="rotate({arm}deg)"></i>
+          {/each}
+        </div>
       {/each}
     {/if}
 
@@ -1079,71 +1385,31 @@
     --ink: var(--accent);
   }
 
-  .handle::before,
-  .handle::after {
+  /* A wall's handle: five dots along it, the middle one on the wall's middle. */
+  .handle.wall::before {
     content: "";
     position: absolute;
-    left: 11.5px;
+    left: 1.5px;
     top: 11.5px;
-    width: 3px;
+    width: 23px;
     height: 3px;
     background: repeating-linear-gradient(90deg, var(--ink) 0 3px, transparent 3px 5px);
   }
 
-  .handle:is(.nw, .ne, .se, .sw)::before {
+  /* A corner's handle: an arm of dots down each of its walls, which meet
+     at the corner, an L on a square one. */
+  .handle.corner {
+    cursor: move;
+  }
+
+  .handle.corner i {
+    position: absolute;
+    left: 11.5px;
+    top: 11.5px;
     width: 13px;
-  }
-
-  .handle:is(.nw, .ne, .se, .sw)::after {
-    height: 13px;
-    background: repeating-linear-gradient(180deg, var(--ink) 0 3px, transparent 3px 5px);
-  }
-
-  .handle:is(.n, .s, .e, .w)::before {
-    left: 1.5px;
-    width: 23px;
-  }
-
-  .handle:is(.n, .s, .e, .w)::after {
-    content: none;
-  }
-
-  /* The corner L is drawn for the top left; the others mirror it. */
-  .handle.ne {
-    transform: scaleX(-1);
-  }
-
-  .handle.sw {
-    transform: scaleY(-1);
-  }
-
-  .handle.se {
-    transform: scale(-1, -1);
-  }
-
-  .handle.e,
-  .handle.w {
-    transform: rotate(90deg);
-  }
-
-  .handle.n,
-  .handle.s {
-    cursor: ns-resize;
-  }
-
-  .handle.e,
-  .handle.w {
-    cursor: ew-resize;
-  }
-
-  .handle.nw,
-  .handle.se {
-    cursor: nwse-resize;
-  }
-
-  .handle.ne,
-  .handle.sw {
-    cursor: nesw-resize;
+    height: 3px;
+    transform-origin: 1.5px 1.5px;
+    background: repeating-linear-gradient(90deg, var(--ink) 0 3px, transparent 3px 5px);
   }
 
   /* Dotted guides: round dots, never dashes, so every line reads as dots end to end. */
