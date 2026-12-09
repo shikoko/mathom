@@ -1229,7 +1229,7 @@
   }
 
   .up .shadow {
-    fill: rgba(0, 0, 0, 0.55);
+    fill: color-mix(in srgb, var(--shadow) 55%, transparent);
   }
 
   .pin {

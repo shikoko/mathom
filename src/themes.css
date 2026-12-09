@@ -1,7 +1,72 @@
-/* Colour themes. Each sets the same tokens; Ion is the default. Surfaces are
-   told apart by shade, never by borders, and the accent is only for what's
-   selected or needs attention. Any element can carry data-theme, so a
-   swatch can show another theme's colours. */
+/* Colour themes. Every colour on screen comes from a token in this file;
+   components never write a colour of their own (themes.test.ts checks).
+   Surfaces are told apart by shade, never by borders, and the accent is only
+   for what's selected or needs attention. Any element can carry data-theme,
+   so a swatch can show another theme's colours.
+
+   The tokens, by what they're for:
+
+   Backgrounds, darkest to lightest
+     --bg              the window
+     --surface-1       sunk areas: empty states, panels set into a card
+     --surface-2       cards, buttons, fields, the dock
+     --surface-3       something under the pointer
+     --surface-4       something chosen or pressed
+     --surface-5       lines, tracks and the quietest marks
+
+   Text, strongest to faintest
+     --text-strong     titles, and what's chosen
+     --text            body text
+     --text-2          secondary words: tags, notes
+     --muted           labels
+     --faint           hints, dates, counts
+     --ghost           stand-ins for something missing, like a photo
+
+   Accent
+     --accent          what's chosen or needs attention, primary buttons
+     --accent-ink      words and icons on the accent
+     --accent-floor    a quiet accent background: badges, a chosen room
+     --accent-wall     the walls of a chosen room on the house
+     --accent-wall-dark  ...and the walls in shadow
+
+   Status
+     --danger          deleting, errors, a room that doesn't fit
+     --ok              working, up to date
+     --notice          worth a look: a new version, a guess to check
+
+   The house and the plan
+     --tile            a room's floor
+     --tile-hover      ...under the pointer
+     --tile-wall       a room's walls
+     --tile-wall-dark  ...in shadow
+     --tile-dot        the dots on a floor
+     --grid-dot        the plan's grid
+     --pin             furniture on the plan
+
+   Worked out from the tokens above (below, for every theme; a theme can
+   still set any of them itself)
+     --accent-hover    the accent under the pointer, a little lighter
+     --selection       selected text
+     --logo-off        the logo's unlit LEDs, like the grid's dots
+     --shadow          under anything raised; components choose how strong
+                       with color-mix(in srgb, var(--shadow) 50%, transparent)
+     --on-photo        marks drawn over a photo, light in every theme, since
+                       photos don't change with the theme
+     color-scheme      dark or light, for scrollbars and the browser's own
+                       controls
+
+   The same in every theme (in app.css): the room colours (--swatch-*) and
+   the window's close button (--quit, --quit-ink). */
+
+:root,
+[data-theme] {
+  --accent-hover: color-mix(in srgb, var(--accent) 82%, white);
+  --selection: color-mix(in srgb, var(--accent) 32%, transparent);
+  --logo-off: var(--grid-dot);
+  --shadow: black;
+  --on-photo: rgb(255 255 255 / 0.8);
+  color-scheme: dark;
+}
 
 /* Ion: blue-black and electric cyan. */
 :root,
@@ -19,12 +84,10 @@
   --faint: #838a9c;
   --ghost: #393d48;
   --accent: #38d9ff;
-  --accent-hover: #5ce0ff;
   --accent-ink: #00202b;
   --accent-floor: #0e2533;
   --accent-wall: #153d4a;
   --accent-wall-dark: #122f39;
-  --selection: rgb(56 217 255 / 0.32);
   --danger: #ff6b7a;
   --ok: #3ee58a;
   --notice: #ffad1f;
@@ -35,7 +98,6 @@
   --tile-dot: #2c3242;
   --grid-dot: #1e232d;
   --pin: #4f5562;
-  --logo-off: #1e232d;
 }
 
 /* Ember: neutral graphite and orange. */
@@ -53,12 +115,10 @@
   --faint: #8c8c93;
   --ghost: #414145;
   --accent: #ff6a1a;
-  --accent-hover: #ff8543;
   --accent-ink: #1c0b00;
   --accent-floor: #2e1c11;
   --accent-wall: #492512;
   --accent-wall-dark: #381e12;
-  --selection: rgb(255 106 26 / 0.32);
   --danger: #ff5f5f;
   --ok: #5fd36b;
   --notice: #ffad1f;
@@ -69,7 +129,6 @@
   --tile-dot: #36363b;
   --grid-dot: #2a2a2e;
   --pin: #58585d;
-  --logo-off: #2a2a2e;
 }
 
 /* Sodium: warm black and departures-board amber. */
@@ -87,12 +146,10 @@
   --faint: #968b7e;
   --ghost: #454039;
   --accent: #ffb21e;
-  --accent-hover: #ffc046;
   --accent-ink: #1f1400;
   --accent-floor: #30240f;
   --accent-wall: #493510;
   --accent-wall-dark: #392a0e;
-  --selection: rgb(255 178 30 / 0.32);
   --danger: #ff6a55;
   --ok: #8fd35c;
   --notice: #ffad1f;
@@ -103,7 +160,6 @@
   --tile-dot: #3d362c;
   --grid-dot: #2d2821;
   --pin: #5f584e;
-  --logo-off: #2d2821;
 }
 
 /* Phosphor: green-black and terminal green. */
@@ -121,12 +177,10 @@
   --faint: #829289;
   --ghost: #38433c;
   --accent: #3df58e;
-  --accent-hover: #60f7a2;
   --accent-ink: #00210e;
   --accent-floor: #0f2a1b;
   --accent-wall: #16462b;
   --accent-wall-dark: #133622;
-  --selection: rgb(61 245 142 / 0.32);
   --danger: #ff6b6b;
   --ok: #3df58e;
   --notice: #ffad1f;
@@ -137,6 +191,5 @@
   --tile-dot: #2c3a31;
   --grid-dot: #1f2b24;
   --pin: #4f5c54;
-  --logo-off: #1f2b24;
 }
 

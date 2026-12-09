@@ -200,7 +200,12 @@ change to a command usually needs a matching change there.
 - **Words in the app** are plain and friendly: say what happens, in everyday
   terms. Errors say what went wrong and what to do about it.
 - **Colours** come from the theme tokens in `src/themes.css`, never a colour
-  written into a component, and every theme sets the same tokens.
+  written into a component, and every theme sets the same tokens. The list at
+  the top of that file says what each token is for; pick by role (a card is
+  `--surface-2`, a label `--muted`), and for a see-through or darker version
+  mix the token, like `color-mix(in srgb, var(--bg) 80%, transparent)`.
+  `src/lib/themes.test.ts` fails on a colour written anywhere else, so a
+  theme, built in or someone's own, recolours the whole app.
 - **Database changes** are a new numbered file in `crates/core/migrations/`.
   Never change one that has already been merged: someone's library has run it.
 - **Sample and test data** are made up: no real people, addresses, serial

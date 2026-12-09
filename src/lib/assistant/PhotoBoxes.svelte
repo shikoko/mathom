@@ -51,7 +51,7 @@
         >
           <Corners
             arm={lines ? 7 : 11}
-            tone={lit ? "var(--accent)" : check(s.sure) ? "var(--notice)" : "rgb(255 255 255 / 0.8)"}
+            tone={lit ? "var(--accent)" : check(s.sure) ? "var(--notice)" : "var(--on-photo)"}
           />
           <span
             class="n mono"
@@ -106,7 +106,7 @@
     top: -22px;
     padding: 1px 5px;
     border-radius: 3px;
-    background: rgb(10 12 17 / 0.8);
+    background: color-mix(in srgb, var(--bg) 80%, transparent);
     color: var(--text-strong);
     font-size: 11px;
     line-height: 16px;
@@ -150,7 +150,7 @@
 
   .veil {
     bottom: 0;
-    background: rgb(10 12 17 / 0.5);
+    background: color-mix(in srgb, var(--bg) 50%, transparent);
   }
 
   .line {
@@ -172,7 +172,7 @@
   .dim {
     position: absolute;
     inset: 0;
-    background: rgb(10 12 17 / 0.6);
+    background: color-mix(in srgb, var(--bg) 60%, transparent);
   }
 
   @keyframes pop {

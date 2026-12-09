@@ -1,7 +1,7 @@
 <script lang="ts">
   // Picks a room's colour on the plan: none, one of the swatches, or a
   // colour of your own. It opens upwards, since it sits under the plan.
-  import { SWATCHES, colourName, isCustom, roomHue } from "../colours";
+  import { CUSTOM_START, SWATCHES, colourName, isCustom, roomHue } from "../colours";
 
   interface Props {
     color: string | null;
@@ -76,7 +76,7 @@
       >
         <input
           type="color"
-          value={custom ?? "#5d8dff"}
+          value={custom ?? CUSTOM_START}
           aria-label="Your own colour"
           onchange={(e) => choose(e.currentTarget.value)}
         />
@@ -117,7 +117,7 @@
     padding: 8px;
     border-radius: var(--radius-l);
     background: var(--surface-3);
-    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+    box-shadow: 0 12px 32px color-mix(in srgb, var(--shadow) 50%, transparent);
   }
 
   .swatch {
