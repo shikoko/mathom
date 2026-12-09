@@ -134,8 +134,12 @@
   const LIFT = 20;
   const THICK = 6;
   const INSET = 4;
-  /** A zone's outline sits this far in from its own edges, inside the room's floor. */
-  const ZONE_INSET = INSET + 5;
+  /**
+   * Floors are drawn with a dot on every point of the grid rooms snap to, so
+   * every wall meets the dots the same way and a zone's walls run along a
+   * row of dots: that row is left out, which splits the zone off.
+   */
+  const DOT = { pitch: SNAP, r: 1.9 };
   /** How much closer than the whole house the camera may come on a zone in focus. */
   const ZONE_ZOOM = 4;
   /** Let go this many pixels short of another room's edge, a room is pulled onto it. */
@@ -362,9 +366,7 @@
     }
     return insetPolygon(room.outline, inset);
   }
-  const isZone = (area: RoomShape) => "roomId" in area;
   /** How far in from its edges a room's or zone's outline is drawn. */
-  const insetOf = (area: RoomShape) => (isZone(area) ? ZONE_INSET : INSET);
   const pointList = (pts: Point[]) => pts.map((p) => `${p.x},${p.y}`).join(" ");
 
   function tile(room: { rect: Rect; outline?: Point[] | null }) {
@@ -480,7 +482,7 @@
 
   /** Where a zone's name goes: tucked into its top corner on the plan, in its middle on the house. */
   function zoneNameAt(zone: ZoneShape) {
-    const floor = floorOf(zone, ZONE_INSET);
+    const floor = floorOf(zone);
     if (settled) {
       const corner = floor.reduce((best, p) => (p.x + p.y < best.x + best.y ? p : best), floor[0]);
       const at = screen(corner.x, corner.y);
@@ -517,10 +519,11 @@
   const restLift = (id: string) => (nowUp.includes(id) ? LIFT : 0);
 
   const spots = $derived.by((): Map<string, LabelSpot> => {
-    if (editing || width === 0) return new Map();
+    if (width === 0) return new Map();
+    if (editing) return editorSpots();
     const boxes: Label[] = [];
     for (const zone of visibleZones) {
-      const floor = floorOf(zone, ZONE_INSET);
+      const floor = floorOf(zone);
       const at = zone.outline ? middleOf(floor) : { x: zone.rect.x + zone.rect.w / 2, y: zone.rect.y + zone.rect.h / 2 };
       const { left, top } = restScreen(at.x, at.y, restLift(zone.roomId) + 10);
       const key = `zone:${zone.id}`;
@@ -551,6 +554,37 @@
       });
     return declutter(boxes, dots);
   });
+  /**
+   * In the editor, rooms' names keep the spots that clear the handles
+   * (nameAt), and the selected room's zone and furniture names step aside
+   * for them and for each other.
+   */
+  function editorSpots(): Map<string, LabelSpot> {
+    if (!settled) return new Map();
+    const boxes: Label[] = [];
+    for (const room of visibleLabels) {
+      const at = nameAt(room, false);
+      const w = nameWidths[room.id] ?? room.name.length * 7 + 16;
+      boxes.push({ id: `room:${room.id}`, x: at.left, y: at.top, w: at.turned ? 24 : w, h: at.turned ? w : 24, rank: 0 });
+    }
+    for (const zone of visibleZones) {
+      const at = zoneNameAt(zone);
+      const key = `zone:${zone.id}`;
+      const w = labelWidths[key] ?? zone.name.length * 7.4 + 12;
+      // Tucked into its corner, it hangs from its top left.
+      const x = at.corner ? at.left + w / 2 : at.left;
+      const y = at.corner ? at.top + 9 : at.top;
+      boxes.push({ id: key, x, y, w, h: 18, rank: zone.id === selected ? 1 : 2 });
+    }
+    for (const pin of pinLabels) {
+      const { left, top } = screen(pin.x, pin.y);
+      const key = `pin:${pin.id}`;
+      const w = labelWidths[key] ?? (pin.name?.length ?? 0) * 6.2 + 12;
+      boxes.push({ id: key, x: left + 10, y: top, w, h: 20, side: true, rank: 3 });
+    }
+    // Names here let clicks through, so they may cover a pin you need to grab.
+    return declutter(boxes);
+  }
   const NO_SPOT: LabelSpot = { dx: 0, dy: 0, hidden: false };
   const spotOf = (key: string) => spots.get(key) ?? NO_SPOT;
 
@@ -913,7 +947,7 @@
     const at = view.unproject(point.x, point.y, 0);
     const corners = cornersOf(room);
     const wall = nearestWall(corners, at);
-    if (wall.distance > insetOf(room) + 14 * unit) return false;
+    if (wall.distance > INSET + 14 * unit) return false;
     splitWall(room, wall.index, wall.at);
     return true;
   }
@@ -933,7 +967,7 @@
   const handles = $derived.by(() => {
     const room = settled ? [...shown, ...shownZones].find((r) => r.id === selected) : undefined;
     if (!room) return null;
-    const floor = floorOf({ rect: room.rect, outline: room.outline ?? null }, insetOf(room));
+    const floor = floorOf({ rect: room.rect, outline: room.outline ?? null }, INSET);
     const corners = floor.map((p, i) => {
       const prev = floor[(i - 1 + floor.length) % floor.length];
       const next = floor[(i + 1) % floor.length];
@@ -988,6 +1022,9 @@
     return { "stroke-dasharray": `0 ${step}`, "stroke-dashoffset": ((from % step) + step) % step };
   }
 
+  /** A pattern tile with its dot on the grid's points. */
+  const dotGrid = { x: -DOT.pitch / 2, y: -DOT.pitch / 2, width: DOT.pitch, height: DOT.pitch };
+
   const tinted = $derived(rooms.flatMap((room) => (roomHue(room.color) ? [{ id: room.id, hue: roomHue(room.color)! }] : [])));
 </script>
 
@@ -1015,25 +1052,25 @@
       }}
     >
       <defs>
-        <pattern id="dots-{uid}" width="9" height="9" patternUnits="userSpaceOnUse">
-          <circle class="tile-dot" cx="4.5" cy="4.5" r="1.7" />
+        <pattern id="dots-{uid}" {...dotGrid} patternUnits="userSpaceOnUse">
+          <circle class="tile-dot" cx={DOT.pitch / 2} cy={DOT.pitch / 2} r={DOT.r} />
         </pattern>
-        <pattern id="dots-on-{uid}" width="9" height="9" patternUnits="userSpaceOnUse">
-          <circle class="tile-dot on" cx="4.5" cy="4.5" r="1.7" />
+        <pattern id="dots-on-{uid}" {...dotGrid} patternUnits="userSpaceOnUse">
+          <circle class="tile-dot on" cx={DOT.pitch / 2} cy={DOT.pitch / 2} r={DOT.r} />
         </pattern>
-        <pattern id="dots-bad-{uid}" width="9" height="9" patternUnits="userSpaceOnUse">
-          <circle class="tile-dot bad" cx="4.5" cy="4.5" r="1.7" />
+        <pattern id="dots-bad-{uid}" {...dotGrid} patternUnits="userSpaceOnUse">
+          <circle class="tile-dot bad" cx={DOT.pitch / 2} cy={DOT.pitch / 2} r={DOT.r} />
         </pattern>
-        <pattern id="dots-hit-{uid}" width="9" height="9" patternUnits="userSpaceOnUse">
-          <circle class="tile-dot hit" cx="4.5" cy="4.5" r="1.7" />
+        <pattern id="dots-hit-{uid}" {...dotGrid} patternUnits="userSpaceOnUse">
+          <circle class="tile-dot hit" cx={DOT.pitch / 2} cy={DOT.pitch / 2} r={DOT.r} />
         </pattern>
         <!-- Coloured rooms get dots of their own colour, mixed into the theme's. -->
         {#each tinted as room (room.id)}
-          <pattern id="dots-{room.id}-{uid}" width="9" height="9" patternUnits="userSpaceOnUse">
-            <circle cx="4.5" cy="4.5" r="1.7" style:fill="color-mix(in oklab, {room.hue} 45%, var(--tile))" />
+          <pattern id="dots-{room.id}-{uid}" {...dotGrid} patternUnits="userSpaceOnUse">
+            <circle cx={DOT.pitch / 2} cy={DOT.pitch / 2} r={DOT.r} style:fill="color-mix(in oklab, {room.hue} 45%, var(--tile))" />
           </pattern>
-          <pattern id="dots-on-{room.id}-{uid}" width="9" height="9" patternUnits="userSpaceOnUse">
-            <circle cx="4.5" cy="4.5" r="1.7" style:fill={room.hue} />
+          <pattern id="dots-on-{room.id}-{uid}" {...dotGrid} patternUnits="userSpaceOnUse">
+            <circle cx={DOT.pitch / 2} cy={DOT.pitch / 2} r={DOT.r} style:fill={room.hue} />
           </pattern>
         {/each}
         <pattern id="grid-{uid}" width={SNAP * 2} height={SNAP * 2} patternUnits="userSpaceOnUse">
@@ -1066,6 +1103,8 @@
         {@const hit = drag?.kind === "room" && drag.blocked.some((r) => r.id === room.id)}
         {@const hue = roomHue(room.color)}
         {@const dots = `url(#${bad ? "dots-bad" : hit ? "dots-hit" : lit ? "dots-on" : "dots"}${hue && !bad && !hit ? `-${room.id}` : ""}-${uid})`}
+        {@const roomZones = shownZones.filter((z) => z.roomId === room.id)}
+        {@const seams = roomZones.length > 0 ? `url(#zones-${room.id}-${uid})` : undefined}
         <g
           class="room"
           class:up
@@ -1085,41 +1124,49 @@
                 <polygon class={face.shaded ? "west" : "south"} points={face.points} />
               {/each}
             {/if}
+            <!-- Its zones are darker panels of its floor, split off by leaving
+                 out the row of dots along their walls. -->
             <g transform={view.matrix(0)}>
+              {#if roomZones.length > 0}
+                <mask id="zones-{room.id}-{uid}">
+                  <polygon points={t.floor} fill="white" />
+                  {#each roomZones as zone (zone.id)}
+                    <!-- Masks only see light: white keeps, black leaves out. -->
+                    <polygon points={pointList(zone.corners)} fill="none" stroke="black" stroke-width={2 * INSET} />
+                  {/each}
+                </mask>
+              {/if}
               {#if t.box}
                 <rect class="top" x={t.box.x} y={t.box.y} width={t.box.w} height={t.box.h} rx="2" />
-                <rect x={t.box.x} y={t.box.y} width={t.box.w} height={t.box.h} rx="2" fill={dots} />
               {:else}
                 <polygon class="top" points={t.floor} />
-                <polygon points={t.floor} fill={dots} />
+              {/if}
+              {#each roomZones as zone (zone.id)}
+                <polygon
+                  class="zone-panel"
+                  class:lit={editing ? zone.id === selected : raised.includes(zone.id)}
+                  class:bad={drag?.kind === "room" && drag.id === zone.id && stuck(drag)}
+                  points={pointList(floorOf(zone))}
+                />
+              {/each}
+              {#if t.box}
+                <rect x={t.box.x} y={t.box.y} width={t.box.w} height={t.box.h} rx="2" fill={dots} mask={seams} />
+              {:else}
+                <polygon points={t.floor} fill={dots} mask={seams} />
               {/if}
             </g>
-            <!-- Its zones: a dotted outline on the floor, filled in when lit. -->
-            {#each shownZones.filter((z) => z.roomId === room.id) as zone (zone.id)}
-              {@const outline = pointList(floorOf(zone, ZONE_INSET))}
+            <!-- Over them, what picks a zone, and its dots lit when it's picked. -->
+            {#each roomZones as zone (zone.id)}
               {@const zoneLit = editing ? zone.id === selected : raised.includes(zone.id)}
               {@const zoneBad = drag?.kind === "room" && drag.id === zone.id && stuck(drag)}
               {@const zoneHit = drag?.kind === "room" && drag.blocked.some((r) => r.id === zone.id)}
-              <g
-                class="zone"
-                class:lit={zoneLit}
-                class:bad={zoneBad}
-                class:hit={zoneHit}
-                transform={view.matrix(0)}
-                data-zone={editing ? zone.id : undefined}
-              >
-                {#if zoneLit || zoneBad || zoneHit}
-                  <polygon
-                    class="zone-floor"
-                    points={outline}
-                    fill="url(#{zoneBad ? 'dots-bad' : zoneHit ? 'dots-hit' : 'dots-on'}-{uid})"
-                  />
-                {/if}
+              <g class="zone" transform={view.matrix(0)} data-zone={editing ? zone.id : undefined}>
                 <polygon
-                  class="zone-edge"
-                  points={outline}
-                  stroke-width={(editing ? 2 : 1.6) * unit}
-                  stroke-dasharray="0 {(editing ? 6 : 5) * unit}"
+                  class="zone-floor"
+                  points={pointList(floorOf(zone))}
+                  fill={zoneLit || zoneBad || zoneHit
+                    ? `url(#${zoneBad ? "dots-bad" : zoneHit ? "dots-hit" : "dots-on"}-${uid})`
+                    : "transparent"}
                 />
               </g>
             {/each}
@@ -1197,7 +1244,7 @@
       {@const warn = !!held && stuck(held)}
       {@const on = editing ? zone.id === selected : raised.includes(zone.id)}
       {@const at = zoneNameAt(zone)}
-      {@const aside = editing ? NO_SPOT : spotOf(`zone:${zone.id}`)}
+      {@const aside = spotOf(`zone:${zone.id}`)}
       {#if onzonepick && !editing}
         <button
           class="zone-name"
@@ -1219,8 +1266,8 @@
           class:tucked={aside.hidden}
           style:left="{at.left}px"
           style:top="{at.top}px"
-          style:translate={editing ? undefined : `${aside.dx}px ${aside.dy}px`}
-          bind:offsetWidth={null, (w) => !editing && measured(`zone:${zone.id}`)(w)}
+          style:translate="{aside.dx}px {aside.dy}px"
+          bind:offsetWidth={null, (w) => !warn && measured(`zone:${zone.id}`)(w)}
           >{held && warn ? warning(held) : zone.name}</span
         >
       {/if}
@@ -1228,7 +1275,7 @@
 
     {#each pinLabels as pin (pin.id)}
       {@const at = screen(pin.x, pin.y, lift(pin.roomId))}
-      {@const aside = editing ? NO_SPOT : spotOf(`pin:${pin.id}`)}
+      {@const aside = spotOf(`pin:${pin.id}`)}
       {#if onpinpick && !editing}
         <button
           class="pin-name"
@@ -1252,7 +1299,13 @@
           bind:offsetWidth={null, measured(`pin:${pin.id}`)}>{pin.name}</a
         >
       {:else}
-        <span class="pin-name still" style:left="{at.left}px" style:top="{at.top}px">{pin.name}</span>
+        <span
+          class="pin-name still"
+          style:left="{at.left}px"
+          style:top="{at.top}px"
+          style:translate="{aside.dx}px {aside.dy}px"
+          bind:offsetWidth={null, measured(`pin:${pin.id}`)}>{pin.name}</span
+        >
       {/if}
     {/each}
 
@@ -1687,26 +1740,25 @@
     background: repeating-linear-gradient(90deg, var(--ink) 0 3px, transparent 3px 5px);
   }
 
-  /* Zones: a dotted line round each one, on its room's floor. */
-  .zone-edge {
-    fill: transparent;
-    stroke: color-mix(in oklab, var(--text) 40%, transparent);
-    stroke-linecap: round;
-    transition: stroke 0.2s ease;
+  /* Zones: darker panels of their room's floor, with no line round them.
+     The row of dots along a zone's walls is masked out of the room's floor. */
+  .zone-panel {
+    fill: var(--bg);
+    fill-opacity: 0.55;
+    transition:
+      fill 0.2s ease,
+      fill-opacity 0.2s ease;
   }
 
-  .editing .zone-edge {
-    stroke: color-mix(in oklab, var(--text) 60%, transparent);
+  /* A picked zone's panel takes on the accent, under its lit dots. */
+  .zone-panel.lit {
+    fill: var(--accent);
+    fill-opacity: 0.14;
   }
 
-  /* On a lit floor, or a lit zone, the line shows up white. */
-  .room.lit .zone-edge,
-  .zone.lit .zone-edge {
-    stroke: var(--text-strong);
-  }
-
-  .zone.bad .zone-edge {
-    stroke: var(--danger);
+  .zone-panel.bad {
+    fill: var(--danger);
+    fill-opacity: 0.12;
   }
 
   .house:not(.editing) .zone {
