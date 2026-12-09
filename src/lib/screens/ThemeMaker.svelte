@@ -6,6 +6,7 @@
   import { onMount } from "svelte";
   import { api, errorMessage } from "../api";
   import { app } from "../app.svelte";
+  import { drawn } from "../motion";
   import { paths, swap } from "../router.svelte";
   import { fromFile, toFile } from "../theming/custom.svelte";
   import { STARTS, maker } from "../theming/maker.svelte";
@@ -21,6 +22,8 @@
 
   onMount(() => {
     const release = app.offerClose("Cancel", leave);
+    // Nothing to load, so the change of screen can go on.
+    drawn();
     return () => {
       release();
       maker.close();

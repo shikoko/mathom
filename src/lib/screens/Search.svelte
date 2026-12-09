@@ -137,7 +137,7 @@
 
 <div class="screen">
   <section class="results" aria-label="Search">
-    <div class="box">
+    <div class="box" data-morph="search-box">
       <Icon name="search" size={20} stroke={2} />
       <input
         bind:this={input}

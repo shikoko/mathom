@@ -40,6 +40,13 @@ const sources = import.meta.glob(["/src/**/*.svelte", "/src/**/*.css"], {
   eager: true,
 }) as Record<string, string>;
 
+/** Scripts, for the custom properties they set on elements. */
+const scripts = import.meta.glob(["/src/**/*.ts", "!/src/**/*.test.ts"], {
+  query: "?raw",
+  import: "default",
+  eager: true,
+}) as Record<string, string>;
+
 /** The files that hold the tokens' values. */
 const TOKEN_HOMES = ["/src/themes.css", "/src/app.css"];
 
@@ -93,6 +100,9 @@ describe("colours in components", () => {
         defined.add(m[1] ?? m[2] ?? m[3]);
       // Not a name put together in a template, like var(--swatch-${id}).
       for (const m of text.matchAll(/var\(--([\w-]+)(?![\w$-])/g)) used.set(m[1], path);
+    }
+    for (const text of Object.values(scripts)) {
+      for (const m of text.matchAll(/setProperty\(\s*["']--([\w-]+)/g)) defined.add(m[1]);
     }
     const missing = [...used].filter(([name]) => !defined.has(name)).map(([name, path]) => `--${name} in ${path}`);
     expect(missing).toEqual([]);
