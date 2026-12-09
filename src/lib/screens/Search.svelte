@@ -192,9 +192,9 @@
         {#each items as item (item.id)}
           {@const w = warranty(item.warrantyUntil)}
           <a class="result tall" href={paths.item(item.id)}>
-            <Thumb src={item.cover} size={40} radius={6} />
+            <Thumb src={item.cover} size={40} radius={6} hero />
             <span class="text">
-              <span class="name">{item.name}</span>
+              <span class="name" data-hero="name">{item.name}</span>
               <span class="sub">{placeLabel(item.placePath)}</span>
             </span>
             {#if w.state === "soon"}<span class="mono soon small">{w.label}</span>{/if}

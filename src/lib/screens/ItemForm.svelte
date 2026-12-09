@@ -19,6 +19,7 @@
   import House, { type HousePin } from "../components/House.svelte";
   import Icon from "../components/Icon.svelte";
   import { moneyInput, parseMoney, placeLabel, withinRoom } from "../format";
+  import { drawn } from "../motion";
   import { furnitureOf, layoutPins, layoutRooms, levelsOf } from "../plan";
   import { go, paths, swap } from "../router.svelte";
 
@@ -88,6 +89,7 @@
       if (found) fill(found);
       else place = p.some((x) => x.id === start) ? start : null;
       ready = true;
+      drawn();
     }, app.fail);
   });
 

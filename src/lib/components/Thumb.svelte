@@ -3,11 +3,29 @@
   import Icon from "./Icon.svelte";
 
   // A photo, or a quiet placeholder when there isn't one.
-  let { src, size = 28, radius = 4, icon = false }: { src: string | null; size?: number; radius?: number; icon?: boolean } =
-    $props();
+  let {
+    src,
+    size = 28,
+    radius = 4,
+    icon = false,
+    hero,
+  }: {
+    src: string | null;
+    size?: number;
+    radius?: number;
+    icon?: boolean;
+    /** Marks the photo as the one that moves to the item's page (see motion.ts). */
+    hero?: boolean;
+  } = $props();
 </script>
 
-<span class="thumb" style:width="{size}px" style:height="{size}px" style:border-radius="{radius}px">
+<span
+  class="thumb"
+  style:width="{size}px"
+  style:height="{size}px"
+  style:border-radius="{radius}px"
+  data-hero={hero ? "photo" : undefined}
+>
   {#if src}
     <img src={api.fileUrl(src)} alt="" loading="lazy" />
   {:else if icon}
