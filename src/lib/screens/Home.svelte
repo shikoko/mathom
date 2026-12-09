@@ -3,7 +3,16 @@
   import { cubicOut } from "svelte/easing";
   import { fade, scale } from "svelte/transition";
   import { board } from "../board.svelte";
-  import { api, type ItemSummary, type Overview, type Place, type PlanInput, type Point, type Rect } from "../api";
+  import {
+    api,
+    type HomeStats,
+    type ItemSummary,
+    type Overview,
+    type Place,
+    type PlanInput,
+    type Point,
+    type Rect,
+  } from "../api";
   import { app } from "../app.svelte";
   import House, { type HousePin } from "../components/House.svelte";
   import FirstRun from "../components/FirstRun.svelte";
@@ -44,11 +53,21 @@
     type Widget,
     type WidgetKind,
   } from "../widgets";
+  import ByRoom from "../widgets/ByRoom.svelte";
+  import Gaps from "../widgets/Gaps.svelte";
+  import Heatmap from "../widgets/Heatmap.svelte";
+  import Insurance from "../widgets/Insurance.svelte";
+  import Rediscover from "../widgets/Rediscover.svelte";
+  import Warranties from "../widgets/Warranties.svelte";
 
   const PILLS = 8;
   const mac = navigator.platform.toLowerCase().includes("mac");
 
   let overview = $state<Overview | null>(null);
+  /** What the widgets show, worked out from the whole library. */
+  let stats = $state<HomeStats | null>(null);
+  /** A room a widget points at, lifted on the house while it does. */
+  let pointed = $state<string | null>(null);
   let places = $state<Place[]>([]);
   let roomItems = $state<ItemSummary[]>([]);
   let editing = $state(false);
@@ -251,9 +270,10 @@
 
   $effect(() => {
     void app.version;
-    Promise.all([api.overview(), api.places()]).then(([o, p]) => {
+    Promise.all([api.overview(), api.places(), api.homeStats()]).then(([o, p, s]) => {
       overview = o;
       places = p;
+      stats = s;
       drawn();
     }, app.fail);
   });
@@ -939,7 +959,7 @@
         {:else if rooms.length || editing}
           <House
             {rooms}
-            raised={focus ? [focus] : []}
+            raised={focus ? [focus] : pointed ? [pointed] : []}
             {pins}
             labels="all"
             {focus}
@@ -1092,6 +1112,18 @@
         <p class="none">Things you add show up here.</p>
       {/each}
     </div>
+  {:else if kind === "warranties"}
+    <Warranties {stats} {places} {box} />
+  {:else if kind === "rediscover"}
+    <Rediscover {stats} {places} {box} />
+  {:else if kind === "byroom"}
+    <ByRoom {stats} {places} {box} onroom={(id) => (pointed = id)} />
+  {:else if kind === "heatmap"}
+    <Heatmap {stats} {places} {box} level={levelId} onroom={(id) => (pointed = id)} />
+  {:else if kind === "gaps"}
+    <Gaps {stats} {places} {box} />
+  {:else if kind === "insurance"}
+    <Insurance {stats} {places} {box} />
   {/if}
 {/snippet}
 

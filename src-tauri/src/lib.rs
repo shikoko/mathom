@@ -40,6 +40,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::overview,
+            commands::home_stats,
             commands::places,
             commands::create_place,
             commands::update_place,

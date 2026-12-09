@@ -8,8 +8,13 @@ import { boxAround, isSimple, polygonArea } from "../shape";
 import { words } from "../search-words";
 import { provider as providerInfo } from "../assistant/catalogue";
 import * as standIn from "./preview/scans";
+import receiptPhoto from "./preview/receipt.jpg";
+import { THINGS, WITH_RECEIPTS } from "./preview/things";
 import type {
   Api,
+  Gap,
+  GapKind,
+  HomeStats,
   AssistantSettings,
   Attachment,
   AttachmentKind,
@@ -134,6 +139,48 @@ class Library {
         updatedAt: created,
         photos: [],
         files: [],
+      });
+    });
+    this.addPreviewThings(ids, today);
+  }
+
+  /** A few things with photos, and receipts for some, so every widget has something to show. */
+  addPreviewThings(ids: Map<string, string>, today: Date) {
+    const day = (n: number) => isoDate(new Date(today.getFullYear(), today.getMonth(), today.getDate() + n));
+    const file = (itemId: string, kind: AttachmentKind, path: string, label: string | null): Attachment => ({
+      id: newId(),
+      itemId,
+      kind,
+      label,
+      fileName: kind === "photo" ? "photo.jpg" : "receipt.jpg",
+      path,
+      mime: "image/jpeg",
+      size: 40_000,
+      createdAt: now(),
+    });
+    for (const item of this.items.filter((i) => WITH_RECEIPTS.includes(i.name))) {
+      item.files.push(file(item.id, "file", receiptPhoto, "Receipt"));
+    }
+    THINGS.forEach((t, n) => {
+      const id = newId();
+      const created = new Date(Date.now() - t.added * 86_400_000 - n * 60_000).toISOString();
+      this.items.push({
+        id,
+        name: t.name,
+        placeId: ids.get(t.place) ?? null,
+        priceCents: t.price * 100,
+        currency: null,
+        purchasedOn: day(-t.bought),
+        purchasedFrom: null,
+        serial: null,
+        warrantyUntil: t.warranty == null ? null : day(t.warranty),
+        notes: null,
+        tags: t.tags,
+        fields: [],
+        createdAt: created,
+        updatedAt: created,
+        photos: [file(id, "photo", t.photo, null)],
+        files: t.receipt ? [file(id, "file", receiptPhoto, "Receipt")] : [],
       });
     });
   }
@@ -457,6 +504,66 @@ export const mockApi: Api = {
         .map((i) => lib.summary(i)),
       sample: lib.sample,
     };
+  },
+
+  async homeStats() {
+    const today = new Date();
+    const day = (n: number) => isoDate(new Date(today.getFullYear(), today.getMonth(), today.getDate() + n));
+    const value = (i: ItemRow) => (!i.currency || i.currency === lib.currency ? (i.priceCents ?? 0) : 0);
+    const receipt = (i: ItemRow) =>
+      i.files.some((f) => /^(receipt|invoice)$/i.test(f.label ?? "") || /receipt|invoice/i.test(f.fileName));
+    const roomOf = (i: ItemRow) => lib.path(i.placeId).find((c) => c.kind === "room")?.id ?? null;
+    const sum = (items: ItemRow[]) => items.reduce((s, i) => s + value(i), 0);
+    const newest = (items: ItemRow[]) =>
+      [...items]
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .slice(0, 3)
+        .map((i) => lib.summary(i));
+    const gap = (kind: GapKind, missing: ItemRow[]): Gap => ({ kind, missing: missing.length, some: newest(missing) });
+    // The same photos all day, a different few the next.
+    const shuffle = (id: string) => {
+      let h = 2166136261;
+      for (const ch of day(0) + id) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
+      return h;
+    };
+    const items = lib.items;
+    const stats: HomeStats = {
+      currency: lib.currency,
+      itemCount: items.length,
+      rooms: lib
+        .treeOrder()
+        .filter((id) => lib.row(id).kind === "room")
+        .map((id) => {
+          const inside = items.filter((i) => roomOf(i) === id);
+          return {
+            id,
+            count: inside.length,
+            valueCents: sum(inside),
+            withoutPhoto: inside.filter((i) => i.photos.length === 0).length,
+          };
+        }),
+      warranties: items
+        .filter((i) => i.warrantyUntil && i.warrantyUntil >= day(-90) && i.warrantyUntil <= day(365))
+        .sort((a, b) => a.warrantyUntil!.localeCompare(b.warrantyUntil!) || lib.byName(a, b))
+        .map((i) => lib.summary(i)),
+      photos: items
+        .filter((i) => i.photos.length > 0)
+        .sort((a, b) => shuffle(a.id) - shuffle(b.id))
+        .slice(0, 24)
+        .map((i) => lib.summary(i)),
+      gaps: [
+        gap("photo", items.filter((i) => i.photos.length === 0)),
+        gap("receipt", items.filter((i) => !receipt(i))),
+        gap("price", items.filter((i) => i.priceCents === null)),
+        gap("place", items.filter((i) => !i.placeId)),
+      ],
+      value: {
+        totalCents: sum(items),
+        withReceiptCents: sum(items.filter(receipt)),
+        underWarrantyCents: sum(items.filter((i) => i.warrantyUntil && i.warrantyUntil >= day(0))),
+      },
+    };
+    return stats;
   },
 
   async places() {

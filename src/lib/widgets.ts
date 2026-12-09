@@ -6,7 +6,24 @@
 export const COLS = 12;
 export const ROWS = 8;
 
-export type WidgetKind = "house" | "totals" | "items" | "value" | "rooms" | "ending" | "recent";
+export type WidgetKind =
+  | "house"
+  | "totals"
+  | "items"
+  | "value"
+  | "rooms"
+  | "ending"
+  | "recent"
+  | "warranties"
+  | "rediscover"
+  | "byroom"
+  | "heatmap"
+  | "gaps"
+  | "insurance";
+
+/** The gallery's sections, in the order it shows them. */
+export const GROUPS = ["Home", "Things", "Dates", "Money", "To do"] as const;
+export type WidgetGroup = (typeof GROUPS)[number];
 
 /** A spot on the grid, in cells. */
 export interface Cells {
@@ -23,17 +40,19 @@ export interface Widget extends Cells {
 export interface WidgetSpec {
   name: string;
   about: string;
+  group: WidgetGroup;
   /** The size it's added at. */
   size: { w: number; h: number };
   min: { w: number; h: number };
   max: { w: number; h: number };
 }
 
-/** In the order the gallery shows them. */
+/** In the order the gallery shows them, section by section. */
 export const WIDGETS: Record<WidgetKind, WidgetSpec> = {
   house: {
     name: "House",
     about: "Your home's plan, a level at a time.",
+    group: "Home",
     size: { w: 9, h: 8 },
     min: { w: 4, h: 3 },
     max: { w: COLS, h: ROWS },
@@ -41,6 +60,7 @@ export const WIDGETS: Record<WidgetKind, WidgetSpec> = {
   totals: {
     name: "Totals",
     about: "How many things you own, what they're worth, and how many rooms hold them.",
+    group: "Things",
     size: { w: 3, h: 2 },
     min: { w: 2, h: 1 },
     max: { w: 6, h: 3 },
@@ -48,6 +68,7 @@ export const WIDGETS: Record<WidgetKind, WidgetSpec> = {
   ending: {
     name: "Ending soon",
     about: "Warranties that run out in the next 90 days.",
+    group: "Dates",
     size: { w: 3, h: 3 },
     min: { w: 2, h: 2 },
     max: { w: 6, h: ROWS },
@@ -55,6 +76,7 @@ export const WIDGETS: Record<WidgetKind, WidgetSpec> = {
   recent: {
     name: "Recently added",
     about: "The last things you added.",
+    group: "Things",
     size: { w: 3, h: 3 },
     min: { w: 2, h: 2 },
     max: { w: 6, h: ROWS },
@@ -62,6 +84,7 @@ export const WIDGETS: Record<WidgetKind, WidgetSpec> = {
   items: {
     name: "Items",
     about: "How many things you own.",
+    group: "Things",
     size: { w: 2, h: 1 },
     min: { w: 1, h: 1 },
     max: { w: 3, h: 2 },
@@ -69,6 +92,7 @@ export const WIDGETS: Record<WidgetKind, WidgetSpec> = {
   value: {
     name: "Total value",
     about: "What everything you own cost, all together.",
+    group: "Money",
     size: { w: 2, h: 1 },
     min: { w: 2, h: 1 },
     max: { w: 3, h: 2 },
@@ -76,9 +100,58 @@ export const WIDGETS: Record<WidgetKind, WidgetSpec> = {
   rooms: {
     name: "Rooms",
     about: "How many rooms your home has.",
+    group: "Home",
     size: { w: 2, h: 1 },
     min: { w: 1, h: 1 },
     max: { w: 3, h: 2 },
+  },
+  warranties: {
+    name: "Warranties ahead",
+    about: "Every warranty that ends in the year ahead, on a line from today.",
+    group: "Dates",
+    size: { w: 6, h: 2 },
+    min: { w: 4, h: 2 },
+    max: { w: COLS, h: 4 },
+  },
+  rediscover: {
+    name: "Rediscover",
+    about: "Your things with a photo, one at a time, and a new handful every day.",
+    group: "Things",
+    size: { w: 3, h: 3 },
+    min: { w: 2, h: 2 },
+    max: { w: 6, h: 6 },
+  },
+  byroom: {
+    name: "Value by room",
+    about: "What the things in each room cost. Point at a room to find it on the house.",
+    group: "Home",
+    size: { w: 3, h: 3 },
+    min: { w: 3, h: 2 },
+    max: { w: 6, h: ROWS },
+  },
+  heatmap: {
+    name: "Room heatmap",
+    about: "The plan of a level, each room lit by how many things it holds, what they cost, or how many lack a photo.",
+    group: "Home",
+    size: { w: 4, h: 3 },
+    min: { w: 3, h: 2 },
+    max: { w: 8, h: 6 },
+  },
+  gaps: {
+    name: "Fill the gaps",
+    about: "How many things have a photo, a receipt, a price and a place, and what to add next.",
+    group: "To do",
+    size: { w: 3, h: 3 },
+    min: { w: 3, h: 2 },
+    max: { w: 6, h: 4 },
+  },
+  insurance: {
+    name: "For insurance",
+    about: "What it would cost to replace everything, and how much of it receipts could prove.",
+    group: "Money",
+    size: { w: 3, h: 2 },
+    min: { w: 3, h: 2 },
+    max: { w: 6, h: 3 },
   },
 };
 

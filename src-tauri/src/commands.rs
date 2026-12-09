@@ -5,8 +5,8 @@ use std::path::PathBuf;
 
 use chrono::{Local, NaiveDate};
 use mathom_core::{
-    AttachmentKind, Error, Item, ItemFilter, ItemInput, ItemSummary, NewPlace, Overview, Place,
-    PlaceChanges, PlanInput, SearchResults, Store,
+    AttachmentKind, Error, HomeStats, Item, ItemFilter, ItemInput, ItemSummary, NewPlace, Overview,
+    Place, PlaceChanges, PlanInput, SearchResults, Store,
 };
 use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
@@ -32,6 +32,11 @@ pub(crate) fn with<T>(
 #[tauri::command]
 pub async fn overview(state: State<'_, AppState>) -> Result<Overview> {
     with(&state, |s| s.overview(today()))
+}
+
+#[tauri::command]
+pub async fn home_stats(state: State<'_, AppState>) -> Result<HomeStats> {
+    with(&state, |s| s.home_stats(today()))
 }
 
 #[tauri::command]
