@@ -5,6 +5,7 @@ mod look;
 #[cfg(windows)]
 mod snap;
 mod updates;
+mod vault;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -21,6 +22,9 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(updates::Pending::default())
+        .manage(vault::VaultState::default())
+        // Photos and files in the vault, decrypted while it's open.
+        .register_uri_scheme_protocol("vault", vault::serve)
         .setup(|app| {
             let data_dir = data_dir(app)?;
             let mut store = Store::open(&data_dir)?;
@@ -39,6 +43,9 @@ pub fn run() {
             let look = look::LookFile::new(&data_dir);
             frame::open_main(app, look.saved())?;
             app.manage(look);
+            // Copies left by a vault that wasn't locked (a crash, a power cut).
+            vault::clear_opened_copies();
+            vault::watch(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -85,12 +92,36 @@ pub fn run() {
             updates::check_for_update,
             updates::download_update,
             updates::restart_to_update,
+            vault::vault_status,
+            vault::create_vault,
+            vault::unlock_vault,
+            vault::unlock_vault_with_device,
+            vault::lock_vault,
+            vault::touch_vault,
+            vault::vault_items,
+            vault::vault_item,
+            vault::vault_search,
+            vault::vault_places,
+            vault::create_vault_item,
+            vault::update_vault_item,
+            vault::delete_vault_item,
+            vault::add_vault_attachments,
+            vault::remove_vault_attachment,
+            vault::open_vault_attachment,
+            vault::move_into_vault,
+            vault::move_out_of_vault,
+            vault::set_vault_passphrase,
+            vault::renew_vault_recovery_key,
+            vault::set_vault_device,
+            vault::set_vault_settings,
+            vault::delete_vault,
         ])
         .build(tauri::generate_context!())
         .expect("error while running Mathom")
         .run(|app, event| {
             // A downloaded update that wasn't restarted for is installed as MATHOM quits.
             if let tauri::RunEvent::Exit = event {
+                vault::lock(app);
                 updates::install_on_quit(app);
             }
         });
