@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { morphFrames, motionFor, movesAroundSearch, type Shot } from "./motion";
+import { type BarShot, morphFrames, motionFor, movesAroundSearch, searchBoxMove, type Shot } from "./motion";
 import type { Route } from "./router.svelte";
 
 const home: Route = { name: "home" };
@@ -109,5 +109,41 @@ describe("morphFrames", () => {
       expect(at.width).toBeCloseTo(search.body.width, 1);
       expect(at.height).toBeCloseTo(search.body.height, 1);
     }
+  });
+});
+
+describe("searchBoxMove", () => {
+  const box = (x: number, width: number) => ({ x, y: 20, width, height: 40 });
+  // Home: Settings at 852, the pill 8 to its right. Settings: the button has
+  // slid to 1133, where the pill and Add item were, beside the close button.
+  const home: BarShot = { box: box(900, 260), pill: true, beside: box(852, 40) };
+  const settings: BarShot = { box: null, pill: false, beside: box(1133, 40) };
+  const search: BarShot = { box: box(300, 520), pill: false, beside: box(1133, 40) };
+
+  it("leaves a search box both screens have, or neither, to app.css", () => {
+    expect(searchBoxMove(home, home)).toBeNull();
+    expect(searchBoxMove(home, search)).toBeNull();
+    expect(searchBoxMove(settings, settings)).toBeNull();
+  });
+
+  it("shuts the pill where its left end meets the button that slid into its place", () => {
+    expect(searchBoxMove(home, settings)).toEqual({ pill: "shut", open: home.box, shutAt: 1133 + 40 + 8 });
+  });
+
+  it("opens it again from there, the other way", () => {
+    expect(searchBoxMove(settings, home)).toEqual({ pill: "open", open: home.box, shutAt: 1133 + 40 + 8 });
+  });
+
+  it("keeps the gap to the button on every frame, both moving the same way", () => {
+    const move = searchBoxMove(home, settings);
+    if (!move || typeof move === "string") throw new Error("expected the pill to move");
+    // The pill's left end moves exactly as far as the button.
+    expect(move.shutAt - move.open.x).toBe(settings.beside!.x - home.beside!.x);
+  });
+
+  it("fades the box on Search, or a pill with nothing beside it", () => {
+    expect(searchBoxMove(search, settings)).toBe("out");
+    expect(searchBoxMove(settings, search)).toBe("in");
+    expect(searchBoxMove({ ...home, beside: null }, settings)).toBe("out");
   });
 });

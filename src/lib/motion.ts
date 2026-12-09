@@ -113,7 +113,7 @@ function shoot(): Shot | null {
  * it, and the two pictures inside it are moved and scaled so that their
  * floors line up all the way.
  */
-function morphHouse(from: Shot, to: Shot) {
+function morphHouse(from: Shot, to: Shot): Animation[] {
   const root = document.documentElement;
   for (const animation of document.getAnimations()) {
     const effect = animation.effect as KeyframeEffect | null;
@@ -122,14 +122,94 @@ function morphHouse(from: Shot, to: Shot) {
   const frames = morphFrames(from, to);
   const timing = { duration: HOUSE_MS, easing: HOUSE_EASING, fill: "both" } as const;
   const size = { width: `${from.box.width}px`, height: `${from.box.height}px`, transformOrigin: "0 0" };
-  root.animate(
-    frames.old.map((transform) => ({ ...size, transform })),
-    { ...timing, pseudoElement: "::view-transition-old(house)" },
-  );
-  root.animate(
-    frames.new.map((transform) => ({ transformOrigin: "0 0", transform })),
-    { ...timing, pseudoElement: "::view-transition-new(house)" },
-  );
+  return [
+    root.animate(
+      frames.old.map((transform) => ({ ...size, transform })),
+      { ...timing, pseudoElement: "::view-transition-old(house)" },
+    ),
+    root.animate(
+      frames.new.map((transform) => ({ transformOrigin: "0 0", transform })),
+      { ...timing, pseudoElement: "::view-transition-new(house)" },
+    ),
+  ];
+}
+
+// The search box: the "Where did I put…" pill in the top bar (data-morph
+// "pill") or the box on Search ("search-box"). The pill steps back for a
+// screen's close button, like Settings', and the buttons beside it slide into
+// its place.
+
+/**
+ * The search box on one screen, if it has one, and the button the pill sits
+ * beside (Settings), whose edge the pill follows when it comes or goes.
+ */
+export interface BarShot {
+  box: Box | null;
+  pill: boolean;
+  beside: Box | null;
+}
+
+/**
+ * How the search box moves when only one of the two screens has it. The pill
+ * shuts or opens from its left end, which keeps the same gap to the button
+ * beside it on every frame (app.css moves both on one clock), so the buttons
+ * sliding into its place push it shut, and pull it open again going back,
+ * with nothing crossing anything: `open` is where the pill is, and `shutAt`
+ * where its left end meets its right end. The box on Search, or a pill with
+ * nothing beside it, fades with its screen. When both screens have it, or
+ * neither, app.css moves it.
+ */
+export function searchBoxMove(from: BarShot, to: BarShot): { pill: "shut" | "open"; open: Box; shutAt: number } | "out" | "in" | null {
+  if (!from.box === !to.box) return null;
+  const shown = (from.box ? from : to) as BarShot & { box: Box };
+  const other = from.box ? to : from;
+  if (!shown.pill || !shown.beside || !other.beside) return from.box ? "out" : "in";
+  const gap = shown.box.x - (shown.beside.x + shown.beside.width);
+  return { pill: from.box ? "shut" : "open", open: shown.box, shutAt: other.beside.x + other.beside.width + gap };
+}
+
+function boxOf(el: Element | null): Box | null {
+  if (!el) return null;
+  const { x, y, width, height } = el.getBoundingClientRect();
+  return { x, y, width, height };
+}
+
+/** The search box and the pill's neighbour on screen now. */
+function shootBar(): BarShot {
+  const box = document.querySelector('[data-morph="pill"], [data-morph="search-box"]');
+  return {
+    box: boxOf(box),
+    pill: box?.getAttribute("data-morph") === "pill",
+    beside: boxOf(document.querySelector('[data-morph="beside-pill"]')),
+  };
+}
+
+const PILL_PROPS = ["--pill-open", "--pill-width", "--pill-shut"];
+
+/**
+ * Tells app.css how the search box moves, when only one screen has it (see
+ * searchBoxMove). Set before the transition starts, so that it moves on the
+ * same clock as the buttons beside it.
+ */
+function moveSearchBox(from: BarShot, to: BarShot) {
+  const move = searchBoxMove(from, to);
+  const root = document.documentElement;
+  if (!move) return;
+  if (typeof move === "string") {
+    root.dataset.searchBox = move;
+    return;
+  }
+  root.dataset.searchBox = move.pill;
+  const at = (x: number) => `translate(${x.toFixed(2)}px, ${move.open.y.toFixed(2)}px)`;
+  root.style.setProperty("--pill-open", at(move.open.x));
+  root.style.setProperty("--pill-width", `${move.open.width.toFixed(2)}px`);
+  root.style.setProperty("--pill-shut", at(move.shutAt));
+}
+
+function stopSearchBox() {
+  const root = document.documentElement;
+  delete root.dataset.searchBox;
+  for (const prop of PILL_PROPS) root.style.removeProperty(prop);
 }
 
 // What a screen is about, marked with data-hero="name" or "photo": an
@@ -227,9 +307,14 @@ export function withTransition(change: () => void, screen?: { from: Route; href:
   }
   tapped = null;
   const before = screen ? null : shoot();
+  stopSearchBox();
+  const bar = shootBar();
+  // The house's own animations, put away with the transition.
+  const added: Animation[] = [];
   const transition = document.startViewTransition(async () => {
     clearHeroes();
     await drawnSignal(change);
+    if (run === runs) moveSearchBox(bar, shootBar());
     if (screen) {
       const back = linkHeroes(screen.href);
       nameHeroes(back.size ? back : pageHeroes());
@@ -238,14 +323,17 @@ export function withTransition(change: () => void, screen?: { from: Route; href:
   transition.ready.then(
     () => {
       const after = before ? shoot() : null;
-      if (before && after) morphHouse(before, after);
+      if (before && after) added.push(...morphHouse(before, after));
     },
     // A transition the webview skips still changes the screen; nothing to report.
     () => {},
   );
   const done = () => {
+    // They hold their last frame, and would pile up.
+    for (const animation of added) animation.cancel();
     if (run !== runs) return;
     clearHeroes();
+    stopSearchBox();
     delete root.dataset.motion;
     delete root.dataset.leaving;
   };

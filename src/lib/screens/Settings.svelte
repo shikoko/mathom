@@ -10,6 +10,7 @@
   import Corners from "../components/Corners.svelte";
   import Icon from "../components/Icon.svelte";
   import { ago } from "../format";
+  import { drawn } from "../motion";
   import { os, words } from "../platform";
   import { go, paths, router } from "../router.svelte";
   import { THEMES, theme, themeName } from "../theme.svelte";
@@ -78,9 +79,11 @@
     return () => clearInterval(timer);
   });
 
-  // Once, as Settings opens.
+  // Once, as Settings opens. Everything else it shows is at hand, so the
+  // change of screen goes on as soon as the assistant's settings are in.
   onMount(() => {
-    if (!assistant.settings) assistant.load().catch(() => {});
+    if (assistant.settings) drawn();
+    else assistant.load().then(drawn, drawn);
     if (updates.supported && !updates.checking && (updates.checkedAt === null || Date.now() - updates.checkedAt > STALE)) {
       void updates.check();
     }

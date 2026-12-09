@@ -53,6 +53,7 @@
     <a
       href={paths.settings()}
       class="btn icon settings"
+      data-morph="beside-pill"
       title="Settings"
       aria-label="Settings"
       aria-current={router.current.name === "settings" || router.current.name === "theme" ? "page" : undefined}
@@ -65,6 +66,7 @@
       <a
         href={paths.search()}
         class="find"
+        data-morph="pill"
         title="Search (/ or {shortcut(['mod', 'K'])})"
         aria-keyshortcuts="/ {ariaShortcut(['mod', 'K'])}"
       >
