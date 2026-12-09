@@ -15,6 +15,7 @@ import {
   guidesFor,
   layoutPins,
   layoutRooms,
+  layoutZones,
   linedUp,
   magnet,
   mergeGuides,
@@ -33,6 +34,9 @@ import {
   union,
   viewBox,
   wrapAngle,
+  zoneAt,
+  zoneFits,
+  zoneSpot,
 } from "./plan";
 import type { Place } from "./api/types";
 import { rectCorners } from "./shape";
@@ -46,6 +50,7 @@ function place(over: Partial<Place> & Pick<Place, "id" | "kind" | "name">): Plac
     pin: null,
     color: null,
     roomId: null,
+    zoneId: null,
     levelId: null,
     ancestors: [],
     itemCount: 0,
@@ -345,7 +350,7 @@ describe("layout", () => {
       place({ id: "f", kind: "furniture", name: "F", roomId: "r", pin: { x: 50, y: 50 } }),
       place({ id: "g", kind: "furniture", name: "G", roomId: "gone" }),
     ];
-    expect(layoutPins(places, layoutRooms(places))).toEqual([{ id: "f", roomId: "r", x: 50, y: 50 }]);
+    expect(layoutPins(places, layoutRooms(places))).toEqual([{ id: "f", roomId: "r", zoneId: null, x: 50, y: 50 }]);
   });
 
   it("finds the furniture a box is in", () => {
@@ -427,5 +432,51 @@ describe("snapping", () => {
       { ...g, from: 0, to: 120 },
       { ...g, from: 200, to: 220 },
     ]);
+  });
+});
+
+describe("zones", () => {
+  const room = { x: 0, y: 0, w: 280, h: 220 };
+
+  it("finds a spot for a new zone: half the room, then the other half", () => {
+    const first = zoneSpot(room, []);
+    expect(first).toEqual({ x: 0, y: 0, w: 140, h: 220 });
+    const second = zoneSpot(room, [first!]);
+    expect(second).toEqual({ x: 140, y: 0, w: 140, h: 220 });
+    expect(zoneSpot(room, [first!, second!])).toBeNull();
+  });
+
+  it("keeps zones on their room's floor, notches included", () => {
+    const L = {
+      rect: room,
+      outline: [
+        { x: 0, y: 0 },
+        { x: 200, y: 0 },
+        { x: 200, y: 80 },
+        { x: 280, y: 80 },
+        { x: 280, y: 220 },
+        { x: 0, y: 220 },
+      ],
+    };
+    expect(zoneFits({ x: 0, y: 0, w: 200, h: 220 }, L)).toBe(true);
+    expect(zoneFits({ x: 180, y: 0, w: 100, h: 100 }, L)).toBe(false);
+    expect(zoneSpot(L, [])).toEqual({ x: 0, y: 0, w: 140, h: 220 });
+  });
+
+  it("lays zones out on their rooms and finds the one a point is in", () => {
+    const places = [
+      place({ id: "r", kind: "room", name: "Open plan", rect: room }),
+      place({ id: "z", kind: "zone", name: "Kitchen", parentId: "r", rect: { x: 140, y: 0, w: 140, h: 220 } }),
+      place({ id: "u", kind: "zone", name: "Not drawn yet", parentId: "r" }),
+      place({ id: "f", kind: "furniture", name: "Fridge", parentId: "z", roomId: "r", zoneId: "z" }),
+    ];
+    const rooms = layoutRooms(places);
+    const zones = layoutZones(places, rooms);
+    expect(zones.map((z) => z.name)).toEqual(["Kitchen"]);
+    expect(zoneAt({ x: 200, y: 100 }, zones)?.id).toBe("z");
+    expect(zoneAt({ x: 20, y: 100 }, zones)).toBeNull();
+    // Furniture without a spot of its own stands in its zone.
+    const [fridge] = layoutPins(places, rooms, zones);
+    expect(fridge.x).toBeGreaterThanOrEqual(140);
   });
 });

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import { cubicOut } from "svelte/easing";
   import { fade, scale } from "svelte/transition";
   import { board } from "../board.svelte";
@@ -12,7 +13,18 @@
   import WidgetGallery from "../components/WidgetGallery.svelte";
   import { addedLabel, countdown, daysUntil, money, plural, roomName, withinRoom } from "../format";
   import { drawn } from "../motion";
-  import { clampToRoom, collides, cornersOf, freeSpot, layoutPins, layoutRooms, levelsOf } from "../plan";
+  import {
+    clampToRoom,
+    collides,
+    cornersOf,
+    freeSpot,
+    layoutPins,
+    layoutRooms,
+    layoutZones,
+    levelsOf,
+    zoneAt,
+    zoneSpot,
+  } from "../plan";
   import { translate } from "../shape";
   import { paths } from "../router.svelte";
   import {
@@ -255,9 +267,15 @@
   });
   const levelId = $derived(level?.id ?? null);
   const rooms = $derived(layoutRooms(places, levelId));
+  const zones = $derived(layoutZones(places, rooms));
   const focus = $derived(!editing && rooms.some((r) => r.id === app.homeRoom) ? app.homeRoom : null);
   const room = $derived(places.find((p) => p.id === focus) ?? null);
-  const picked = $derived(editing ? (places.find((p) => p.id === selected && p.kind === "room") ?? null) : null);
+  /** The room or zone selected in the editor. */
+  const picked = $derived(
+    editing ? (places.find((p) => p.id === selected && (p.kind === "room" || p.kind === "zone")) ?? null) : null,
+  );
+  /** The room it is, or is in: where Add zone puts a zone. */
+  const pickedRoom = $derived(picked?.kind === "zone" ? (places.find((p) => p.id === picked.parentId) ?? null) : picked);
 
   let latest = 0;
   $effect(() => {
@@ -274,7 +292,7 @@
   });
 
   const pins = $derived<HousePin[]>(
-    layoutPins(places, rooms).flatMap((pin) => {
+    layoutPins(places, rooms, zones).flatMap((pin) => {
       const place = places.find((p) => p.id === pin.id);
       if (!place || (!editing && place.totalCount === 0)) return [];
       return [{ ...pin, on: pin.roomId === focus, name: place.name, href: paths.items(place.id) }];
@@ -351,20 +369,30 @@
   // Nothing waits behind the screen once it's gone.
   $effect(() => () => [...pending.keys()].forEach(flush));
 
+  /** A room or zone moved or reshaped on the plan. */
   function moveRoom(id: string, rect: Rect, outline: Point[] | null) {
     const place = places.find((p) => p.id === id);
-    const room = rooms.find((r) => r.id === id);
-    if (!place || !room) return;
+    const area = rooms.find((r) => r.id === id) ?? zones.find((z) => z.id === id);
+    if (!place || !area) return;
     place.rect = rect;
     place.outline = outline;
     save(id, { rect, outline });
-    // Furniture moves with its room, and stays inside it when it's reshaped.
-    const [before, after] = [cornersOf(room), cornersOf({ rect, outline })];
+    // Furniture moves with its room or zone, and stays inside it when it's
+    // reshaped. A room's zones move with it.
+    const [before, after] = [cornersOf(area), cornersOf({ rect, outline })];
     const [dx, dy] = [after[0].x - before[0].x, after[0].y - before[0].y];
     const moved =
       before.length === after.length &&
       before.every((p, i) => Math.abs(after[i].x - p.x - dx) < 1e-9 && Math.abs(after[i].y - p.y - dy) < 1e-9);
-    for (const piece of places.filter((p) => p.kind === "furniture" && p.roomId === id && p.pin)) {
+    if (moved && place.kind === "room") {
+      for (const zone of places.filter((p) => p.kind === "zone" && p.parentId === id && p.rect)) {
+        zone.rect = { ...zone.rect!, x: zone.rect!.x + dx, y: zone.rect!.y + dy };
+        zone.outline = zone.outline ? translate(zone.outline, dx, dy) : null;
+        save(zone.id, { rect: zone.rect, outline: zone.outline });
+      }
+    }
+    const inside = place.kind === "zone" ? (p: Place) => p.zoneId === id : (p: Place) => p.roomId === id;
+    for (const piece of places.filter((p) => p.kind === "furniture" && inside(p) && p.pin)) {
       const pin = moved ? { x: piece.pin!.x + dx, y: piece.pin!.y + dy } : clampToRoom(piece.pin!, { rect, outline });
       if (pin.x !== piece.pin!.x || pin.y !== piece.pin!.y) {
         piece.pin = pin;
@@ -373,12 +401,56 @@
     }
   }
 
-  function movePin(id: string, pin: Point) {
+  /** Furniture dragged on the plan: dropped in a zone, it goes in that zone; outside them, in the room. */
+  async function movePin(id: string, pin: Point) {
     const place = places.find((p) => p.id === id);
     if (!place) return;
     place.pin = pin;
     save(id, { pin });
+    const home = zoneAt(pin, zones.filter((z) => z.roomId === place.roomId))?.id ?? place.roomId;
+    if (home && home !== place.parentId) {
+      flush(id);
+      if (await attempt(() => api.updatePlace(id, { parentId: home }))) app.changed();
+    }
   }
+
+  /** A new zone in the picked room, on a free part of its floor, named for you to rename. */
+  async function addZone() {
+    const room = pickedRoom;
+    const shape = rooms.find((r) => r.id === room?.id);
+    if (!room || !shape) return;
+    const taken = zones.filter((z) => z.roomId === room.id);
+    const rect = zoneSpot(shape, taken);
+    if (!rect) {
+      app.fail(`${room.name} has no floor left for another zone. Make its zones smaller first.`);
+      return;
+    }
+    const added = await attempt(async () => {
+      const zone = await api.createPlace({ parentId: room.id, kind: "zone", name: `Zone ${taken.length + 1}` });
+      return api.setPlan(zone.id, { rect });
+    });
+    if (!added) return;
+    // Furniture already standing there goes into the zone.
+    const zone = { id: added.id, name: added.name, roomId: room.id, rect };
+    for (const piece of places.filter((p) => p.kind === "furniture" && p.parentId === room.id && p.pin)) {
+      if (zoneAt(piece.pin!, [zone])) await attempt(() => api.updatePlace(piece.id, { parentId: zone.id }));
+    }
+    selected = added.id;
+    naming = added.id;
+    app.changed();
+  }
+
+  // A new zone is named straight away, once the plan has it and its name
+  // field is showing.
+  let naming = $state<string | null>(null);
+  $effect(() => {
+    if (!naming || picked?.id !== naming || !nameField) return;
+    naming = null;
+    void tick().then(() => {
+      nameField?.focus();
+      nameField?.select();
+    });
+  });
 
   async function attempt<T>(work: () => Promise<T>): Promise<T | undefined> {
     try {
@@ -438,8 +510,15 @@
       const from = place.rect;
       if (from && collides({ rect: from, outline: place.outline }, there)) {
         const rect = freeSpot(there, { w: from.w, h: from.h });
-        const outline = place.outline ? translate(place.outline, rect.x - from.x, rect.y - from.y) : null;
+        const [dx, dy] = [rect.x - from.x, rect.y - from.y];
+        const outline = place.outline ? translate(place.outline, dx, dy) : null;
         await api.setPlan(place.id, { rect, outline });
+        for (const zone of places.filter((p) => p.kind === "zone" && p.parentId === place.id && p.rect)) {
+          await api.setPlan(zone.id, {
+            rect: { ...zone.rect!, x: zone.rect!.x + dx, y: zone.rect!.y + dy },
+            outline: zone.outline ? translate(zone.outline, dx, dy) : null,
+          });
+        }
         for (const piece of places.filter((p) => p.kind === "furniture" && p.roomId === place.id && p.pin)) {
           await api.setPlan(piece.id, { pin: { x: piece.pin!.x + rect.x - from.x, y: piece.pin!.y + rect.y - from.y } });
         }
@@ -456,7 +535,8 @@
     // Deleting answers with nothing, so say when it worked.
     if (!(await attempt(async () => (await api.deletePlace(place.id), true)))) return;
     if (place.kind === "level") app.homeLevel = null;
-    selected = null;
+    // What was in a zone is back in its room, which stays picked.
+    selected = place.kind === "zone" ? place.parentId : null;
     app.changed();
   }
 
@@ -499,8 +579,8 @@
 
   /**
    * Keys on Home: E opens the plan editor, Page Up and Page Down change level.
-   * In the editor N adds a room, Enter renames the selected one, Delete
-   * removes it and Ctrl+Enter is done. Escape steps back out of whatever is
+   * In the editor N adds a room, Z a zone to the selected room, Enter renames
+   * the selected room or zone, Delete removes it and Ctrl+Enter is done. Escape steps back out of whatever is
    * open. The arrow keys that move rooms are the house's (see House.svelte).
    */
   function onkeydown(event: KeyboardEvent) {
@@ -521,6 +601,8 @@
       else handled = false;
     } else if (key === "n" && !event.shiftKey) {
       if (rooms.length > 0) startRoom();
+    } else if (key === "z" && !mod && !event.shiftKey && pickedRoom) {
+      void addZone();
     } else if (key === "Enter" && mod) stopEditing();
     else if ((key === "Enter" || key === "F2") && !mod && picked && !onControl) {
       nameField?.focus();
@@ -542,7 +624,8 @@
     } else if (board.arranging) {
       board.arranging = false;
     } else if (editing) {
-      if (selected) selected = null;
+      if (picked?.kind === "zone") selected = picked.parentId;
+      else if (selected) selected = null;
       else stopEditing();
     } else if (focus) {
       app.homeRoom = null;
@@ -662,7 +745,7 @@
                 class="field"
                 bind:this={nameField}
                 value={picked.name}
-                aria-label="Room name"
+                aria-label={picked.kind === "zone" ? "Zone name" : "Room name"}
                 onchange={(e) => rename(picked, e.currentTarget.value)}
                 onkeydown={(e) =>
                   keys(
@@ -674,8 +757,10 @@
                     },
                   )}
               />
-              <RoomColour color={picked.color} onchange={(color) => recolor(picked, color)} />
-              {#if levels.length > 1}
+              {#if picked.kind === "room"}
+                <RoomColour color={picked.color} onchange={(color) => recolor(picked, color)} />
+              {/if}
+              {#if levels.length > 1 && picked.kind === "room"}
                 <select
                   class="field"
                   value={picked.levelId}
@@ -695,6 +780,10 @@
                 onclick={() => remove(picked)}
               >
                 <Icon name="trash" />
+              </button>
+              <!-- An open-plan room is split into zones, like its kitchen and living area. -->
+              <button class="btn" title="Add a zone to {pickedRoom?.name} (Z)" aria-keyshortcuts="Z" onclick={addZone}>
+                <Icon name="plus" />Add zone
               </button>
             </div>
           {/key}
@@ -727,10 +816,11 @@
       <div class="hints">
         <p class="hint">
           Drag a room to move it, a wall to resize it and a corner anywhere; Shift keeps walls square. Double-click a
-          wall to add a corner. Rooms can share walls but not overlap.
+          wall to add a corner. Click a picked room again to pick its zones.
         </p>
         <p class="keys mono" aria-label="Keyboard shortcuts">
           <span><kbd>N</kbd> new room</span>
+          {#if pickedRoom && corner === null}<span><kbd>Z</kbd> new zone</span>{/if}
           {#if picked && corner !== null}
             <span><kbd>←↑→↓</kbd> move corner</span>
             <span><kbd>Shift</kbd><kbd>←↑→↓</kbd> keep square</span>
@@ -742,7 +832,10 @@
             <span><kbd>Del</kbd> delete</span>
           {/if}
           {#if levels.length > 1}<span><kbd>PgUp</kbd><kbd>PgDn</kbd> level</span>{/if}
-          <span><kbd>Esc</kbd> {picked && corner !== null ? "let go" : picked ? "deselect" : "done"}</span>
+          <span
+            ><kbd>Esc</kbd>
+            {picked && corner !== null ? "let go" : picked?.kind === "zone" ? "back to room" : picked ? "deselect" : "done"}</span
+          >
         </p>
       </div>
     {:else if board.arranging}
@@ -794,6 +887,7 @@
             {editing}
             {selected}
             onselect={(id) => (selected = id)}
+            {zones}
             onmove={moveRoom}
             onpinmove={movePin}
             {spare}

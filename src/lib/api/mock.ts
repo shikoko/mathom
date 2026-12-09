@@ -66,9 +66,13 @@ function fits(kind: PlaceKind, parent: PlaceKind | null): boolean {
   if (kind === "home") return parent === null;
   if (kind === "level") return parent === "home";
   if (kind === "room") return parent === "home" || parent === "level";
-  if (kind === "furniture") return parent === "room";
-  return parent === "room" || parent === "furniture" || parent === "container";
+  if (kind === "zone") return parent === "room";
+  if (kind === "furniture") return parent === "room" || parent === "zone";
+  return parent === "room" || parent === "zone" || parent === "furniture" || parent === "container";
 }
+
+/** Kinds drawn on the plan as an area: rooms on their level, zones in their room. */
+const drawn = (kind: PlaceKind) => kind === "room" || kind === "zone";
 
 class Library {
   places: PlaceRow[] = [];
@@ -185,11 +189,12 @@ class Library {
       kind: row.kind,
       name: row.name,
       position: row.position,
-      rect: row.kind === "room" && x != null && y != null && w != null && h != null ? { x, y, w, h } : null,
-      outline: row.kind === "room" ? (row.outline ?? null) : null,
+      rect: drawn(row.kind) && x != null && y != null && w != null && h != null ? { x, y, w, h } : null,
+      outline: drawn(row.kind) ? (row.outline ?? null) : null,
       pin: row.kind === "furniture" && x != null && y != null ? { x, y } : null,
       color: row.kind === "room" ? (row.color ?? null) : null,
       roomId: path.find((c) => c.kind === "room")?.id ?? null,
+      zoneId: path.find((c) => c.kind === "zone")?.id ?? null,
       levelId: path.find((c) => c.kind === "level")?.id ?? null,
       ancestors: path.slice(0, -1),
       itemCount: this.items.filter((i) => i.placeId === id).length,
@@ -204,6 +209,7 @@ class Library {
       name: item.name,
       placeId: item.placeId,
       roomId: placePath.find((c) => c.kind === "room")?.id ?? null,
+      zoneId: placePath.find((c) => c.kind === "zone")?.id ?? null,
       levelId: placePath.find((c) => c.kind === "level")?.id ?? null,
       placePath,
       priceCents: item.priceCents,
@@ -484,20 +490,20 @@ export const mockApi: Api = {
 
   async setPlan(id, plan) {
     const row = lib.row(id);
-    if (row.kind === "room" && plan.outline) {
+    if (drawn(row.kind) && plan.outline) {
       const corners = plan.outline;
-      if (corners.length < 3) throw "A room needs at least three corners.";
+      if (corners.length < 3) throw `A ${row.kind} needs at least three corners.`;
       if (!corners.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y))) throw "Those corners aren't on the plan.";
-      if (!isSimple(corners)) throw "That room's walls cross each other.";
-      if (polygonArea(corners) < 100) throw "That room is too small to draw.";
+      if (!isSimple(corners)) throw `That ${row.kind}'s walls cross each other.`;
+      if (polygonArea(corners) < 100) throw `That ${row.kind} is too small to draw.`;
       const box = boxAround(corners);
       row.plan = [box.x, box.y, box.w, box.h];
       row.outline = corners.map((p) => ({ x: p.x, y: p.y }));
-    } else if (row.kind === "room") {
+    } else if (drawn(row.kind)) {
       const r = plan.rect;
-      if (!r) throw "A room needs a rectangle on the plan.";
+      if (!r) throw `A ${row.kind} needs a rectangle on the plan.`;
       if (![r.x, r.y, r.w, r.h].every(Number.isFinite) || r.w < 10 || r.h < 10) {
-        throw "That room is too small to draw.";
+        throw `That ${row.kind} is too small to draw.`;
       }
       row.plan = [r.x, r.y, r.w, r.h];
       row.outline = null;
@@ -524,6 +530,18 @@ export const mockApi: Api = {
   async deletePlace(id) {
     const row = lib.row(id);
     if (row.kind === "home") throw "Mathom needs at least one home.";
+    // A zone is only a part of its room: what's in it goes back to the room.
+    if (row.kind === "zone" && row.parentId) {
+      const room = row.parentId;
+      let position = Math.max(-1, ...lib.children(room).map((p) => p.position)) + 1;
+      for (const child of lib.children(id)) {
+        child.parentId = room;
+        child.position = position++;
+      }
+      for (const item of lib.items) if (item.placeId === id) item.placeId = room;
+      lib.places = lib.places.filter((p) => p.id !== id);
+      return;
+    }
     if (lib.children(id).length) throw `${row.name} still has places inside. Move or delete those first.`;
     if (lib.items.some((i) => i.placeId === id)) throw `${row.name} still has items in it. Move them first.`;
     lib.places = lib.places.filter((p) => p.id !== id);

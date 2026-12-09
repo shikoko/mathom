@@ -383,11 +383,11 @@ function clipConvex(subject: Point[], clip: Point[]): Point[] {
   return out;
 }
 
-/** Whether two outlines cover more than `slack` square units of the same floor. */
-export function outlinesOverlap(a: Point[], b: Point[], slack = 1): boolean {
+/** How much floor two outlines share; with `enough`, it stops counting once past it. */
+export function sharedArea(a: Point[], b: Point[], enough = Infinity): number {
   const ba = boxAround(a);
   const bb = boxAround(b);
-  if (ba.x >= bb.x + bb.w || bb.x >= ba.x + ba.w || ba.y >= bb.y + bb.h || bb.y >= ba.y + ba.h) return false;
+  if (ba.x >= bb.x + bb.w || bb.x >= ba.x + ba.w || ba.y >= bb.y + bb.h || bb.y >= ba.y + ba.h) return 0;
   const ta = triangulate(a);
   const tb = triangulate(b);
   let shared = 0;
@@ -395,8 +395,18 @@ export function outlinesOverlap(a: Point[], b: Point[], slack = 1): boolean {
     for (const c of tb) {
       const piece = clipConvex(s, c);
       if (piece.length >= 3) shared += polygonArea(piece);
-      if (shared > slack) return true;
+      if (shared > enough) return shared;
     }
   }
-  return false;
+  return shared;
+}
+
+/** Whether two outlines cover more than `slack` square units of the same floor. */
+export function outlinesOverlap(a: Point[], b: Point[], slack = 1): boolean {
+  return sharedArea(a, b, slack) > slack;
+}
+
+/** Whether `inner` lies on the floor of `outer`, all but `slack` square units of it. */
+export function within(outer: Point[], inner: Point[], slack = 1): boolean {
+  return polygonArea(inner) - sharedArea(inner, outer) <= slack;
 }

@@ -2,7 +2,16 @@
 // coordinates project onto the screen, and the geometry the plan editor uses.
 
 import type { Place, Point, Rect } from "./api";
-import { boxAround, clampInside, isBox, outlinesOverlap, outwardNormals, rectCorners } from "./shape";
+import {
+  boxAround,
+  clampInside,
+  inside as insideOutline,
+  isBox,
+  outlinesOverlap,
+  outwardNormals,
+  rectCorners,
+  within,
+} from "./shape";
 
 export interface RoomShape {
   id: string;
@@ -13,6 +22,11 @@ export interface RoomShape {
   outline?: Point[] | null;
   /** A swatch name or "#rrggbb"; none for the theme's own colour. */
   color?: string | null;
+}
+
+/** A part of a room, like the kitchen of an open-plan room, drawn on its floor. */
+export interface ZoneShape extends RoomShape {
+  roomId: string;
 }
 
 /** Where a room's floor is: a rectangle, or an outline of corners and the box around them. */
@@ -38,6 +52,8 @@ export interface Pin {
   /** The furniture this pin stands for. */
   id: string;
   roomId: string;
+  /** The zone of the room it stands in, if any. */
+  zoneId?: string | null;
   x: number;
   y: number;
 }
@@ -223,15 +239,65 @@ export function pinPoint(id: string, pin: Point | null, room: Rect | Footprint):
   return outline ? clampInside(outline, spot, margin) : spot;
 }
 
-/** Pins for every piece of furniture in a laid-out room. */
-export function layoutPins(places: Place[], rooms: RoomShape[]): Pin[] {
+/** Pins for every piece of furniture in a laid-out room; without a spot of its own, one in its zone. */
+export function layoutPins(places: Place[], rooms: RoomShape[], zones: ZoneShape[] = []): Pin[] {
   const byId = new Map(rooms.map((r) => [r.id, r]));
+  const zoneById = new Map(zones.map((z) => [z.id, z]));
   return places
     .filter((p) => p.kind === "furniture" && p.roomId && byId.has(p.roomId))
     .map((p) => {
       const room = byId.get(p.roomId!)!;
-      return { id: p.id, roomId: room.id, ...pinPoint(p.id, p.pin, room) };
+      const zone = p.zoneId ? zoneById.get(p.zoneId) : undefined;
+      return { id: p.id, roomId: room.id, zoneId: zone?.id ?? null, ...pinPoint(p.id, p.pin, zone ?? room) };
     });
+}
+
+/** The zones drawn on the floors of `rooms`. A zone not yet drawn has no shape, so it's left out. */
+export function layoutZones(places: Place[], rooms: RoomShape[]): ZoneShape[] {
+  const ids = new Set(rooms.map((r) => r.id));
+  return places
+    .filter((p) => p.kind === "zone" && p.parentId && ids.has(p.parentId) && p.rect)
+    .map((p) => ({ id: p.id, name: p.name, roomId: p.parentId!, rect: p.rect!, outline: p.outline ?? null }));
+}
+
+/** Whether a zone's floor lies on its room's. */
+export function zoneFits(zone: Rect | Footprint, room: Rect | Footprint): boolean {
+  return within(cornersOf(asFootprint(room)), cornersOf(asFootprint(zone)));
+}
+
+/** The zone a point is in, of `zones`, if any. */
+export function zoneAt(point: Point, zones: ZoneShape[]): ZoneShape | null {
+  return zones.find((z) => (z.outline ? insideOutline(z.outline, point) : pointInRect(point, z.rect))) ?? null;
+}
+
+const pointInRect = (p: Point, r: Rect) => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
+
+/**
+ * Where a new zone goes in a room: half of it, or a quarter, or less, on the
+ * grid and clear of the zones already there. Null when there's no room left.
+ */
+export function zoneSpot(room: Rect | Footprint, zones: (Rect | Footprint)[]): Rect | null {
+  const { rect } = asFootprint(room);
+  const sizes: [number, number][] = [
+    [rect.w / 2, rect.h],
+    [rect.w, rect.h / 2],
+    [rect.w / 2, rect.h / 2],
+    [rect.w / 3, rect.h / 2],
+    [rect.w / 3, rect.h / 3],
+    [rect.w / 4, rect.h / 4],
+  ];
+  for (const [fw, fh] of sizes) {
+    const w = Math.max(snap(fw), 40);
+    const h = Math.max(snap(fh), 40);
+    if (w > rect.w || h > rect.h) continue;
+    for (let y = rect.y; y + h <= rect.y + rect.h + 1e-6; y += SNAP) {
+      for (let x = rect.x; x + w <= rect.x + rect.w + 1e-6; x += SNAP) {
+        const spot = { x, y, w, h };
+        if (zoneFits(spot, room) && !zones.some((z) => footprintsOverlap(spot, z))) return spot;
+      }
+    }
+  }
+  return null;
 }
 
 /** The furniture a place belongs to: itself, or the nearest one above it. */
