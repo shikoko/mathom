@@ -14,11 +14,15 @@ use serde::{Deserialize, Serialize};
 use super::Provider;
 use crate::platform::KEY_STORE;
 
+/// Where a release keeps its keys. The uninstall window deletes them from there too, when it
+/// deletes the library (src-tauri/setup).
+const SERVICE_RELEASE: &str = "io.github.shikoko.mathom";
+
 /// Debug builds keep their keys apart, like their library.
 const SERVICE: &str = if cfg!(debug_assertions) {
     "io.github.shikoko.mathom.dev"
 } else {
-    "io.github.shikoko.mathom"
+    SERVICE_RELEASE
 };
 
 /// Where a key was put.
@@ -162,6 +166,38 @@ fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Deleting the library from the uninstall window (src-tauri/setup) deletes the keys
+    /// saved for each provider, and the vault's Windows Hello key, by these names.
+    #[test]
+    fn the_uninstall_window_deletes_every_saved_key() {
+        let setup = include_str!("../../setup/src/main.rs");
+        let names = setup
+            .lines()
+            .find(|line| line.contains("const KEY_NAMES"))
+            .expect("the setup lists the keys it deletes");
+        for provider in [
+            Provider::Ollama,
+            Provider::Anthropic,
+            Provider::Openai,
+            Provider::Gemini,
+        ] {
+            // A new provider stops this compiling until it's in the list above, and the
+            // setup's.
+            match provider {
+                Provider::Ollama | Provider::Anthropic | Provider::Openai | Provider::Gemini => {}
+            }
+            assert!(
+                names.contains(&format!("\"{}\"", provider.id())),
+                "the setup doesn't delete the {} key",
+                provider.id()
+            );
+        }
+        assert!(setup.contains(&format!("const APP_ID: &str = \"{}\";", SERVICE_RELEASE)));
+        let hello = include_str!("../vault/hello.rs");
+        assert!(hello.contains("const CREDENTIAL: &str = \"MATHOM vault\";"));
+        assert!(setup.contains("const HELLO_KEY: &str = \"MATHOM vault\";"));
+    }
 
     #[test]
     fn hints_show_the_start_and_the_last_four() {

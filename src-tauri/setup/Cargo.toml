@@ -1,0 +1,31 @@
+[package]
+name = "mathom-setup"
+description = "MATHOM's setup for Windows: a window in the app's style around Tauri's installers, and its uninstall window"
+version.workspace = true
+license.workspace = true
+edition.workspace = true
+publish = false
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+serde.workspace = true
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+
+[target.'cfg(windows)'.dependencies]
+# Deleting the library also deletes the AI providers' keys MATHOM saved in Credential
+# Manager, and its Windows Hello key for the vault: the same versions the app uses.
+keyring = { version = "3", features = ["windows-native"] }
+windows = { version = "0.62", features = ["Foundation", "Security_Credentials", "Win32_System_WinRT"] }
+# Where MATHOM is installed already, from its uninstall entry.
+windows-registry = "0.6"
+
+[features]
+# The window's page built into the program (as in a release), rather than from a dev server:
+# cargo build --release -p mathom-setup --features custom-protocol
+custom-protocol = ["tauri/custom-protocol"]
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(has_installer)", "cfg(has_installer_all)"] }

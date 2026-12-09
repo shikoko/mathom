@@ -111,6 +111,15 @@ pub async fn check_for_update(app: AppHandle, beta: bool) -> Result<Option<Updat
     if let Some(urls) = endpoints(beta) {
         builder = builder.endpoints(urls).map_err(|e| e.to_string())?;
     }
+    // On Windows the update is MATHOM's setup (src-tauri/setup), which updates the copy in
+    // this folder (just for you, or for everyone on the PC).
+    if cfg!(windows)
+        && let Some(folder) = std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(|folder| folder.display().to_string()))
+    {
+        builder = builder.installer_arg(format!("\"/INSTALLED={folder}\""));
+    }
     let updater = builder.build().map_err(|e| e.to_string())?;
     let update = match updater.check().await {
         Ok(update) => update,
