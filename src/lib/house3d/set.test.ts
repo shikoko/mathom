@@ -1,5 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { facing, pieceHeight, pieceParts, pieceSize, placePiece, setSides, spinFacing, wallsOf } from "./set";
+import {
+  backWall,
+  facing,
+  onStage,
+  pieceHeight,
+  pieceParts,
+  pieceSize,
+  placePiece,
+  setSides,
+  spinFacing,
+  spreadPoint,
+  wallsOf,
+} from "./set";
 
 // A room 100 wide and 60 deep. Plan y runs down the screen, so wall 0 is the
 // top one, 1 the right, 2 the bottom and 3 the left.
@@ -126,5 +138,52 @@ describe("placePiece", () => {
     const back = { x: -Math.sin(at.angle) * at.back, y: Math.cos(at.angle) * at.back };
     expect(back.x).toBeCloseTo(1);
     expect(at.x).toBeCloseTo(87);
+  });
+});
+
+describe("callouts in a set", () => {
+  it("squashes front to back but not across or up", () => {
+    // Seen from the bottom wall (spin 0), 17° up.
+    const a = onStage({ x: 0, y: 0, h: 0 }, 0, 17);
+    const across = onStage({ x: 40, y: 0, h: 0 }, 0, 17);
+    const back = onStage({ x: 0, y: -40, h: 0 }, 0, 17);
+    const up = onStage({ x: 0, y: 0, h: 40 }, 0, 17);
+    expect(Math.hypot(across.x - a.x, across.y - a.y)).toBeCloseTo(40);
+    expect(Math.hypot(back.x - a.x, back.y - a.y)).toBeLessThan(15);
+    expect(Math.hypot(up.x - a.x, up.y - a.y)).toBeGreaterThan(38);
+  });
+
+  it("puts the room's callout on the wall at the back", () => {
+    expect(backWall(walls, 0)).toBe(0);
+    expect(backWall(walls, 90)).toBe(3);
+    expect(backWall(walls, 180)).toBe(2);
+  });
+
+  it("leaves a zone's callout in its middle when nothing is near", () => {
+    const zone = [
+      { x: 0, y: 0 },
+      { x: 60, y: 0 },
+      { x: 60, y: 40 },
+      { x: 0, y: 40 },
+    ];
+    expect(spreadPoint(zone, { x: 30, y: 20 }, [{ x: 300, y: 300, h: 0 }], 0, 17)).toEqual({ x: 30, y: 20 });
+  });
+
+  it("moves a zone's callout off the furniture standing in it", () => {
+    // A zone like the kitchen in a big room, a shelf in its middle.
+    const zone = [
+      { x: 0, y: 0 },
+      { x: 160, y: 0 },
+      { x: 160, y: 120 },
+      { x: 0, y: 120 },
+    ];
+    const shelf = [0, 33, 66].map((h) => ({ x: 80, y: 60, h }));
+    const at = spreadPoint(zone, { x: 80, y: 60 }, shelf, 0, 17);
+    // Across the stage from the shelf, not just behind or in front of it.
+    expect(Math.abs(at.x - 80)).toBeGreaterThan(40);
+    expect(at.x).toBeGreaterThan(5);
+    expect(at.x).toBeLessThan(155);
+    expect(at.y).toBeGreaterThan(5);
+    expect(at.y).toBeLessThan(115);
   });
 });

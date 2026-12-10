@@ -3,7 +3,7 @@
 // can be tested without a graphics card.
 
 import type { Point } from "../api";
-import { outwardNormals } from "../shape";
+import { inside, outwardNormals } from "../shape";
 
 /** One straight wall of a room: where it runs, which way is out, and whether another room is behind it. */
 export interface SetWall {
@@ -170,4 +170,80 @@ export function placePiece(spot: Point, corners: Point[], depth: number, clear: 
   const push = Math.max(0, clear + depth / 2 + 1 - best.dist);
   const back = -Math.sin(best.angle) * best.n.x + Math.cos(best.angle) * best.n.y > 0 ? 1 : -1;
   return { x: spot.x - best.n.x * push, y: spot.y - best.n.y * push, angle: best.angle, back };
+}
+
+// Callouts in a set. Seen from low down, spots far apart on the floor can
+// still meet on screen, so where things are is weighed as the audience sees
+// them: across the stage in full, front to back squashed, height in full.
+
+/** A spot already pointed at: where on the plan, and how high. */
+export interface Taken {
+  x: number;
+  y: number;
+  h: number;
+}
+
+/** Roughly where a spot lands on screen, for a camera turned `spin` and looking down `elevation` degrees. */
+export function onStage(p: Taken, spin: number, elevation: number): Point {
+  const s = (spin * Math.PI) / 180;
+  const e = (elevation * Math.PI) / 180;
+  const across = p.x * Math.cos(s) - p.y * Math.sin(s);
+  const toward = p.x * Math.sin(s) + p.y * Math.cos(s);
+  return { x: across, y: toward * Math.sin(e) - p.h * Math.cos(e) };
+}
+
+/**
+ * The wall at the back of the set, for the room's own callout: the longest
+ * of those facing the audience. -1 if none does.
+ */
+export function backWall(walls: SetWall[], spin: number): number {
+  const s = (spin * Math.PI) / 180;
+  let best = -1;
+  let longest = 0;
+  walls.forEach((w, i) => {
+    if (w.normal.x * Math.sin(s) + w.normal.y * Math.cos(s) > -0.5) return;
+    const len = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y);
+    if (len > longest) [best, longest] = [i, len];
+  });
+  return best;
+}
+
+/**
+ * Where a zone's callout starts: on its floor, as far on screen as it can
+ * get from the spots already taken (its furniture, the room's own callout,
+ * other zones), and at its middle when nothing is near.
+ */
+export function spreadPoint(area: Point[], middle: Point, taken: Taken[], spin: number, elevation: number): Point {
+  const xs = area.map((p) => p.x);
+  const ys = area.map((p) => p.y);
+  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const step = Math.max(4, Math.max(x1 - x0, y1 - y0) / 14);
+  const room = 6;
+  const seen = taken.map((t) => onStage(t, spin, elevation));
+  const score = (p: Point) => {
+    const at = onStage({ ...p, h: 0 }, spin, elevation);
+    const near = Math.min(70, ...seen.map((q) => Math.hypot(q.x - at.x, q.y - at.y)));
+    return near - 0.3 * Math.hypot(p.x - middle.x, p.y - middle.y);
+  };
+  let best = middle;
+  let bestScore = score(middle);
+  for (let x = x0 + room; x <= x1 - room; x += step)
+    for (let y = y0 + room; y <= y1 - room; y += step) {
+      const p = { x, y };
+      if (!insideArea(area, p, room)) continue;
+      const s = score(p);
+      if (s > bestScore) [best, bestScore] = [p, s];
+    }
+  return best;
+}
+
+/** Whether a point is inside an outline, at least `margin` from its edges. */
+function insideArea(pts: Point[], p: Point, margin: number): boolean {
+  if (!inside(pts, p)) return false;
+  return pts.every((a, i) => {
+    const b = pts[(i + 1) % pts.length];
+    const len2 = (b.x - a.x) ** 2 + (b.y - a.y) ** 2 || 1;
+    const t = Math.max(0, Math.min(1, ((p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y)) / len2));
+    return Math.hypot(a.x + (b.x - a.x) * t - p.x, a.y + (b.y - a.y) * t - p.y) >= margin;
+  });
 }
