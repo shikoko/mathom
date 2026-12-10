@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_ORBIT,
+  bounds,
   cameraBox,
   clampPoint,
   collides,
@@ -9,10 +10,12 @@ import {
   facingWalls,
   fitLevel,
   focusArea,
+  focusNear,
   frame,
   freeSpot,
   furnitureOf,
   groundIndex,
+  itemMap,
   guidesFor,
   layoutPins,
   layoutRooms,
@@ -351,7 +354,7 @@ describe("layout", () => {
       place({ id: "f", kind: "furniture", name: "F", roomId: "r", pin: { x: 50, y: 50 } }),
       place({ id: "g", kind: "furniture", name: "G", roomId: "gone" }),
     ];
-    expect(layoutPins(places, layoutRooms(places))).toEqual([{ id: "f", roomId: "r", zoneId: null, x: 50, y: 50 }]);
+    expect(layoutPins(places, layoutRooms(places))).toEqual([{ id: "f", roomId: "r", zoneId: null, placed: true, x: 50, y: 50 }]);
   });
 
   it("finds the furniture a box is in", () => {
@@ -479,6 +482,99 @@ describe("zones", () => {
     // Furniture without a spot of its own stands in its zone.
     const [fridge] = layoutPins(places, rooms, zones);
     expect(fridge.x).toBeGreaterThanOrEqual(140);
+    expect(fridge.placed).toBe(false);
+  });
+
+  it("keeps the made-up spot of furniture outside a zone off the zone", () => {
+    // An open-plan room with a kitchen in one corner, and a shelf that
+    // belongs to the room, not the kitchen, and hasn't been put anywhere yet.
+    const kitchen = { x: 20, y: 40, w: 160, h: 120 };
+    const ids = Array.from({ length: 200 }, (_, n) => `shelf-${n}`);
+    const near = (p: { x: number; y: number }) =>
+      p.x >= kitchen.x - 12 && p.x <= kitchen.x + kitchen.w + 12 && p.y >= kitchen.y - 12 && p.y <= kitchen.y + kitchen.h + 12;
+    // Before, plenty of them landed in the kitchen, looking as if they were in it.
+    expect(ids.filter((id) => near(pinPoint(id, null, room))).length).toBeGreaterThan(20);
+    for (const id of ids) {
+      const spot = pinPoint(id, null, room, [kitchen]);
+      expect(near(spot), id).toBe(false);
+      expect(pinPoint(id, null, room, [kitchen])).toEqual(spot);
+      // One that was already clear of the kitchen stays where it was.
+      const before = pinPoint(id, null, room);
+      if (!near(before)) expect(spot).toEqual(before);
+    }
+  });
+
+  it("moves the item page's map in on furniture standing in a room, and on a zone", () => {
+    const places = [
+      place({ id: "r", kind: "room", name: "Open plan", rect: room }),
+      place({ id: "z", kind: "zone", name: "Kitchen", parentId: "r", rect: { x: 0, y: 0, w: 120, h: 220 } }),
+      place({ id: "shelf", kind: "furniture", name: "Shelf", parentId: "r", roomId: "r", pin: { x: 220, y: 160 } }),
+      place({ id: "loose", kind: "furniture", name: "Cabinet", parentId: "r", roomId: "r" }),
+      place({ id: "fridge", kind: "furniture", name: "Fridge", parentId: "z", roomId: "r", zoneId: "z", pin: { x: 60, y: 40 } }),
+    ];
+    const rooms = layoutRooms(places);
+    const zones = layoutZones(places, rooms);
+    const lit = (id: string) => layoutPins(places, rooms, zones).map((pin) => ({ ...pin, on: pin.id === id }));
+    const whole = bounds(rooms)!;
+
+    // On the shelf: the camera moves in on it, closer than on the whole room.
+    const onShelf = itemMap({ roomId: "r", zoneId: null }, lit("shelf"), rooms, zones);
+    expect(onShelf.focus).toBe("r");
+    expect(onShelf.near).toEqual({ x: 220, y: 160 });
+    expect(onShelf.spot).toEqual({ x: 220, y: 160, roomId: "r", placed: true });
+    const close = focusNear(onShelf.near!, whole, 4);
+    expect(close).toEqual(focusArea({ x: 140, y: 100, w: 160, h: 120 }, whole, 4));
+    expect(close.w).toBeLessThan(focusArea(room, whole).w);
+    expect(close.h).toBeLessThan(focusArea(room, whole).h);
+
+    // Furniture not put on the plan yet: moved in on all the same, at its made-up spot.
+    const onLoose = itemMap({ roomId: "r", zoneId: null }, lit("loose"), rooms, zones);
+    expect(onLoose.spot?.placed).toBe(false);
+    expect(onLoose.near).toEqual({ x: onLoose.spot!.x, y: onLoose.spot!.y });
+
+    // In a zone, on its furniture or not: the zone is what's moved in on.
+    expect(itemMap({ roomId: "r", zoneId: "z" }, lit("fridge"), rooms, zones)).toEqual({
+      focus: "z",
+      near: null,
+      spot: { x: 60, y: 40, roomId: "r", placed: true },
+    });
+    expect(itemMap({ roomId: "r", zoneId: "z" }, lit(""), rooms, zones).spot).toEqual({ x: 60, y: 110, roomId: "r", placed: true });
+
+    // Anywhere in the room: the room, and its middle.
+    expect(itemMap({ roomId: "r", zoneId: null }, lit(""), rooms, zones)).toEqual({
+      focus: "r",
+      near: null,
+      spot: { x: 140, y: 110, roomId: "r", placed: true },
+    });
+    expect(itemMap({ roomId: null, zoneId: null }, lit(""), rooms, zones)).toEqual({ focus: null, near: null, spot: null });
+  });
+
+  it("finds a free spot when zones cover nearly all of a room", () => {
+    const zones = [
+      { x: 0, y: 0, w: 220, h: 220 },
+      { x: 220, y: 0, w: 60, h: 170 },
+    ];
+    const spot = pinPoint("shelf", null, room, zones);
+    expect(spot.y).toBeGreaterThan(170 + 12);
+    expect(spot.x).toBeGreaterThan(220 + 12);
+  });
+
+  it("stands furniture in a room clear of the room's zones, and only that room's", () => {
+    const places = [
+      place({ id: "r", kind: "room", name: "Open plan", rect: room }),
+      place({ id: "z", kind: "zone", name: "Kitchen", parentId: "r", rect: { x: 0, y: 0, w: 200, h: 220 } }),
+      place({ id: "s", kind: "room", name: "Study", rect: { x: 280, y: 0, w: 200, h: 220 } }),
+      place({ id: "f", kind: "furniture", name: "Shelf", parentId: "r", roomId: "r" }),
+      place({ id: "g", kind: "furniture", name: "Desk", parentId: "s", roomId: "s" }),
+    ];
+    const rooms = layoutRooms(places);
+    const zones = layoutZones(places, rooms);
+    const [shelf, desk] = layoutPins(places, rooms, zones);
+    expect(shelf.placed).toBe(false);
+    expect(zoneAt(shelf, zones)).toBeNull();
+    expect(shelf.x).toBeGreaterThan(200);
+    // The kitchen isn't in the study, so it doesn't move the desk.
+    expect(desk).toMatchObject(pinPoint("g", null, rooms[1]));
   });
 });
 

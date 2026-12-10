@@ -36,6 +36,7 @@
     declutter,
     facingWalls,
     focusArea,
+    focusNear,
     footprint,
     frame,
     grow,
@@ -101,6 +102,11 @@
     labels?: "all" | "raised" | "hover" | "none";
     /** The room the camera moves in on, or a zone, which it moves in closer on. */
     focus?: string | null;
+    /**
+     * A spot in the room in focus, like the furniture an item is on, that the
+     * camera moves in on as close as on a zone.
+     */
+    near?: Point | null;
     onpick?: (roomId: string) => void;
     /** Makes the furniture names in the room in focus buttons. */
     onpinpick?: (pinId: string) => void;
@@ -138,9 +144,9 @@
     /**
      * A spot to point out, like where an item is kept: once the camera has
      * landed, crosshairs run through it along the plan, it pings, and its
-     * place on the plan is shown beside it.
+     * place on the plan is shown beside it, or `tag` in its place.
      */
-    locate?: (Point & { roomId: string }) | null;
+    locate?: (Point & { roomId: string; tag?: string }) | null;
   }
 
   let {
@@ -149,6 +155,7 @@
     pins = [],
     labels = "none",
     focus = null,
+    near = null,
     onpick,
     onpinpick,
     zones = [],
@@ -312,6 +319,7 @@
   const area = $derived.by(() => {
     if (editing) return editArea ?? grow(whole, 60);
     if (focusZone) return focusArea(focusZone.rect, whole, ZONE_ZOOM);
+    if (near && focusRoom) return focusNear(near, whole, ZONE_ZOOM);
     const room = focusRoom ? rooms.find((r) => r.id === focusRoom) : undefined;
     return room ? focusArea(room.rect, whole) : whole;
   });
@@ -1844,7 +1852,7 @@
         class:landed
         style:left="{at.left + TAG.dx}px"
         style:top="{at.top + TAG.dy}px"
-        bind:offsetWidth={null, measured("locate")}>X {Math.round(spot.x)} · Y {Math.round(spot.y)}</span
+        bind:offsetWidth={null, measured("locate")}>{spot.tag ?? `X ${Math.round(spot.x)} · Y ${Math.round(spot.y)}`}</span
       >
     {/if}
 
