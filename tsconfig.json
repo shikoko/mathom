@@ -16,5 +16,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src/**/*.ts", "src/**/*.svelte", "src-tauri/setup/ui/**/*.ts"]
+  "include": ["src/**/*.ts", "src/**/*.svelte", "src-tauri/setup/ui/**/*.ts", "e2e/**/*.ts"]
 }
