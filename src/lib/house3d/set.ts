@@ -1,0 +1,173 @@
+// The sums behind a room opened up as a set: which side the audience sits
+// on, and how each piece of furniture stands in it. No drawing here, so it
+// can be tested without a graphics card.
+
+import type { Point } from "../api";
+import { outwardNormals } from "../shape";
+
+/** One straight wall of a room: where it runs, which way is out, and whether another room is behind it. */
+export interface SetWall {
+  a: Point;
+  b: Point;
+  normal: Point;
+  interior: boolean;
+}
+
+/** A side of a room to watch it from: the camera's turn (degrees) and the wall taken away. */
+export interface SetSide {
+  spin: number;
+  wall: number;
+}
+
+/** An angle in degrees, brought into [-180, 180). */
+const wrap = (d: number) => ((((d + 180) % 360) + 360) % 360) - 180;
+
+/** The turn that puts the camera outside a wall, looking straight at it. */
+export const spinFacing = (normal: Point) => (Math.atan2(normal.x, normal.y) * 180) / Math.PI;
+
+/**
+ * The sides a room can be watched from, best first for a camera turned
+ * `from` degrees: the nearest way round, but with a long wall at the back, like
+ * a real set. Small jogs in a shaped room don't make a side. Spins come back
+ * near `from`, so turning to one goes the short way round.
+ */
+export function setSides(walls: SetWall[], from: number): SetSide[] {
+  const lengths = walls.map((w) => Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y));
+  const longest = Math.max(0, ...lengths);
+  const sides = walls.flatMap((w, wall) => {
+    if (lengths[wall] < longest * 0.4) return [];
+    const spin = from + wrap(spinFacing(w.normal) - from);
+    // Penalty, in degrees of turning, for a short back wall.
+    const short = 40 * (1 - lengths[wall] / longest);
+    return [{ spin, wall, score: Math.abs(spin - from) + short }];
+  });
+  return sides.sort((p, q) => p.score - q.score).map(({ spin, wall }) => ({ spin, wall }));
+}
+
+/** A room's walls, from its corners; `inside` says whether a point is in another room on its floor. */
+export function wallsOf(corners: Point[], inside: (p: Point) => boolean): SetWall[] {
+  const normals = outwardNormals(corners);
+  return corners.map((a, i) => {
+    const b = corners[(i + 1) % corners.length];
+    const n = normals[i];
+    const behind = { x: (a.x + b.x) / 2 + n.x * 8, y: (a.y + b.y) / 2 + n.y * 8 };
+    return { a, b, normal: n, interior: inside(behind) };
+  });
+}
+
+/** Whether a wall faces a camera turned `spin` degrees: those are the ones taken away. */
+export function facing(normal: Point, spin: number): boolean {
+  const s = (spin * Math.PI) / 180;
+  return normal.x * Math.sin(s) + normal.y * Math.cos(s) > 0.3;
+}
+
+// Furniture as set pieces. All the plan knows is a name and a spot, so the
+// shape is a guess from the name: width along the wall, depth, height (plan
+// units; a wall is 104).
+const PIECES: [RegExp, [number, number, number]][] = [
+  [/wardrobe|closet|pantry|cupboard|fridge/, [38, 22, 86]],
+  [/bookcase|bookshelf/, [42, 14, 80]],
+  [/mirror/, [26, 8, 30]],
+  [/shelf|rack/, [46, 12, 66]],
+  [/counter|worktop/, [74, 22, 36]],
+  [/bedside|nightstand/, [18, 16, 22]],
+  [/desk|table/, [54, 28, 30]],
+  [/chest|dresser|drawers/, [40, 20, 36]],
+  [/\btv\b|television|cabinet|sideboard/, [58, 18, 24]],
+  [/armchair/, [30, 28, 26]],
+  [/sofa|couch/, [72, 30, 26]],
+  [/\bbed\b/, [60, 80, 20]],
+  [/box|bin|bag|basket/, [26, 18, 16]],
+];
+
+/** How big a piece of furniture is: [width, depth, height]. */
+export function pieceSize(name = ""): [number, number, number] {
+  const n = name.toLowerCase();
+  return PIECES.find(([re]) => re.test(n))?.[1] ?? [20, 20, 24];
+}
+
+/** A block of a piece: [along the wall, toward the wall, width, depth, from the floor, height]. */
+export type Part = [number, number, number, number, number, number];
+
+/** A piece of furniture as a few blocks: a shelf gets boards, a desk legs, a bed a headboard. */
+export function pieceParts(name = ""): Part[] {
+  const n = name.toLowerCase();
+  const [w, d, h] = pieceSize(name);
+  if (/bookcase|bookshelf|shelf|rack/.test(n)) {
+    const parts: Part[] = [
+      [0, d / 2 - 1, w, 2, 0, h],
+      [-(w / 2 - 1.5), 0, 3, d, 0, h],
+      [w / 2 - 1.5, 0, 3, d, 0, h],
+    ];
+    const boards = Math.max(3, Math.round(h / 20));
+    for (let k = 0; k <= boards; k++) parts.push([0, 0, w, d, Math.min(h - 2.5, (k * h) / boards), 2.5]);
+    return parts;
+  }
+  if (/desk/.test(n))
+    return [
+      [0, 0, w, d, h - 3, 3],
+      [-(w / 2 - 2), 0, 4, d, 0, h - 3],
+      [w / 2 - 6, 0, 12, d, 0, h - 3],
+    ];
+  if (/table/.test(n))
+    return [
+      [0, 0, w, d, h - 3, 3],
+      ...[-1, 1].flatMap((sa) => [-1, 1].map((sb): Part => [sa * (w / 2 - 3), sb * (d / 2 - 3), 3, 3, 0, h - 3])),
+    ];
+  if (/sofa|couch|armchair/.test(n))
+    return [
+      [0, -d * 0.1, w, d * 0.8, 0, h * 0.5],
+      [0, d / 2 - d * 0.15, w, d * 0.3, 0, h],
+      [-(w / 2 - 3), 0, 6, d, 0, h * 0.72],
+      [w / 2 - 3, 0, 6, d, 0, h * 0.72],
+    ];
+  if (/\bbed\b/.test(n))
+    return [
+      [0, 0, w, d, 0, h],
+      [0, d / 2 - 2, w, 4, 0, h * 2.4],
+    ];
+  if (/\btv\b|television/.test(n))
+    return [
+      [0, 0, w, d, 0, h],
+      [0, d / 2 - 4, w * 0.78, 2.5, h + 2, 30],
+      [0, d / 2 - 4, 8, 6, h, 2],
+    ];
+  if (/counter|worktop/.test(n))
+    return [
+      [0, 1, w, d - 2, 0, h - 3],
+      [0, 0, w, d, h - 3, 3],
+    ];
+  return [[0, 0, w, d, 0, h]];
+}
+
+/** How tall a piece stands, for its callout. */
+export const pieceHeight = (name = "") => Math.max(...pieceParts(name).map((p) => p[4] + p[5]));
+
+/** Where a piece stands: its middle, the way its width runs (radians), and which way is its back. */
+export interface Placement {
+  x: number;
+  y: number;
+  angle: number;
+  /** +1 when its back is on the left of `angle`'s direction turned a quarter, -1 on the right. */
+  back: 1 | -1;
+}
+
+/**
+ * Stands a piece at its spot with its back to the nearest wall of its room,
+ * pulled out from that wall far enough not to stand in it (`clear` is the
+ * wall's own depth, from the room's edge).
+ */
+export function placePiece(spot: Point, corners: Point[], depth: number, clear: number): Placement {
+  const normals = outwardNormals(corners);
+  let best = { dist: Infinity, angle: 0, n: { x: 0, y: 1 } };
+  corners.forEach((a, j) => {
+    const b = corners[(j + 1) % corners.length];
+    const len2 = (b.x - a.x) ** 2 + (b.y - a.y) ** 2 || 1;
+    const t = Math.max(0, Math.min(1, ((spot.x - a.x) * (b.x - a.x) + (spot.y - a.y) * (b.y - a.y)) / len2));
+    const dist = Math.hypot(a.x + (b.x - a.x) * t - spot.x, a.y + (b.y - a.y) * t - spot.y);
+    if (dist < best.dist) best = { dist, angle: Math.atan2(b.y - a.y, b.x - a.x), n: normals[j] };
+  });
+  const push = Math.max(0, clear + depth / 2 + 1 - best.dist);
+  const back = -Math.sin(best.angle) * best.n.x + Math.cos(best.angle) * best.n.y > 0 ? 1 : -1;
+  return { x: spot.x - best.n.x * push, y: spot.y - best.n.y * push, angle: best.angle, back };
+}
