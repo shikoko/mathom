@@ -11,8 +11,21 @@ import * as THREE from "three";
 import type { Point } from "../api";
 import { cornersOf, type Orbit, type RoomShape, type ZoneShape } from "../plan";
 import { roomHue } from "../colours";
-import { inside, insetPolygon, middleOf, triangulate } from "../shape";
-import { facing, pieceHeight, pieceParts, pieceSize, placePiece, setSides, wallsOf, type SetSide, type SetWall } from "./set";
+import { inside, insetPolygon, middleOf, outwardNormals, triangulate } from "../shape";
+import {
+  backWall,
+  facing,
+  pieceHeight,
+  pieceParts,
+  pieceSize,
+  placePiece,
+  setSides,
+  spreadPoint,
+  wallsOf,
+  type SetSide,
+  type SetWall,
+  type Taken,
+} from "./set";
 
 export interface Pin3D {
   id: string;
@@ -171,11 +184,14 @@ const COMMON_FRAG = /* glsl */ `
 const FLOOR_VERT = /* glsl */ `
   ${COMMON_VERT}
   attribute float aKind;
+  attribute float aZone;
   varying float vKind;
+  varying float vZone;
   void main() {
     vec3 p = position;
     sink(p);
     vKind = aKind;
+    vZone = aZone;
     gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
   }
 `;
@@ -183,18 +199,28 @@ const FLOOR_VERT = /* glsl */ `
 const FLOOR_FRAG = /* glsl */ `
   ${COMMON_FRAG}
   uniform vec3 uTile, uHover, uDot, uAccent, uAccentFloor;
-  uniform float uLitAmt;
+  uniform float uLitAmt, uHotZone;
   varying float vKind;
+  varying float vZone;
   void main() {
     float lit = isRoom(uLit) * uLitAmt;
     float hot = isRoom(uHot) * (1.0 - lit);
+    // Kinds: 0 a room's floor, 1 a zone's panel, 2 the line round a zone.
+    float edge = step(1.5, vKind);
+    float zone = step(0.5, vKind) * (1.0 - edge);
+    float hotZone = (1.0 - step(0.5, abs(vZone - uHotZone))) * step(-0.5, vZone);
     // A coloured room: its colour mixed into the tile, a little more on hover.
     vec3 tile = mix(uTile, vTint.rgb, 0.12 * vTint.a);
     vec3 hover = mix(uHover, vTint.rgb, 0.18 * vTint.a);
     vec3 base = mix(tile, hover, hot);
     // Zones are panels a tone darker; in the lit room, an accent tint.
-    base = mix(base, mix(base, uBg, 0.45), vKind);
-    base = mix(base, uAccentFloor, lit * (0.55 + 0.45 * vKind));
+    base = mix(base, mix(base, uBg, 0.45), zone);
+    base = mix(base, uAccentFloor, lit * (0.55 + 0.45 * zone));
+    // A zone's name pointed at lights its panel.
+    base = mix(base, uAccentFloor, hotZone * zone * 0.8);
+    // The line round a zone: the dots' colour, the accent in a lit room.
+    vec3 line = mix(mix(uTile, uDot, 0.85), uAccent, max(isRoom(uLit) * 0.55, hotZone));
+    base = mix(base, line, edge);
     // The plan's dot grid, on the 10-unit snap.
     vec2 g = mod(vLocal.xz + 5.0, 10.0) - 5.0;
     float d = length(g);
@@ -202,7 +228,7 @@ const FLOOR_FRAG = /* glsl */ `
     float dotv = 1.0 - smoothstep(1.9 - aa, 1.9 + aa, d);
     vec3 dotc = mix(uDot, mix(uTile, vTint.rgb, 0.45), vTint.a);
     dotc = mix(dotc, uAccent, lit * 0.55);
-    gl_FragColor = finish(mix(base, dotc, dotv * (1.0 - 0.3 * vKind)));
+    gl_FragColor = finish(mix(base, dotc, dotv * (1.0 - 0.3 * zone) * (1.0 - edge)));
   }
 `;
 
@@ -259,6 +285,9 @@ class Builder {
   room: number[] = [];
   kind: number[] = [];
   tint: number[] = [];
+  zone: number[] = [];
+  /** The zone what's added now belongs to (-1 none). */
+  inZone = -1;
 
   private vertex(v: number[], n: number[], room: number, kind: number, tint: number[]) {
     this.pos.push(v[0], v[1], v[2]);
@@ -266,6 +295,7 @@ class Builder {
     this.room.push(room);
     this.kind.push(kind);
     this.tint.push(tint[0], tint[1], tint[2], tint[3]);
+    this.zone.push(this.inZone);
   }
 
   /** A quad, wound to face along n whichever way its corners came. */
@@ -315,6 +345,7 @@ class Builder {
     g.setAttribute("aRoom", new THREE.Float32BufferAttribute(this.room, 1));
     g.setAttribute("aKind", new THREE.Float32BufferAttribute(this.kind, 1));
     g.setAttribute("aTint", new THREE.Float32BufferAttribute(this.tint, 4));
+    g.setAttribute("aZone", new THREE.Float32BufferAttribute(this.zone, 1));
     g.computeBoundingSphere();
     return g;
   }
@@ -365,6 +396,9 @@ interface Level {
   heights: Map<string, number>;
   /** The piece index each piece of furniture is drawn with (from 1). */
   pieces: Map<string, number>;
+  /** Each zone's index, as its floor is drawn with, and its area. */
+  zoneIndex: Map<string, number>;
+  zoneAreas: Map<string, Point[]>;
   lift: Eased;
   fade: Eased;
   dim: Eased;
@@ -385,7 +419,8 @@ export class HouseStage {
   current: string | null = null;
   focus: string | null = null;
   hot: string | null = null;
-  hotPiece: string | null = null;
+  /** A zone or piece of furniture pointed at, by its name. */
+  hotPart: string | null = null;
   rails = 0;
   w = 1;
   h = 1;
@@ -404,6 +439,10 @@ export class HouseStage {
   side: SetSide | null = null;
   /** The room on show (kept while it folds away). */
   setRoom: string | null = null;
+  /** In a set, where its zones' callouts start, kept apart from the rest. */
+  private setMarks = new Map<string, THREE.Vector3>();
+  /** In a set, the wall (index in the level's walls) the room's own callout starts on. */
+  private setWall = -1;
   private drag: { x: number; y: number; spin: number; tilt: number; moved: boolean; samples: [number, number][] } | null = null;
   /** 0 the house, 1 the room as a set. */
   private blend = { from: 0, to: 0, t0: 0, dur: 0, now: 0 };
@@ -432,6 +471,7 @@ export class HouseStage {
     for (const l of this.levels) this.scene.add(l.group);
     this.current = current ?? this.levels[0]?.id ?? null;
     if (this.setRoom && !this.find(this.setRoom)) this.setFocus(null);
+    else this.spread();
     this.applyLevels(true);
     this.reframe(true);
     this.invalidate();
@@ -458,6 +498,7 @@ export class HouseStage {
       uBg: { value: p.bg },
       uLit: { value: -1 },
       uHot: { value: -1 },
+      uHotZone: { value: -1 },
       uDim: { value: 0 },
       uFade: { value: 1 },
       uLitAmt: { value: 1 },
@@ -512,14 +553,32 @@ export class HouseStage {
     // Floors, with zones as panels on them.
     const fb = new Builder();
     data.rooms.forEach((_, i) => fb.floor(insetPolygon(corners[i], GAP), SLAB, i, 0, tints[i]));
-    for (const zone of data.zones) {
+    const zoneIndex = new Map<string, number>();
+    const zoneAreas = new Map<string, Point[]>();
+    data.zones.forEach((zone, z) => {
       const i = roomIndex.get(zone.roomId);
-      if (i == null) continue;
+      if (i == null) return;
       const zc = cornersOf(zone);
-      fb.floor(insetPolygon(zc, GAP), SLAB + 0.4, i, 1, zone.color ? this.tintOf(zone.color) : tints[i]);
+      const area = insetPolygon(zc, GAP);
+      fb.inZone = z;
+      fb.floor(area, SLAB + 0.4, i, 1, zone.color ? this.tintOf(zone.color) : tints[i]);
+      // A line round it, so it reads as its own place on the floor: flat,
+      // and a low strip standing up, as seen from low down in a set.
+      const inner = insetPolygon(area, 1.6);
+      const normals = outwardNormals(area);
+      area.forEach((a, k) => {
+        const b = area[(k + 1) % area.length];
+        fb.floor([a, b, inner[(k + 1) % area.length], inner[k]], SLAB + 0.8, i, 2, NO_TINT);
+        const [y0, y1] = [SLAB + 0.4, SLAB + 2.2];
+        for (const n of [normals[k], { x: -normals[k].x, y: -normals[k].y }])
+          fb.quad([a.x, y0, a.y], [b.x, y0, b.y], [b.x, y1, b.y], [a.x, y1, a.y], [n.x, 0, n.y], i, 2, NO_TINT);
+      });
+      fb.inZone = -1;
+      zoneIndex.set(zone.id, z);
+      zoneAreas.set(zone.id, area);
       const mid = middleOf(zc);
       marks.set(zone.id, new THREE.Vector3(mid.x, SLAB + 0.5, mid.y));
-    }
+    });
     const floorMat = this.material(FLOOR_VERT, FLOOR_FRAG, {
       uTile: p.tile,
       uHover: p.tileHover,
@@ -640,6 +699,8 @@ export class HouseStage {
       marks,
       heights,
       pieces,
+      zoneIndex,
+      zoneAreas,
       lift: { now: 0, target: 0 },
       fade: { now: 1, target: 1 },
       dim: { now: 0, target: 0 },
@@ -716,6 +777,7 @@ export class HouseStage {
       const sides = setSides(found.level.walls.filter((w) => w.room === found.index), this.pose.spin);
       this.side = sides[0] ?? { spin: this.pose.spin, wall: -1 };
       this.setRoom = id;
+      this.spread();
       this.blendTo(1);
     } else {
       this.returning = true;
@@ -725,15 +787,55 @@ export class HouseStage {
     this.invalidate();
   }
 
+  /**
+   * Keeps a set's callouts apart, for the side it's seen from: the room's
+   * on top of its back wall, each zone's on a bit of its floor clear of its
+   * furniture and the rest (furniture's start on the pieces themselves).
+   */
+  private spread() {
+    this.setMarks.clear();
+    this.setWall = -1;
+    const found = this.find(this.setRoom);
+    if (!found || !this.side) return;
+    const { level, index } = found;
+    const spin = this.side.spin;
+    const elevation = 90 - SET.tilt;
+    const own = level.walls.flatMap((w, k) => (w.room === index ? [k] : []));
+    const back = backWall(
+      own.map((k) => level.walls[k]),
+      spin,
+    );
+    const taken: Taken[] = [];
+    if (back >= 0) {
+      this.setWall = own[back];
+      const w = level.walls[this.setWall];
+      taken.push({ x: (w.a.x + w.b.x) / 2, y: (w.a.y + w.b.y) / 2, h: WALL });
+    }
+    for (const pin of level.data.pins) {
+      const m = pin.roomId === this.setRoom ? level.marks.get(pin.id) : undefined;
+      // The whole piece, foot to top, as it stands on screen.
+      const h = (level.heights.get(pin.id) ?? 0) + 2;
+      if (m) taken.push({ x: m.x, y: m.z, h }, { x: m.x, y: m.z, h: h / 2 }, { x: m.x, y: m.z, h: 0 });
+    }
+    for (const zone of level.data.zones) {
+      const area = zone.roomId === this.setRoom ? level.zoneAreas.get(zone.id) : undefined;
+      const mid = level.marks.get(zone.id);
+      if (!area || !mid) continue;
+      const at = spreadPoint(area, { x: mid.x, y: mid.z }, taken, spin, elevation);
+      this.setMarks.set(zone.id, new THREE.Vector3(at.x, mid.y, at.y));
+      taken.push({ ...at, h: 0 });
+    }
+  }
+
   setHot(id: string | null) {
     if (id === this.hot) return;
     this.hot = id;
     this.invalidate();
   }
 
-  setHotPiece(id: string | null) {
-    if (id === this.hotPiece) return;
-    this.hotPiece = id;
+  setHotPart(id: string | null) {
+    if (id === this.hotPart) return;
+    this.hotPart = id;
     this.invalidate();
   }
 
@@ -827,6 +929,7 @@ export class HouseStage {
       if (found) {
         const sides = setSides(found.level.walls.filter((w) => w.room === found.index), this.pose.spin + v * 0.22);
         if (sides[0]) this.side = sides[0];
+        this.spread();
       }
       this.vs = v * 0.5;
       this.invalidate();
@@ -954,13 +1057,15 @@ export class HouseStage {
     const solo = isCur && this.setRoom ? (l.roomIndex.get(this.setRoom) ?? -1) : -1;
     const lit = isCur && this.focus ? (l.roomIndex.get(this.focus) ?? -1) : -1;
     const hot = isCur && this.hot ? (l.roomIndex.get(this.hot) ?? -1) : -1;
-    const sel = this.hotPiece ? (l.pieces.get(this.hotPiece) ?? -1) : -1;
+    const sel = this.hotPart ? (l.pieces.get(this.hotPart) ?? -1) : -1;
+    const hotZone = isCur && this.hotPart ? (l.zoneIndex.get(this.hotPart) ?? -1) : -1;
     for (const m of l.mats) {
       const u = m.uniforms;
       u.uDim.value = l.dim.now;
       u.uFade.value = l.fade.now;
       u.uLit.value = lit;
       u.uHot.value = hot;
+      u.uHotZone.value = hotZone;
       // On other floors every room is one of the rest (999 matches none).
       u.uSolo.value = b > 0.001 && this.setRoom ? (isCur ? solo : 999) : -1;
       u.uOthers.value = 1 - quick;
@@ -1075,11 +1180,19 @@ export class HouseStage {
     cur.group.updateMatrixWorld(true);
     const grow = lerp(SMALL, 1, this.blend.now);
     const v = new THREE.Vector3();
+    const inSet = !!this.side && this.blend.to > 0;
+    const wall = inSet && this.setWall >= 0 ? cur.walls[this.setWall] : undefined;
     for (const [id, local] of cur.marks) {
-      v.copy(local);
+      v.copy((inSet && this.setMarks.get(id)) || local);
       // A piece's callout starts on its top.
       const h = cur.heights.get(id);
       if (h != null) v.y += h * grow + 2;
+      // The room's own, in a set, on the middle of its back wall's top.
+      if (wall && id === this.setRoom) {
+        const n = wall.normal;
+        const inward = GAP + THICK / 2;
+        v.set((wall.a.x + wall.b.x) / 2 - n.x * inward, SLAB + Math.max(0, wall.h), (wall.a.y + wall.b.y) / 2 - n.y * inward);
+      }
       v.applyMatrix4(cur.group.matrixWorld).project(this.camera);
       const x = ((v.x + 1) / 2) * this.w;
       const y = ((1 - v.y) / 2) * this.h;

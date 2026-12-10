@@ -44,7 +44,7 @@
   let anchors = $state.raw<Map<string, Anchor3D>>(new Map());
   let settled = $state(true);
   let hot = $state<string | null>(null);
-  let hotPiece = $state<string | null>(null);
+  let hotPart = $state<string | null>(null);
   let pressed = false;
   let turned = false;
   let readTheme: ((host: HTMLElement) => Theme) | null = null;
@@ -154,7 +154,7 @@
   $effect(() => stage?.resize(width, height, devicePixelRatio));
   $effect(() => stage?.setOrbit(app.orbit.current));
   $effect(() => stage?.setHot(hot ?? pointed));
-  $effect(() => stage?.setHotPiece(hotPiece));
+  $effect(() => stage?.setHotPart(hotPart));
   // A new theme, or a change to the one in use, repaints it once the page has
   // it (the first run is the theme the stage was made with).
   let themedFor: HouseStage | null = null;
@@ -212,6 +212,14 @@
   }
 </script>
 
+{#snippet mark(kind: Call["kind"])}
+  <span class="code" aria-hidden="true">
+    <svg class="mark" viewBox="0 0 10 10">
+      {#if kind === "zone"}<path d="M5 1l4 4-4 4-4-4z" />{:else}<rect x="1.5" y="1.5" width="7" height="7" />{/if}
+    </svg>
+  </span>
+{/snippet}
+
 <div class="house3d" bind:this={host} bind:clientWidth={width} bind:clientHeight={height}>
   <canvas
     bind:this={canvas}
@@ -235,9 +243,16 @@
   {#if railWidth > 0}
     <svg class="leaders" aria-hidden="true">
       {#each rails as c (c.key)}
-        <g class="leader" class:shown={settled} class:lit={c.lit} class:hot={hot === c.key || hotPiece === c.key} style:--turn={c.turn}>
+        <g class="leader" class:shown={settled} class:lit={c.lit} class:hot={hot === c.key || hotPart === c.key} style:--turn={c.turn}>
           <polyline points={c.line} pathLength="1" />
-          <circle class="ring" cx={c.ax} cy={c.ay} r="4" />
+          <!-- Each kind its own mark, the same as the one by its name. -->
+          {#if c.kind === "zone"}
+            <path class="ring" d="M{c.ax} {c.ay - 5}l5 5-5 5-5-5z" />
+          {:else if c.kind === "piece"}
+            <rect class="ring" x={c.ax - 3.5} y={c.ay - 3.5} width="7" height="7" />
+          {:else}
+            <circle class="ring" cx={c.ax} cy={c.ay} r="4" />
+          {/if}
           <circle cx={c.ax} cy={c.ay} r="1.6" />
           <circle cx={c.x} cy={c.y} r="2" />
         </g>
@@ -265,9 +280,9 @@
         >
       {:else if c.kind === "piece" && hrefs[c.key]}
         <a
-          class="callout"
+          class="callout coded"
           class:left={c.side < 0}
-          class:hot={hotPiece === c.key}
+          class:hot={hotPart === c.key}
           class:shown={settled}
           href={hrefs[c.key]}
           style:left="{c.x + c.side * RAIL_GAP}px"
@@ -275,15 +290,16 @@
           style:max-width="{railMost - RAIL_EDGE - RAIL_GAP}px"
           style:--turn={c.turn}
           bind:offsetWidth={null, (w) => w && measuredWidths[c.key] !== w && (measuredWidths[c.key] = w)}
-          onpointerenter={() => (hotPiece = c.key)}
-          onpointerleave={() => (hotPiece = null)}
-          onfocus={() => (hotPiece = c.key)}
-          onblur={() => (hotPiece = null)}><span class="label">{c.name}</span></a
+          onpointerenter={() => (hotPart = c.key)}
+          onpointerleave={() => (hotPart = null)}
+          onfocus={() => (hotPart = c.key)}
+          onblur={() => (hotPart = null)}>{@render mark("piece")}<span class="label">{c.name}</span></a
         >
       {:else}
         <span
-          class="callout"
+          class="callout coded"
           class:left={c.side < 0}
+          class:hot={hotPart === c.key}
           class:shown={settled}
           style:left="{c.x + c.side * RAIL_GAP}px"
           style:top="{c.y}px"
@@ -291,7 +307,8 @@
           style:--turn={c.turn}
           aria-hidden={!settled}
           bind:offsetWidth={null, (w) => w && measuredWidths[c.key] !== w && (measuredWidths[c.key] = w)}
-          ><span class="label">{c.name}</span></span
+          onpointerenter={() => (hotPart = c.key)}
+          onpointerleave={() => (hotPart = null)}>{@render mark(c.kind)}<span class="label">{c.name}</span></span
         >
       {/if}
     {/each}
@@ -350,10 +367,16 @@
       opacity 0s linear 0.25s;
   }
 
+  .leader circle,
+  .leader .ring {
+    opacity: 0;
+    transition:
+      opacity 0.15s ease,
+      stroke 0.2s ease;
+  }
+
   .leader circle {
     fill: var(--faint);
-    opacity: 0;
-    transition: opacity 0.15s ease;
   }
 
   .leader .ring {
@@ -371,7 +394,8 @@
     animation: draw-out 0.5s cubic-bezier(0.3, 0.7, 0.3, 1) calc(var(--turn, 0) * 90ms) backwards;
   }
 
-  .leader.shown circle {
+  .leader.shown circle,
+  .leader.shown .ring {
     opacity: 1;
     transition-delay: calc(0.25s + var(--turn, 0) * 90ms);
   }
@@ -384,6 +408,10 @@
 
   .leader.hot polyline {
     stroke: var(--text-2);
+  }
+
+  .leader.hot .ring {
+    stroke: var(--text-strong);
   }
 
   .leader.lit polyline {
@@ -470,6 +498,20 @@
   .callout .code {
     color: var(--faint);
     font-size: 10px;
+  }
+
+  /* A zone's diamond or a piece's square, as on its mark on the house. */
+  .callout .mark {
+    display: block;
+    width: 9px;
+    height: 9px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.3;
+  }
+
+  .callout.hot .code {
+    color: var(--text-2);
   }
 
   .callout .label {
