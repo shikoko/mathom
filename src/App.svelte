@@ -6,6 +6,7 @@
   import Dock from "./lib/components/Dock.svelte";
   import Toasts from "./lib/components/Toasts.svelte";
   import TopBar from "./lib/components/TopBar.svelte";
+  import { showCutText } from "./lib/fit";
   import { modHeld } from "./lib/platform";
   import { go, paths, router } from "./lib/router.svelte";
   import Home from "./lib/screens/Home.svelte";
@@ -29,6 +30,7 @@
     void updates.start();
     inbox.start();
     vault.start();
+    return showCutText();
   });
 
   // The vault closes when you leave it.

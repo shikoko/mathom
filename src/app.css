@@ -102,6 +102,31 @@ p {
 
 /* Shared building blocks */
 
+/*
+ * Text that can run long, like a thing's name, never stops mid-word at an
+ * edge. It sits in one of these, which end it in "…" when it doesn't fit,
+ * and fit.ts shows the whole text in a tooltip. `.one-line` keeps it to one
+ * line; `.few-lines` wraps it first, to two lines, or --lines set on it.
+ */
+.one-line {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.few-lines {
+  --lines: 2;
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  overflow-wrap: break-word;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--lines);
+  line-clamp: var(--lines);
+}
+
 .mono {
   font-family: var(--mono);
   font-variant-numeric: tabular-nums;

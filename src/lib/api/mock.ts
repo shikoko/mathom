@@ -94,6 +94,16 @@ class Library {
     this.addPlace(null, "home", "Home", [null, null, null, null]);
     // "?empty" in the address starts with nothing, like a fresh install.
     if (!new URLSearchParams(location.search).has("empty")) this.fillSample();
+    // "?long" makes every name and price run long, to see that they still fit.
+    if (new URLSearchParams(location.search).has("long")) this.stretch();
+  }
+
+  stretch() {
+    for (const place of this.places) if (place.kind !== "home") place.name = `${place.name} by the back garden`;
+    for (const item of this.items) {
+      item.name = `${item.name} with a much longer name than most`;
+      if (item.priceCents != null) item.priceCents *= 997;
+    }
   }
 
   /** Mirrors seed_sample in the core. */

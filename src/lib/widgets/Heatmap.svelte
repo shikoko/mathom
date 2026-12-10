@@ -3,6 +3,7 @@
   // holds. Every few seconds it turns to the next measure, and a scan line
   // repaints the rooms as it passes. Picking a measure keeps it.
   import type { RoomStats } from "../api";
+  import { monoWidth, textWidth } from "../fit";
   import { money, plural } from "../format";
   import { cornersOf, layoutRooms } from "../plan";
   import { paths } from "../router.svelte";
@@ -84,15 +85,38 @@
     shown === 1 ? money(r.stat.valueCents, currency) : String(MEASURES[shown].of(r.stat));
   const points = (pts: { x: number; y: number }[]) => pts.map((p) => `${p.x},${p.y}`).join(" ");
 
+  /** A room's name and figure go on it only where they fit inside it. */
+  const labels = (r: (typeof rooms)[number]) => {
+    const w = r.rect.w / k - 8;
+    const h = r.rect.h / k;
+    const name = h > 30 && textWidth(r.name, 10.5) <= w;
+    const value = h > 16 && monoWidth(figure(r), 10) <= w;
+    return { name, value };
+  };
+
+  /**
+   * Narrow, the three measures don't fit beside the name: only the one shown
+   * is there, and it turns to the next when pressed.
+   */
+  const measuresWidth = MEASURES.reduce((sum, m) => sum + monoWidth(m.name, 10, 0.04) + 14, 0);
+  const narrow = $derived(box.width - 36 < monoWidth("Room heatmap", 11, 0.08) + 12 + measuresWidth);
+
   const id = `heat-${Math.random().toString(36).slice(2, 8)}`;
 </script>
 
 <Widget name="Room heatmap">
   {#snippet meta()}
     <span class="measures">
-      {#each MEASURES as m, i (m.name)}
-        <button aria-pressed={i === shown} onclick={() => (picked = i)}>{m.name}</button>
-      {/each}
+      {#if narrow}
+        {@const after = MEASURES[(shown + 1) % MEASURES.length].name}
+        <button aria-pressed="true" title="Show {after.toLowerCase()}" onclick={() => (picked = (shown + 1) % MEASURES.length)}
+          >{MEASURES[shown].name}</button
+        >
+      {:else}
+        {#each MEASURES as m, i (m.name)}
+          <button aria-pressed={i === shown} onclick={() => (picked = i)}>{m.name}</button>
+        {/each}
+      {/if}
     </span>
   {/snippet}
   {#if rooms.length}
@@ -128,18 +152,23 @@
           <rect class="scan" x={bounds.x + bounds.w * sweep - 1.5 * k} y={bounds.y} width={3 * k} height={bounds.h} />
         {/if}
         {#each rooms as r (r.id)}
-          {#if r.rect.w / k > 46 && r.rect.h / k > 30}
-            {@const bright = heat(shown)(r) > 0.55}
+          {@const fits = labels(r)}
+          {@const bright = heat(shown)(r) > 0.55}
+          {#if fits.name}
             <text class="room" class:bright x={r.middle.x} y={r.middle.y - 3 * k} style:font-size="{10.5 * k}px">{r.name}</text>
-            <text class="figure" class:bright x={r.middle.x} y={r.middle.y + 10 * k} style:font-size="{10 * k}px">{figure(r)}</text>
+          {/if}
+          {#if fits.value}
+            <text class="figure" class:bright x={r.middle.x} y={r.middle.y + (fits.name ? 10 : 3.5) * k} style:font-size="{10 * k}px"
+              >{figure(r)}</text
+            >
           {/if}
         {/each}
       </svg>
     </div>
     {#if hottest && MEASURES[shown].of(hottest.stat) > 0}
-      <p class="foot"><b>{hottest.name}</b> has the most · {MEASURES[shown].say(MEASURES[shown].of(hottest.stat))}</p>
+      <p class="foot one-line"><b>{hottest.name}</b> has the most · {MEASURES[shown].say(MEASURES[shown].of(hottest.stat))}</p>
     {:else}
-      <p class="foot">Nothing to show for this yet.</p>
+      <p class="foot one-line">Nothing to show for this yet.</p>
     {/if}
   {:else}
     <p class="none">Rooms you draw on the plan show up here.</p>
@@ -148,7 +177,7 @@
 
 <style>
   .measures {
-    display: flex;
+    display: inline-flex;
     gap: 2px;
   }
 
@@ -216,13 +245,9 @@
     fill: var(--accent-ink);
   }
 
-  .foot,
-  .none {
+  .foot {
     font-size: 12px;
     color: var(--faint);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 
   .foot b {
@@ -232,6 +257,6 @@
 
   .none {
     font-size: 13px;
-    white-space: normal;
+    color: var(--faint);
   }
 </style>

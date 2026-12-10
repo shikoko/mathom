@@ -15,8 +15,8 @@
 <div class="widget" class:bleed>
   {#if !bleed}
     <header>
-      <h2 class="label">{name}</h2>
-      {#if meta}<span class="meta mono">{@render meta()}</span>{/if}
+      <h2 class="label one-line">{name}</h2>
+      {#if meta}<span class="meta mono one-line">{@render meta()}</span>{/if}
     </header>
   {/if}
   {@render children()}
@@ -37,6 +37,20 @@
     padding: 0;
   }
 
+  /* Small, the frame gives its room to what it shows. */
+  @container (max-height: 130px) {
+    .widget:not(.bleed) {
+      gap: 6px;
+      padding: 12px 14px;
+    }
+  }
+
+  @container (max-width: 200px) {
+    .widget:not(.bleed) {
+      padding-inline: 14px;
+    }
+  }
+
   header {
     display: flex;
     align-items: baseline;
@@ -45,17 +59,16 @@
     min-width: 0;
   }
 
+  /* When the two don't fit side by side, both give way and end in "…". */
   h2 {
+    flex: 0 1 auto;
     font-weight: 400;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 
   .meta {
+    flex: 0 1 auto;
     font-size: 12px;
     color: var(--text-2);
-    white-space: nowrap;
   }
 
   .meta :global(b) {

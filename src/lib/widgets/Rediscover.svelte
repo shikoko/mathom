@@ -3,6 +3,7 @@
   // and how long you've had it. The next one comes in square by square. The
   // core picks a different handful every day.
   import { api, type ItemSummary } from "../api";
+  import { monoWidth, textWidth } from "../fit";
   import { parseDate, roomName, withinRoom } from "../format";
   import { paths } from "../router.svelte";
   import { reduced, ticker } from "./motion.svelte";
@@ -40,16 +41,35 @@
   const delays = Array.from({ length: COLS * ROWS }, () => Math.random() * 720);
   const src = (item: ItemSummary) => api.fileUrl(item.cover!);
 
+  /** How long it's been yours: "Yours for 7 months", or "7 months" where that doesn't fit. */
   function owned(item: ItemSummary): string {
     const since = item.purchasedOn ?? item.createdAt.slice(0, 10);
     const months = Math.round((Date.now() - parseDate(since).getTime()) / (30.44 * 86_400_000));
     const verb = item.purchasedOn ? "Yours" : "Here";
     if (months < 1) return item.purchasedOn ? "Bought this month" : "Added this month";
-    if (months < 18) return `${verb} for ${months} month${months === 1 ? "" : "s"}`;
-    return `${verb} for ${Math.round(months / 12)} years`;
+    const time = months < 18 ? `${months} month${months === 1 ? "" : "s"}` : `${Math.round(months / 12)} years`;
+    const long = `${verb} for ${time}`;
+    return monoWidth(long, 11) <= box.width - 36 ? long : time;
   }
   const where = (item: ItemSummary) =>
     [roomName(item.placePath), withinRoom(item.placePath)].filter(Boolean).join(" › ") || "No place yet";
+
+  /**
+   * What fits over the photo, most wanted first: the name, where it is, the
+   * rest of a long name, the widget's own name at the top, how long it's
+   * been yours.
+   */
+  const fit = $derived.by(() => {
+    const two = !!shown && textWidth(shown.name, 17, 500) > box.width - 36;
+    let room = box.height - 32;
+    const take = (h: number) => (room >= h ? ((room -= h), true) : false);
+    take(21);
+    const place = take(17);
+    const lines = two && take(21) ? 2 : 1;
+    const label = take(22);
+    const since = take(20);
+    return { place, label, lines, since };
+  });
 </script>
 
 {#if shown && below}
@@ -85,12 +105,12 @@
         {/key}
       {/if}
       <div class="shade"></div>
-      <h2 class="label top">Rediscover</h2>
+      {#if fit.label}<h2 class="label top one-line">Rediscover</h2>{/if}
       {#key shown.id}
         <div class="about">
-          <div class="name">{shown.name}</div>
-          <div class="where">{where(shown)}</div>
-          <div class="since mono">{owned(shown)}</div>
+          <div class="name few-lines" style:--lines={fit.lines}>{shown.name}</div>
+          {#if fit.place}<div class="where one-line">{where(shown)}</div>{/if}
+          {#if fit.since}<div class="since mono one-line">{owned(shown)}</div>{/if}
         </div>
         {#if photos.length > 1}<i class="progress" style:animation-duration="{EVERY}ms"></i>{/if}
       {/key}
@@ -146,6 +166,7 @@
   .top {
     position: absolute;
     left: 18px;
+    right: 18px;
     top: 16px;
     font-weight: 400;
     color: var(--on-photo);
@@ -161,10 +182,8 @@
   .name {
     font-size: 17px;
     font-weight: 500;
+    line-height: 1.25;
     color: var(--text-strong);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
     animation: rise 520ms 380ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
   }
 
@@ -172,9 +191,6 @@
     margin-top: 2px;
     font-size: 12px;
     color: var(--text-2);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
     animation: rise 520ms 460ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
   }
 

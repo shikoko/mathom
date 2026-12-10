@@ -218,6 +218,7 @@ src/                 Svelte interface
   lib/api/           typed calls into the core, and the browser stand-in
   lib/screens/       Home, Items, Item, Add and edit, Search, Places
   lib/components/    the house, the level stack, the dock and friends
+  lib/widgets/       Home's widgets, one component each
   lib/plan.ts        floor-plan layout and the isometric projection
   lib/theming/       themes people make: colour maths, storage, the editor
   themes.css         the colour themes
@@ -243,6 +244,15 @@ change to a command usually needs a matching change there.
   make work out every token from six picked colours
   (`src/lib/theming/derive.ts`), so a new token needs a rule there too; its
   test fails until it has one.
+- **Widgets** show what fits their size, from one cell in the smallest
+  window to the whole board, and in the gallery's smaller previews. Each
+  works out what fits before it draws it, from its `box`: how many rows,
+  which figures, how big a number can be (`src/lib/fit.ts` measures text).
+  Text that can still run long, like a thing's name, goes in `.one-line` or
+  `.few-lines` (`src/app.css`), which end it in "…" and show the whole of it
+  on hover, never cut off at the edge. `src/lib/fit.test.ts` fails on a
+  widget that hides text another way. To check by eye, open the browser
+  preview with `?long`, which makes every name and price run long.
 - **Database changes** are a new numbered file in `crates/core/migrations/`.
   Never change one that has already been merged: someone's library has run it.
 - **Sample and test data** are made up: no real people, addresses, serial

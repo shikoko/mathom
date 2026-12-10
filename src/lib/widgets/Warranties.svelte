@@ -2,6 +2,7 @@
   // Warranties ahead: the months ahead as a line, with each warranty a light
   // on it. They glide in to where they end; the next one to end pings, and
   // the block cursor is today.
+  import { monoWidth } from "../fit";
   import { countdown, daysUntil } from "../format";
   import { paths } from "../router.svelte";
   import Cursor from "./Cursor.svelte";
@@ -26,6 +27,14 @@
   const ahead = $derived(dated.filter((w) => w.days >= 0 && w.days <= range));
   const ended = $derived(dated.filter((w) => w.days < 0).length);
   const x = (days: number) => 6 + (days / range) * (plotW - 12);
+
+  /** "in the next 6 months" beside the name when it fits, "in 6 months" when it doesn't. */
+  const within = $derived.by(() => {
+    const long = range === 365 ? "in the next year" : "in the next 6 months";
+    const ends = ended ? ` · ${ended} just ended` : "";
+    const room = box.width - 36 - monoWidth("Warranties ahead", 11, 0.08) - 12;
+    return monoWidth(`${ahead.length} ${long}${ends}`, 12) <= room ? long : range === 365 ? "in a year" : "in 6 months";
+  });
 
   /** Names go on the lowest row with room; when none has room, the light shows alone. */
   const placed = $derived.by(() => {
@@ -63,7 +72,7 @@
 
 <Widget name="Warranties ahead">
   {#snippet meta()}
-    {#if ahead.length}<b>{ahead.length}</b> in the next {range === 365 ? "year" : "6 months"}{/if}{#if ended}<span
+    {#if ahead.length}<b>{ahead.length}</b> {within}{/if}{#if ended}<span
         class="ended">{ahead.length ? " · " : ""}{ended} just ended</span
       >{/if}
   {/snippet}
@@ -103,7 +112,7 @@
             style:animation-delay="{150 + i * 90}ms"
           >
             <span class="tag" class:flip={p.flip} style:top="{topOf(p.row)}px"
-              ><span class="name">{p.item.name}</span><span class="mono left">{p.left}</span></span
+              ><span class="name one-line">{p.item.name}</span><span class="mono left">{p.left}</span></span
             >
           </a>
         {/if}
@@ -217,8 +226,6 @@
 
   .name {
     max-width: 150px;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 
   .left {
