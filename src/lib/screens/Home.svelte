@@ -16,11 +16,12 @@
   import { app } from "../app.svelte";
   import House, { type HousePin } from "../components/House.svelte";
   import House3D from "../components/House3D.svelte";
-  import type { Level3D, Preview3D } from "../house3d/stage";
+  import type { Level3D, Overlay3D, Preview3D, RoomPreview3D } from "../house3d/stage";
   import { METRE, newPieceSpot } from "../house3d/set";
-  import { fileNameOf, matchPiece } from "../scan/files";
+  import { fileNameOf, isModelFile, matchPiece } from "../scan/files";
+  import { foundOnPlan, MATCHES } from "../scan/room";
   import ScanPanel from "../scan/ScanPanel.svelte";
-  import { scans, type ScanTarget } from "../scan/scans.svelte";
+  import { scans, type ScanHouse, type ScanTarget } from "../scan/scans.svelte";
   import FirstRun from "../components/FirstRun.svelte";
   import FirstSteps from "../components/FirstSteps.svelte";
   import Icon from "../components/Icon.svelte";
@@ -28,22 +29,25 @@
   import RoomColour from "../components/RoomColour.svelte";
   import Thumb from "../components/Thumb.svelte";
   import WidgetGallery from "../components/WidgetGallery.svelte";
-  import { money, plural, withinRoom } from "../format";
+  import { money, nameList, plural, withinRoom } from "../format";
   import { firstRun } from "../firstRun.svelte";
   import { drawn } from "../motion";
   import {
     clampToRoom,
     collides,
     cornersOf,
+    footprint,
     freeSpot,
     layoutPins,
     layoutRooms,
     layoutZones,
     levelsOf,
+    overlapping,
     zoneAt,
+    zoneFits,
     zoneSpot,
   } from "../plan";
-  import { SHAPES, shapeIn, translate, type ShapeKind } from "../shape";
+  import { boxAround, isSimple, SHAPES, shapeIn, translate, withoutFolds, type ShapeKind } from "../shape";
   import { ariaShortcut, cap, keyName, modHeld, shortcut } from "../platform";
   import { paths } from "../router.svelte";
   import {
@@ -461,7 +465,14 @@
           : {};
         return [{ id: pin.id, roomId: pin.roomId, x: pin.x, y: pin.y, name: place.name, ...scanned }];
       });
-      return { id: id ?? "", rooms: rs, zones: zs, pins: ps };
+      // Rooms' scans, where they've been lined up on the plan.
+      const roomScans = rs.flatMap((r) => {
+        const model = brokenScans.has(r.id) ? undefined : scans.models[r.id];
+        if (!model?.outline || !model.at || model.ceiling == null) return [];
+        const { at, turn, ceiling, outline } = model;
+        return [{ room: r.id, url: api.fileUrl(model.light), at, turn, ceiling, outline }];
+      });
+      return { id: id ?? "", rooms: rs, zones: zs, pins: ps, roomScans };
     });
   });
   const scannedPieces = $derived(new Set(Object.keys(scans.models)));
@@ -487,6 +498,7 @@
 
   const level3dOf = (room: string) => levels3d.find((l) => l.rooms.some((r) => r.id === room));
   function scanRoom(target: ScanTarget): string | null {
+    if (target.kind === "new-room") return null;
     if (target.kind !== "piece") return target.room;
     return levels3d.flatMap((l) => l.pins).find((p) => p.id === target.id)?.roomId ?? null;
   }
@@ -500,8 +512,58 @@
     return zoneAt(at, (level3dOf(room)?.zones ?? []).filter((z) => z.roomId === room))?.id ?? null;
   }
 
+  /** Why a room can't have these corners: walls that cross, another room in the way, or zones that wouldn't fit. */
+  function whyNot(room: string, corners: Point[]): string | null {
+    const level = level3dOf(room);
+    if (!level) return "It isn't on the plan";
+    const to = withoutFolds(corners);
+    if (!isSimple(to)) return "Its walls would cross";
+    const fp = footprint(to);
+    const blocked = overlapping(fp, level.rooms, room);
+    if (blocked.length) return `It would overlap ${nameList(blocked.map((r) => r.name))}`;
+    const strays = level.zones.filter((z) => z.roomId === room && !zoneFits(z, fp));
+    if (strays.length) return `${nameList(strays.map((z) => z.name))} wouldn't fit in it`;
+    return null;
+  }
+
+  // What room scans need to know of the plan, and do to it.
+  const scanHouse: ScanHouse = {
+    corners: roomCorners,
+    pieces: (room) => roomPieces(room).map((p) => ({ id: p.id, name: p.name })),
+    roomOf: (piece) => levels3d.flatMap((l) => l.pins).find((p) => p.id === piece)?.roomId ?? null,
+    spotOf,
+    zoneAt: zoneIn,
+    whyNot,
+    async reshape(room, corners) {
+      const { rect, outline } = footprint(withoutFolds(corners));
+      moveRoom(room, rect, outline);
+      await Promise.all([...pending.keys()].map(flush));
+    },
+    async addRoom(name, level, corners) {
+      const fresh = await api.places();
+      const parentId = level || fresh.find((p) => p.kind === "home")?.id;
+      if (!parentId) throw new Error("There's no home to put it in.");
+      const there = layoutRooms(fresh, level || null);
+      const box = boxAround(corners);
+      const spot = freeSpot(there, { w: box.w, h: box.h });
+      const [dx, dy] = [spot.x - box.x, spot.y - box.y];
+      const place = await api.createPlace({ parentId, kind: "room", name: name ?? `Room ${there.length + 1}` });
+      const fp = footprint(translate(corners, dx, dy));
+      await api.setPlan(place.id, { rect: fp.rect, outline: fp.outline });
+      return { id: place.id, at: { x: dx, y: dy } };
+    },
+  };
+  $effect(() => {
+    scans.house = scanHouse;
+    return () => {
+      if (scans.house === scanHouse) scans.house = null;
+    };
+  });
+
   function dropScan(paths: string[], target: ScanTarget | { kind: "panel" } | null) {
     const [path] = paths;
+    // Several dropped off the rooms: each a room of its own.
+    if (paths.length > 1 && target?.kind === "new-room") return void scans.addRooms(paths, target.level);
     if (paths.length > 1) app.toast(`One scan at a time: this is ${fileNameOf(path)}.`);
     if (!target) return app.toast("Drop a scan on a room, or on a piece in one.");
     if (target.kind === "panel") return void scans.use(path);
@@ -514,10 +576,39 @@
     scans.open(target, { path });
   }
 
+  /** "+ Scan" on a piece, or on the room open as a set. */
+  function scanOf(id: string) {
+    pickedPiece = null;
+    if (rooms.some((r) => r.id === id)) scans.open({ kind: "room", room: id }, { whole: true });
+    else scans.open({ kind: "piece", id });
+  }
+
+  // Before there are rooms, room scans dropped on Home, or chosen, each make
+  // their room, with the pieces they found.
+  const empty = $derived(!!overview && !(rooms.length || editing || levels.length));
+  let scansOver = $state(false);
+  $effect(() => {
+    if (!empty) return;
+    return api.onFileDrop({
+      over: (paths) => (scansOver = !paths.length || paths.some(isModelFile)),
+      leave: () => (scansOver = false),
+      drop: (paths) => {
+        scansOver = false;
+        const files = paths.filter(isModelFile);
+        if (files.length) void scans.addRooms(files, "");
+        else if (paths.length) app.toast("Drop room scans: GLB, glTF, OBJ or USDZ files.");
+      },
+    });
+  });
+  async function chooseRoomScans() {
+    const files = await api.pickModelFiles();
+    if (files.length) await scans.addRooms(files, "");
+  }
+
   /** The scan in the panel, shown in the room before it's kept. */
   const preview3d = $derived.by((): Preview3D | null => {
     const p = scans.panel;
-    if (!p?.incoming) return null;
+    if (!p?.incoming || p.whole) return null;
     const room = scanRoom(p.target);
     if (!room) return null;
     const { width, depth, height } = p.incoming.facts;
@@ -530,6 +621,30 @@
       size: [width, depth, height],
       kept: p.step === "kept",
     };
+  });
+  /** A room's scan in the panel, lined up with its room before it's kept. */
+  const roomPreview3d = $derived.by((): RoomPreview3D | null => {
+    const p = scans.panel;
+    const facts = p?.incoming?.facts;
+    if (!p?.whole || !p.fit || !facts?.outline || facts.ceiling == null || p.target.kind !== "room") return null;
+    const { x, y, turn } = p.fit;
+    return { glb: p.incoming!.glb, room: p.target.room, at: { x, y }, turn, ceiling: facts.ceiling, outline: facts.outline, kept: p.step === "kept" };
+  });
+  /** Over a room's scan: its walls, the drawn room's where they differ, the pieces it found that will be kept. */
+  const overlay3d = $derived.by((): Overlay3D | null => {
+    const p = scans.panel;
+    const room = scans.room;
+    if (!p || !room || p.step === "kept") return null;
+    const outline = p.incoming?.facts.outline;
+    if (outline && p.fit) {
+      const ghosts = p.found.filter((f) => f.take).map((f) => foundOnPlan(f.piece, p.fit!));
+      // Once the scan's shape is picked, the drawing's no longer the room's.
+      const drawn = p.fit.score < MATCHES && !p.reshape;
+      return { room, outline, at: { x: p.fit.x, y: p.fit.y }, turn: p.fit.turn, drawn, ghosts };
+    }
+    const kept = scans.models[room];
+    if (p.incoming || !kept?.outline || !kept.at) return null;
+    return { room, outline: kept.outline, at: kept.at, turn: kept.turn, drawn: scans.keptMatch(room) < MATCHES, ghosts: [] };
   });
   const panelPiece = $derived(scans.piece ? (places.find((p) => p.id === scans.piece)?.name ?? null) : null);
   const panelRoom = $derived.by(() => {
@@ -619,12 +734,12 @@
     pending.set(id, { plan, timer: setTimeout(() => flush(id), 250) });
   }
 
-  function flush(id: string) {
+  function flush(id: string): Promise<unknown> {
     const job = pending.get(id);
-    if (!job) return;
+    if (!job) return Promise.resolve();
     clearTimeout(job.timer);
     pending.delete(id);
-    api.setPlan(id, job.plan).catch((error) => {
+    return api.setPlan(id, job.plan).catch((error) => {
       app.fail(error);
       app.changed();
     });
@@ -954,8 +1069,8 @@
 <svelte:window {onkeydown} {onresize} onpointermove={(e) => incoming && follow(e)} onpointerup={land} />
 
 <div class="home" class:editing class:arranging={board.arranging} class:resizing>
-  {#if overview && !(rooms.length || editing || levels.length)}
-    <FirstRun ondraw={startEditing} />
+  {#if empty}
+    <FirstRun ondraw={startEditing} onscans={chooseRoomScans} dropping={scansOver} making={scans.making} />
   {:else}
     <div class="board" bind:this={boardEl} bind:clientWidth={boardW} bind:clientHeight={boardH}>
       {#if board.arranging}
@@ -1295,8 +1410,10 @@
           selected={pickedPiece}
           onselect={(id) => (pickedPiece = id)}
           scanned={scannedPieces}
-          onscan={scans.panel ? undefined : (id) => ((pickedPiece = null), scans.open({ kind: "piece", id }))}
+          onscan={scans.panel ? undefined : scanOf}
           preview={preview3d}
+          roomPreview={roomPreview3d}
+          overlay={overlay3d}
           aside={scans.panel && scans.panel.step !== "kept" ? scanPanelW + 12 : 0}
           ondropscan={dropScan}
           ondragpanel={(over) => (scanOverPanel = over)}
@@ -1310,8 +1427,6 @@
             roomName={panelRoom}
             pieces={target.kind === "room" ? roomPieces(target.room) : []}
             dropping={scanOverPanel}
-            {spotOf}
-            zoneAt={zoneIn}
           />
         {/if}
       </div>

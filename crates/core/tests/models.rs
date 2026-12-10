@@ -2,7 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use chrono::NaiveDate;
-use mathom_core::{ModelFacts, NewPlace, PlaceKind, Store};
+use mathom_core::{ModelFacts, NewPlace, PlaceKind, Point, Store};
 use tempfile::TempDir;
 
 fn sample() -> (TempDir, Store) {
@@ -45,7 +45,23 @@ const FACTS: ModelFacts = ModelFacts {
     width: 2.1,
     depth: 0.9,
     height: 0.8,
+    outline: None,
+    ceiling: None,
 };
+
+/// What a room's scan comes with: its walls' outline (4.2 by 3.1 m) and its ceiling.
+fn room_facts() -> ModelFacts {
+    let corners = [(-2.1, -1.55), (2.1, -1.55), (2.1, 1.55), (-2.1, 1.55)];
+    ModelFacts {
+        triangles: 420_000,
+        light_triangles: 39_000,
+        width: 4.2,
+        depth: 3.1,
+        height: 2.5,
+        outline: Some(corners.iter().map(|&(x, y)| Point { x, y }).collect()),
+        ceiling: Some(2.45),
+    }
+}
 
 fn files_in(dir: &Path) -> usize {
     if !dir.exists() {
@@ -202,7 +218,110 @@ fn an_obj_brings_its_materials_and_pictures() {
 }
 
 #[test]
-fn only_scans_are_taken_and_only_on_furniture() {
+fn a_room_scan_keeps_its_walls_and_goes_on_the_plan() {
+    let (dir, mut store) = sample();
+    let living = place(&store, PlaceKind::Room, "Living room");
+    let staged = store
+        .stage_model(&export(&dir, "Living room.glb", b"glTF room"))
+        .unwrap();
+    let kept = store
+        .keep_model(&staged.id, &living, &light(), room_facts())
+        .unwrap();
+    let outline = kept.outline.clone().unwrap();
+    assert_eq!(outline.len(), 4);
+    assert_eq!(outline[1], Point { x: 2.1, y: -1.55 });
+    assert_eq!(kept.ceiling, Some(2.45));
+    assert_eq!(kept.at, None, "it waits to be put on the plan");
+
+    let placed = store
+        .set_model_place(
+            &living,
+            Point { x: 120.0, y: 80.0 },
+            -std::f64::consts::FRAC_PI_2,
+        )
+        .unwrap();
+    assert_eq!(placed.at, Some(Point { x: 120.0, y: 80.0 }));
+    assert!((placed.turn - 3.0 * std::f64::consts::FRAC_PI_2).abs() < 1e-9);
+    assert_eq!(store.models().unwrap()[0].outline, kept.outline);
+
+    // A new scan of the room waits to be put on the plan again.
+    let again = store
+        .stage_model(&export(&dir, "Living room 2.glb", b"glTF room 2"))
+        .unwrap();
+    let replaced = store
+        .keep_model(&again.id, &living, &light(), room_facts())
+        .unwrap();
+    assert_eq!(replaced.at, None);
+    assert_eq!(replaced.turn, 0.0);
+
+    // A piece's scan has no walls, whatever it's given; and it isn't put on the plan.
+    let cabinet = place(&store, PlaceKind::Furniture, "TV cabinet");
+    let piece = store
+        .stage_model(&export(&dir, "cabinet.glb", b"glTF piece"))
+        .unwrap();
+    let kept = store
+        .keep_model(&piece.id, &cabinet, &light(), room_facts())
+        .unwrap();
+    assert_eq!((kept.outline, kept.ceiling, kept.at), (None, None, None));
+    assert!(
+        store
+            .set_model_place(&cabinet, Point { x: 0.0, y: 0.0 }, 0.0)
+            .is_err()
+    );
+    assert!(
+        store
+            .set_model_place(
+                &living,
+                Point {
+                    x: f64::NAN,
+                    y: 0.0
+                },
+                0.0
+            )
+            .is_err()
+    );
+}
+
+#[test]
+fn a_room_scan_without_walls_is_turned_away() {
+    let (dir, mut store) = sample();
+    let living = place(&store, PlaceKind::Room, "Living room");
+    let staged = store.stage_model(&export(&dir, "room.glb", b"r")).unwrap();
+    let two = ModelFacts {
+        outline: Some(vec![Point { x: 0.0, y: 0.0 }, Point { x: 1.0, y: 0.0 }]),
+        ..room_facts()
+    };
+    let error = store
+        .keep_model(&staged.id, &living, &light(), two)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("walls"), "{error}");
+    let far = ModelFacts {
+        outline: Some(vec![
+            Point { x: 0.0, y: 0.0 },
+            Point { x: 1e9, y: 0.0 },
+            Point { x: 0.0, y: 1.0 },
+        ]),
+        ..room_facts()
+    };
+    assert!(
+        store
+            .keep_model(&staged.id, &living, &light(), far)
+            .is_err()
+    );
+    let ceiling = ModelFacts {
+        ceiling: Some(-1.0),
+        ..room_facts()
+    };
+    assert!(
+        store
+            .keep_model(&staged.id, &living, &light(), ceiling)
+            .is_err()
+    );
+}
+
+#[test]
+fn only_scans_are_taken_and_only_on_furniture_and_rooms() {
     let (dir, mut store) = sample();
     let error = store
         .stage_model(&export(&dir, "notes.txt", b"hi"))
@@ -212,10 +331,23 @@ fn only_scans_are_taken_and_only_on_furniture() {
 
     let living = place(&store, PlaceKind::Room, "Living room");
     let cabinet = place(&store, PlaceKind::Furniture, "TV cabinet");
+    let home = store
+        .places()
+        .unwrap()
+        .into_iter()
+        .find(|p| p.kind == PlaceKind::Home)
+        .unwrap()
+        .id;
     let staged = store.stage_model(&export(&dir, "room.glb", b"r")).unwrap();
+    // A room's scan needs its walls; a home takes none.
     assert!(
         store
             .keep_model(&staged.id, &living, &light(), FACTS)
+            .is_err()
+    );
+    assert!(
+        store
+            .keep_model(&staged.id, &home, &light(), room_facts())
             .is_err()
     );
     assert!(

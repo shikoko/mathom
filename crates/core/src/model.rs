@@ -571,8 +571,16 @@ pub struct PlaceModel {
     pub width: f64,
     pub depth: f64,
     pub height: f64,
-    /// How far it's turned from standing with its back to the nearest wall, in radians.
+    /// A piece's: how far it's turned from standing with its back to the
+    /// nearest wall. A room's: how far it's turned on the plan. In radians.
     pub turn: f64,
+    /// A room's scan: the outline its walls make on the floor, in metres
+    /// round its own middle.
+    pub outline: Option<Vec<Point>>,
+    /// A room's scan: its ceiling's height over its floor, in metres.
+    pub ceiling: Option<f64>,
+    /// A room's scan: where its middle is on the plan, once it's been put there.
+    pub at: Option<Point>,
     pub updated_at: String,
 }
 
@@ -589,7 +597,7 @@ pub struct StagedModel {
 }
 
 /// What the UI worked out from a scan while making its light copy.
-#[derive(Debug, Clone, Copy, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModelFacts {
     pub triangles: i64,
@@ -597,4 +605,10 @@ pub struct ModelFacts {
     pub width: f64,
     pub depth: f64,
     pub height: f64,
+    /// A room's scan: the outline its walls make on the floor, in metres.
+    #[serde(default)]
+    pub outline: Option<Vec<Point>>,
+    /// A room's scan: its ceiling's height over its floor, in metres.
+    #[serde(default)]
+    pub ceiling: Option<f64>,
 }

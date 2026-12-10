@@ -67,6 +67,7 @@ pub fn run() {
             commands::discard_staged_model,
             commands::keep_model,
             commands::turn_model,
+            commands::place_model,
             commands::remove_model,
             commands::set_place_color,
             commands::delete_place,

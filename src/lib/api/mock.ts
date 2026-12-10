@@ -857,6 +857,22 @@ export const mockApi: Api = {
     });
   },
 
+  pickModelFiles() {
+    return new Promise((resolve) => {
+      const input = document.createElement("input");
+      input.type = "file";
+      input.multiple = true;
+      input.accept = MODEL_TYPES.map((t) => `.${t}`).join(",");
+      input.addEventListener("change", () => {
+        const files = [...(input.files ?? [])];
+        for (const file of files) scanFiles.set(file.name, file);
+        resolve(files.map((f) => f.name));
+      });
+      input.addEventListener("cancel", () => resolve([]));
+      input.click();
+    });
+  },
+
   async stageModel(path) {
     const file = scanFiles.get(path);
     if (!file) throw `Couldn't find ${path}.`;
@@ -870,7 +886,8 @@ export const mockApi: Api = {
 
   async keepModel(staged, placeId, light, facts) {
     const row = lib.row(placeId);
-    if (row.kind !== "furniture") throw "Scans go on furniture for now.";
+    if (row.kind !== "furniture" && row.kind !== "room") throw "Scans go on furniture and rooms.";
+    const room = row.kind === "room";
     const file = stagedFiles.get(staged);
     const old = models.get(placeId);
     if (old) URL.revokeObjectURL(old.light);
@@ -882,11 +899,25 @@ export const mockApi: Api = {
       size: file?.size ?? light.byteLength,
       lightSize: light.byteLength,
       ...facts,
+      outline: room ? (facts.outline ?? null) : null,
+      ceiling: room ? (facts.ceiling ?? null) : null,
+      at: null,
       turn: 0,
       updatedAt: new Date().toISOString(),
     };
     models.set(placeId, model);
     return model;
+  },
+
+  async placeModel(placeId, at, turn) {
+    const model = models.get(placeId);
+    if (!model) throw "That scan doesn't exist any more.";
+    if (lib.row(placeId).kind !== "room") throw "Only a room's scan goes on the plan.";
+    if (![at.x, at.y, turn].every(Number.isFinite)) throw "That isn't a place on the plan.";
+    const tau = Math.PI * 2;
+    const placed = { ...model, at: { x: at.x, y: at.y }, turn: ((turn % tau) + tau) % tau, updatedAt: new Date().toISOString() };
+    models.set(placeId, placed);
+    return placed;
   },
 
   async turnModel(placeId, turn) {

@@ -44,12 +44,22 @@ export const tauriApi: Api = {
     });
     return typeof picked === "string" ? picked : null;
   },
+  async pickModelFiles() {
+    const picked = await open({
+      multiple: true,
+      directory: false,
+      title: "Choose room scans",
+      filters: [{ name: "3D scans", extensions: [...MODEL_TYPES] }],
+    });
+    return Array.isArray(picked) ? picked : typeof picked === "string" ? [picked] : [];
+  },
   stageModel: (path) => invoke("stage_model", { path }),
   discardStagedModel: (id) => invoke("discard_staged_model", { id }),
   // The light copy goes as the request's body rather than as JSON.
   keepModel: (staged, placeId, light, facts) =>
     invoke("keep_model", light, { headers: { "x-staged": staged, "x-place": placeId, "x-facts": JSON.stringify(facts) } }),
   turnModel: (placeId, turn) => invoke("turn_model", { placeId, turn }),
+  placeModel: (placeId, at, turn) => invoke("place_model", { placeId, at, turn }),
   removeModel: (placeId) => invoke("remove_model", { placeId }),
   items: (filter = {}) => invoke("items", { filter }),
   item: (id) => invoke("item", { id }),

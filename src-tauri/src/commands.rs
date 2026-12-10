@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use chrono::{Local, NaiveDate};
 use mathom_core::{
     AttachmentKind, Error, HomeStats, Item, ItemFilter, ItemInput, ItemSummary, ModelFacts,
-    NewPlace, Overview, Place, PlaceChanges, PlaceModel, PlanInput, SearchResults, StagedModel,
-    Store,
+    NewPlace, Overview, Place, PlaceChanges, PlaceModel, PlanInput, Point, SearchResults,
+    StagedModel, Store,
 };
 use tauri::ipc::{InvokeBody, Request};
 use tauri::{AppHandle, State};
@@ -130,6 +130,16 @@ pub async fn turn_model(
     turn: f64,
 ) -> Result<PlaceModel> {
     with(&state, |s| s.turn_model(&place_id, turn))
+}
+
+#[tauri::command]
+pub async fn place_model(
+    state: State<'_, AppState>,
+    place_id: String,
+    at: Point,
+    turn: f64,
+) -> Result<PlaceModel> {
+    with(&state, |s| s.set_model_place(&place_id, at, turn))
 }
 
 #[tauri::command]

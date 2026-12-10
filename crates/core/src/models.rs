@@ -1,4 +1,5 @@
-//! 3D scans of furniture, made with a phone app and dropped on the house.
+//! 3D scans of furniture and rooms, made with a phone app and dropped on
+//! the house.
 //!
 //! A scan file is first copied in to wait while it's looked at ("staged"),
 //! with the files it uses beside it, like a glTF's buffers or an OBJ's
@@ -13,7 +14,7 @@ use std::path::{Component, Path, PathBuf};
 
 use rusqlite::{OptionalExtension, Row, params};
 
-use crate::model::{ModelFacts, PlaceKind, PlaceModel, StagedModel};
+use crate::model::{ModelFacts, PlaceKind, PlaceModel, Point, StagedModel};
 use crate::store::{new_id, now};
 use crate::{Error, Result, Store};
 
@@ -32,9 +33,11 @@ const MOST_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 const MOST_LIGHT: usize = 64 * 1024 * 1024;
 /// Nothing in a home is bigger than this, in metres.
 const MOST_METRES: f64 = 100.0;
+/// Most corners a room scan's outline has.
+const MOST_CORNERS: usize = 256;
 
 const COLUMNS: &str = "place_id, file_name, original, light, size, light_size, triangles,
-     light_triangles, width, depth, height, turn, updated_at";
+     light_triangles, width, depth, height, turn, updated_at, outline, ceiling, at_x, at_y";
 
 impl Store {
     /// Where scans are kept.
@@ -80,6 +83,18 @@ impl Store {
             height: row.get(10)?,
             turn: row.get(11)?,
             updated_at: row.get(12)?,
+            outline: row
+                .get::<_, Option<String>>(13)?
+                .and_then(|json| serde_json::from_str::<Vec<[f64; 2]>>(&json).ok())
+                .map(|pairs| pairs.into_iter().map(|[x, y]| Point { x, y }).collect()),
+            ceiling: row.get(14)?,
+            at: match (
+                row.get::<_, Option<f64>>(15)?,
+                row.get::<_, Option<f64>>(16)?,
+            ) {
+                (Some(x), Some(y)) => Some(Point { x, y }),
+                _ => None,
+            },
         })
     }
 
@@ -171,8 +186,9 @@ impl Store {
         Ok(())
     }
 
-    /// Keeps a staged scan as a piece's, with the light copy the house
-    /// draws. A scan the piece had before goes.
+    /// Keeps a staged scan as a piece's or a room's, with the light copy the
+    /// house draws. A scan it had before goes; a room's new scan waits to be
+    /// put on the plan ([`Store::set_model_place`]).
     pub fn keep_model(
         &mut self,
         staged: &str,
@@ -183,9 +199,37 @@ impl Store {
         check_id(staged)?;
         let index = self.place_index()?;
         let row = index.get(place_id).ok_or(Error::NotFound("place"))?;
-        if row.kind != PlaceKind::Furniture {
-            return Err(Error::invalid("Scans go on furniture for now."));
-        }
+        let room = match row.kind {
+            PlaceKind::Furniture => false,
+            PlaceKind::Room => true,
+            _ => return Err(Error::invalid("Scans go on furniture and rooms.")),
+        };
+        // A room's scan says where its walls are and how high its ceiling.
+        let (outline, ceiling) = if room {
+            let outline = facts.outline.as_deref().unwrap_or_default();
+            if outline.len() < 3
+                || outline.len() > MOST_CORNERS
+                || outline.iter().any(|p| {
+                    !(p.x.is_finite() && p.y.is_finite())
+                        || p.x.abs() > MOST_METRES
+                        || p.y.abs() > MOST_METRES
+                })
+            {
+                return Err(Error::invalid(
+                    "MATHOM couldn't find the room's walls in that scan.",
+                ));
+            }
+            if facts
+                .ceiling
+                .is_some_and(|c| !c.is_finite() || c <= 0.0 || c > MOST_METRES)
+            {
+                return Err(Error::invalid("That scan's size doesn't look right."));
+            }
+            let pairs: Vec<[f64; 2]> = outline.iter().map(|p| [p.x, p.y]).collect();
+            (Some(serde_json::to_string(&pairs)?), facts.ceiling)
+        } else {
+            (None, None)
+        };
         if light.len() < 12 || &light[..4] != b"glTF" || light.len() > MOST_LIGHT {
             return Err(Error::invalid(
                 "The scan's light copy didn't come out right. Try it again.",
@@ -214,15 +258,17 @@ impl Store {
             let base = format!("{MODELS_DIR}/{place_id}/{version}");
             self.conn.execute(
                 "INSERT INTO place_models (place_id, file_name, original, light, size, light_size,
-                     triangles, light_triangles, width, depth, height, turn, created_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 0, ?12, ?12)
+                     triangles, light_triangles, width, depth, height, turn, created_at, updated_at,
+                     outline, ceiling, at_x, at_y)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 0, ?12, ?12, ?13, ?14, NULL, NULL)
                  ON CONFLICT (place_id) DO UPDATE SET
                      file_name = excluded.file_name, original = excluded.original,
                      light = excluded.light, size = excluded.size,
                      light_size = excluded.light_size, triangles = excluded.triangles,
                      light_triangles = excluded.light_triangles, width = excluded.width,
                      depth = excluded.depth, height = excluded.height, turn = 0,
-                     updated_at = excluded.updated_at",
+                     updated_at = excluded.updated_at, outline = excluded.outline,
+                     ceiling = excluded.ceiling, at_x = NULL, at_y = NULL",
                 params![
                     place_id,
                     file_name,
@@ -236,6 +282,8 @@ impl Store {
                     facts.depth,
                     facts.height,
                     at,
+                    outline,
+                    ceiling,
                 ],
             )?;
             Ok::<_, Error>(())
@@ -270,7 +318,30 @@ impl Store {
         self.place_model(place_id)?.ok_or(Error::NotFound("scan"))
     }
 
-    /// Takes a piece's scan away; it goes back to being drawn as a block.
+    /// Puts a room's scan on the plan: its middle at `at` (plan units),
+    /// turned `turn` (radians).
+    pub fn set_model_place(&mut self, place_id: &str, at: Point, turn: f64) -> Result<PlaceModel> {
+        if ![at.x, at.y, turn].iter().all(|v| v.is_finite()) || at.x.abs() > 1e6 || at.y.abs() > 1e6
+        {
+            return Err(Error::invalid("That isn't a place on the plan."));
+        }
+        let index = self.place_index()?;
+        let row = index.get(place_id).ok_or(Error::NotFound("place"))?;
+        if row.kind != PlaceKind::Room {
+            return Err(Error::invalid("Only a room's scan goes on the plan."));
+        }
+        let changed = self.conn.execute(
+            "UPDATE place_models SET at_x = ?2, at_y = ?3, turn = ?4, updated_at = ?5 WHERE place_id = ?1",
+            params![place_id, at.x, at.y, turn.rem_euclid(std::f64::consts::TAU), now()],
+        )?;
+        if changed == 0 {
+            return Err(Error::NotFound("scan"));
+        }
+        self.place_model(place_id)?.ok_or(Error::NotFound("scan"))
+    }
+
+    /// Takes a scan away; a piece goes back to being drawn as a block, a
+    /// room as drawn.
     pub fn remove_model(&mut self, place_id: &str) -> Result<()> {
         self.conn
             .execute("DELETE FROM place_models WHERE place_id = ?1", [place_id])?;
