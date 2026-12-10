@@ -76,10 +76,13 @@
     nearestWall,
     outlineOfCells,
     outwardNormals,
+    pieceToKeep,
     rectCorners,
     removeCorner,
     translate,
+    holesIn,
     withoutFolds,
+    withoutSlivers,
   } from "../shape";
 
   interface Props {
@@ -130,6 +133,8 @@
     painting?: boolean;
     /** While painting, the brush takes floor away instead. Alt does the other one. */
     erasing?: boolean;
+    /** Pixels along the top of the stage kept clear of the plan, for something laid over it. */
+    clearTop?: number;
     /**
      * A spot to point out, like where an item is kept: once the camera has
      * landed, crosshairs run through it along the plan, it pings, and its
@@ -159,6 +164,7 @@
     pickedCorner = $bindable(null),
     freeCorners = false,
     painting = false,
+    clearTop = 0,
     erasing = false,
     locate = null,
   }: Props = $props();
@@ -232,8 +238,21 @@
     strays: ZoneShape[];
     /** How far the magnet would shift it on each axis, if at all, when let go. */
     pull: { dx: number | null; dy: number | null };
-    /** Floor being painted on or off: its squares, and where the brush was last. */
-    paint: { cells: Set<string>; erase: boolean; last: Point } | null;
+    /**
+     * Floor being added or taken away: its squares, where the brush was
+     * last, squares it went over that couldn't change yet, and why not.
+     */
+    paint: {
+      cells: Set<string>;
+      erase: boolean;
+      last: Point;
+      pending: Set<string>;
+      why: string | null;
+      /** Another room or zone the press was on, picked if this turns out to be a click that changed nothing. */
+      other: string | null;
+      /** How far the pointer has gone from where it was pressed, in pixels. */
+      travel: number;
+    } | null;
   }
   type Drag = RoomDrag | { kind: "pin"; id: string; room: Footprint; from: Point; point: Point; start: Point; moved: boolean };
   let drag = $state<Drag | null>(null);
@@ -347,14 +366,34 @@
     });
   });
   let hadWidth = false;
-  /** Fits the camera's view into the stage, between the columns. */
-  function framed(seen: ViewBox, columns: number): ViewBox {
-    if (!columns) return frame(seen, { w: width, h: height }, PAD);
-    const fit = frame(seen, { w: Math.max(width - 2 * columns, 1), h: height }, PAD);
-    const scale = Math.max(width - 2 * columns, 1) / fit.w;
-    return { x: fit.x - columns / scale, y: fit.y, w: fit.w + (2 * columns) / scale, h: fit.h };
+  /** The strip kept clear at the top, easing open and shut. */
+  const clear = new Tween(0, { duration: 300, easing: cubicInOut });
+  $effect(() => {
+    clear.target = clearTop;
+  });
+  /**
+   * Fits the camera's view into the stage, between the columns. With a
+   * strip kept clear at the top, the plan moves down and shrinks only as
+   * far as it must for the rooms (from `content`, their top in the view)
+   * to start under it: the air round them may go under the strip.
+   */
+  function framed(seen: ViewBox, columns: number, top = 0, content = seen.y): ViewBox {
+    const w = Math.max(width - 2 * columns, 1);
+    let below = 0;
+    let fit = frame(seen, { w, h: height }, PAD);
+    for (let i = 0; i < 6 && top > 0; i++) {
+      const starts = below + (content - fit.y) * (w / fit.w);
+      if (starts >= top - 0.5) break;
+      below = Math.min(below + top - starts, height - 1);
+      fit = frame(seen, { w, h: Math.max(height - below, 1) }, PAD);
+    }
+    if (!columns && !below) return fit;
+    const scale = w / fit.w;
+    return { x: fit.x - columns / scale, y: fit.y - below / scale, w: fit.w + (2 * columns) / scale, h: fit.h + below / scale };
   }
-  const box = $derived(framed(cameraBox(camera.current, view, LIFT, THICK), rail.current));
+  const box = $derived(
+    framed(cameraBox(camera.current, view, LIFT, THICK), rail.current, clear.current, cameraBox(whole, view, LIFT, THICK).y),
+  );
   /** Plan-space units per screen pixel, for things that keep their size. */
   const unit = $derived(box.w / Math.max(width, 1));
   const settled = $derived(editing && camera.current.flat > 0.995);
@@ -596,7 +635,9 @@
   };
 
   const restView = $derived(projector(camera.target.flat, app.orbit.target));
-  const restBox = $derived(framed(cameraBox(camera.target, restView, LIFT, THICK), railWidth));
+  const restBox = $derived(
+    framed(cameraBox(camera.target, restView, LIFT, THICK), railWidth, clearTop, cameraBox(whole, restView, LIFT, THICK).y),
+  );
   function restScreen(x: number, y: number, z = 0) {
     const [sx, sy] = restView.project(x, y, z);
     return { left: ((sx - restBox.x) / restBox.w) * width, top: ((sy - restBox.y) / restBox.h) * height };
@@ -815,16 +856,15 @@
     const area = painting ? areaOf(selected) : undefined;
     let picked: string;
     if (area) {
-      // Painting: a press on another room, or another zone of the same room,
-      // picks it; anywhere else paints the one picked.
+      // Floor mode: every press is a stroke of the brush on the room picked,
+      // so one can start outside it, on another room. A click there that
+      // changes nothing picks that room (or another zone of the same room).
       const home = "roomId" in area ? area.roomId : area.id;
       const other = roomId && roomId !== home ? roomId : zoneId && "roomId" in area && zoneId !== area.id ? zoneId : null;
-      if (other) {
-        onselect?.(other);
-        return;
-      }
       const cells = cellsOf(cornersOf(area), CELL);
-      drag = { ...roomDrag(area, null, null, false, start), moved: true, paint: { cells, erase: erasing !== event.altKey, last: start } };
+      const erase = erasing !== event.altKey;
+      const paint = { cells, erase, last: start, pending: new Set<string>(), why: null, other, travel: 0 };
+      drag = { ...roomDrag(area, null, null, false, start), moved: true, paint };
       stamp(drag, start);
       picked = area.id;
     } else if (pin && room) {
@@ -879,8 +919,14 @@
     };
   }
 
+  /** A room or zone, and a zone's own room: what to check it against. */
+  type Canvas = Pick<RoomDrag, "id" | "parent">;
+  const canvasOf = (area: RoomShape): Canvas => ({
+    id: area.id,
+    parent: "roomId" in area ? (rooms.find((r) => r.id === area.roomId) ?? null) : null,
+  });
   /** What a dragged room or zone can't overlap: the other rooms, or its room's other zones. */
-  const peers = (d: RoomDrag): RoomShape[] => (d.parent ? zonesOf(d.parent.id) : rooms).filter((r) => r.id !== d.id);
+  const peers = (d: Canvas): RoomShape[] => (d.parent ? zonesOf(d.parent.id) : rooms).filter((r) => r.id !== d.id);
   /** What it lines up with and is pulled onto: those, and a zone's own room. */
   const neighbours = (d: RoomDrag): RoomShape[] => (d.parent ? [...peers(d), d.parent] : peers(d));
   /** Whether it can't be dropped where it is. */
@@ -982,61 +1028,126 @@
     return { x: x + CELL / 2, y: y + CELL / 2 };
   };
   /** Whether a square may be painted on: not in another room (or zone), and a zone's inside its room. */
-  function paintable(d: RoomDrag, key: string) {
+  function paintable(c: Canvas, key: string) {
     const m = middleOfCell(key);
-    if (d.parent && !inside(cornersOf(d.parent), m)) return false;
-    return !peers(d).some((r) => inside(cornersOf(r), m));
+    if (c.parent && !inside(cornersOf(c.parent), m)) return false;
+    return !peers(c).some((r) => inside(cornersOf(r), m));
   }
   /** Whether a square must stay: under one of a room's zones. */
-  const kept = (d: RoomDrag, key: string) => !d.parent && zonesOf(d.id).some((z) => inside(cornersOf(z), middleOfCell(key)));
+  const kept = (c: Canvas, key: string) => !c.parent && zonesOf(c.id).some((z) => inside(cornersOf(z), middleOfCell(key)));
+
+  /** Why floor can't be taken from the middle of a room. */
+  const HOLE = "Rooms can't have holes: start at a wall";
 
   /**
-   * The brush put down at a point: its squares added or taken away, if the
-   * room is still one piece that fits where it is. Squares that would break
-   * it are left as they were, so the brush slides along walls and zones.
+   * What a brush does: the squares after it and their outline (null when
+   * nothing changed), the squares it couldn't change yet, and why not.
+   */
+  type Painted = { cells: Set<string>; outline: Point[] | null; left: string[]; why: string | null };
+
+  /**
+   * Some squares added to a room or zone, or taken away: all at once, or
+   * failing that, one at a time while any will go. Adding floor round
+   * empty floor fills it in too. Taking floor away also takes the strips
+   * one square wide it leaves along a wall, and any piece it cuts off: the
+   * piece with the zones stays, or the biggest.
+   */
+  function painted(c: Canvas, cells: Set<string>, keys: string[], erase: boolean): Painted {
+    const area = areaOf(c.id);
+    const nothing = (why: string | null): Painted => ({ cells, outline: null, left: [], why });
+    if (!area) return nothing(null);
+    let want: string[];
+    if (erase) {
+      const mine = keys.filter((k) => cells.has(k));
+      want = mine.filter((k) => !kept(c, k));
+      if (want.length === 0) {
+        const under = zonesOf(c.id).filter((z) => mine.some((k) => inside(cornersOf(z), middleOfCell(k))));
+        if (under.length === 0) return nothing(null);
+        return nothing(`Under ${nameList(under.map((z) => z.name))}: move ${under.length > 1 ? "them" : "it"} first`);
+      }
+    } else {
+      const fresh = keys.filter((k) => !cells.has(k));
+      want = fresh.filter((k) => paintable(c, k));
+      if (want.length === 0) {
+        const there = peers(c).filter((r) => fresh.some((k) => inside(cornersOf(r), middleOfCell(k))));
+        if (there.length > 0) return nothing(`${nameList(there.map((r) => r.name))} ${there.length > 1 ? "are" : "is"} in the way`);
+        return nothing(fresh.length > 0 && c.parent ? `Keep it inside ${c.parent.name}` : null);
+      }
+    }
+    // Floor under zones stays, and so do strips that were thin already.
+    const zoneCells = new Set(erase ? [...cells].filter((k) => kept(c, k)) : []);
+    const solid = withoutSlivers(cells, CELL);
+    const stays = new Set([...zoneCells, ...[...cells].filter((k) => !solid.has(k))]);
+    const attempt = (from: Set<string>, some: string[]): { cells: Set<string>; outline: Point[] } | { why: string } => {
+      let next = new Set(from);
+      for (const k of some) {
+        if (erase) next.delete(k);
+        else next.add(k);
+      }
+      if (!erase) {
+        const closed = holesIn(next, CELL);
+        const there = peers(c).filter((r) => closed.some((k) => inside(cornersOf(r), middleOfCell(k))));
+        if (there.length > 0) return { why: `Would close in ${nameList(there.map((r) => r.name))}` };
+        if (closed.some((k) => !paintable(c, k))) return { why: `Keep it inside ${c.parent?.name ?? "its room"}` };
+        for (const k of closed) next.add(k);
+      }
+      if (erase) {
+        const piece = pieceToKeep(withoutSlivers(next, CELL, stays), CELL, zoneCells);
+        if (!piece) {
+          const zoneNames = nameList(zonesOf(c.id).map((z) => z.name));
+          return { why: zoneCells.size > 0 ? `Would cut ${zoneNames} apart` : `Can't take all of ${area.name}` };
+        }
+        next = piece;
+      }
+      const outline = outlineOfCells(next, CELL);
+      if (!outline) {
+        if (!erase && (pieceToKeep(next, CELL)?.size ?? 0) < next.size) return { why: `Not touching ${area.name}` };
+        return { why: erase ? HOLE : "Would only touch at a corner" };
+      }
+      const found = check(area, outline);
+      if (found.blocked.length > 0) return { why: `Overlaps ${nameList(found.blocked.map((r) => r.name))}` };
+      if (found.outside) return { why: `Keep it inside ${c.parent?.name ?? "its room"}` };
+      if (found.strays.length > 0) return { why: `${nameList(found.strays.map((z) => z.name))} wouldn't fit` };
+      if (found.crossed) return { why: "Walls would cross" };
+      return { cells: next, outline };
+    };
+    const whole = attempt(cells, want);
+    if ("cells" in whole) return { ...whole, left: [], why: null };
+    let now = cells;
+    let outline: Point[] | null = null;
+    let left = want;
+    let progress = true;
+    while (progress && left.length > 0) {
+      progress = false;
+      for (const k of left) {
+        if (now.has(k) !== erase) continue;
+        const one = attempt(now, [k]);
+        if ("cells" in one) [now, outline, progress] = [one.cells, one.outline, true];
+      }
+      left = left.filter((k) => now.has(k) === erase);
+    }
+    return { cells: now, outline, left, why: outline ? null : whole.why };
+  }
+
+  /**
+   * The brush put down at a point. Squares it went over earlier that
+   * couldn't change then are tried again once something has: so a stroke
+   * from the middle of a room out to a wall takes all it went over.
    */
   function stamp(d: RoomDrag, p: Point) {
     const paint = d.paint;
-    const area = areaOf(d.id);
-    if (!paint || !area) return;
+    if (!paint) return;
     const corner = brushAt(p);
-    const keys = brushCells(corner.x, corner.y, BRUSH, CELL).filter((k) =>
-      paint.erase ? paint.cells.has(k) && !kept(d, k) : !paint.cells.has(k) && paintable(d, k),
-    );
-    const fits = (cells: Set<string>) => {
-      const outline = outlineOfCells(cells, CELL);
-      if (!outline) return null;
-      const found = check(area, outline);
-      return found.crossed || found.outside || found.blocked.length > 0 || found.strays.length > 0 ? null : outline;
-    };
-    const apply = (cells: Set<string>, some: string[]) => {
-      const next = new Set(cells);
-      for (const k of some) {
-        if (paint.erase) next.delete(k);
-        else next.add(k);
-      }
-      return next;
-    };
-    // The whole brush at once, or failing that, a square at a time until none will go.
-    let cells = paint.cells;
-    let outline: Point[] | null = null;
-    const whole = keys.length > 0 ? apply(cells, keys) : null;
-    const all = whole ? fits(whole) : null;
-    if (whole && all) [cells, outline] = [whole, all];
-    else {
-      let left = keys;
-      let progress = true;
-      while (progress && left.length > 0) {
-        progress = false;
-        for (const k of left) {
-          const next = apply(cells, [k]);
-          const found = fits(next);
-          if (found) [cells, outline, progress] = [next, found, true];
-        }
-        left = left.filter((k) => cells.has(k) === paint.erase);
-      }
+    const done = painted(d, paint.cells, brushCells(corner.x, corner.y, BRUSH, CELL), paint.erase);
+    paint.why = done.why;
+    for (const k of done.left) paint.pending.add(k);
+    if (!done.outline) return;
+    let { cells, outline } = done;
+    if (paint.pending.size > 0) {
+      const again = painted(d, cells, [...paint.pending], paint.erase);
+      paint.pending = new Set(again.left);
+      if (again.outline) [cells, outline] = [again.cells, again.outline];
     }
-    if (!outline) return;
     paint.cells = cells;
     d.corners = outline;
   }
@@ -1053,6 +1164,16 @@
   /** The brush under the pointer while painting, and whether it takes floor away. */
   let brush = $state<{ at: Point; erase: boolean } | null>(null);
   const brushing = $derived(editing && painting && settled && !!areaOf(selected));
+  /** Why the brush can't do anything where it is: as it's dragged, or if it were pressed there. */
+  const brushWhy = $derived.by(() => {
+    if (!brushing || !brush) return null;
+    // A stroke started in the middle of a room takes it all once it gets to a wall.
+    if (drag?.kind === "room" && drag.paint) return drag.paint.why === HOLE ? "Keep going to a wall" : drag.paint.why;
+    const area = areaOf(selected);
+    if (!area) return null;
+    const keys = brushCells(brush.at.x, brush.at.y, BRUSH, CELL);
+    return painted(canvasOf(area), cellsOf(cornersOf(area), CELL), keys, brush.erase).why;
+  });
   function hover(event: PointerEvent) {
     brush = brushing && !turning ? { at: brushAt(toPlan(event)), erase: erasing !== event.altKey } : null;
   }
@@ -1097,6 +1218,10 @@
     const at = toPlan(event);
     if (drag.kind === "room" && drag.paint) {
       hover(event);
+      drag.paint.travel = Math.max(drag.paint.travel, Math.hypot(at.x - drag.start.x, at.y - drag.start.y) / unit);
+      // Alt held or let go mid-stroke turns the brush over from there on.
+      const erase = erasing !== event.altKey;
+      if (erase !== drag.paint.erase) Object.assign(drag.paint, { erase, pending: new Set<string>(), why: null });
       return paintTo(drag, at);
     }
     if (drag.kind === "room") freeOrSquare(drag, event.altKey);
@@ -1147,6 +1272,10 @@
     const done = drag;
     drag = null;
     if (!done?.moved) return;
+    if (done.kind === "room" && done.paint?.other && done.paint.travel < 3 && unchanged(done.corners, done.fromCorners)) {
+      onselect?.(done.paint.other);
+      return;
+    }
     if (done.kind === "room") {
       const reshape = !!done.handle || !!done.grip || !!done.paint;
       if (stuck(done)) {
@@ -1355,6 +1484,7 @@
       class:dragging={!!drag?.moved}
       class:turning={!!turning?.moved}
       class:painting={brushing}
+      class:cant={brushing && !!brushWhy}
       onclick={pick}
       onpointerdown={grab}
       onpointermove={pull}
@@ -1546,19 +1676,6 @@
         </g>
       {/if}
 
-      {#if brushing && brush}
-        <!-- The brush: the squares a press would paint on, or take away. -->
-        <g class="brush" class:erase={brush.erase} transform={view.matrix(0)}>
-          <rect
-            x={brush.at.x}
-            y={brush.at.y}
-            width={BRUSH}
-            height={BRUSH}
-            stroke-width={2 * unit}
-            stroke-dasharray="0 {5 * unit}"
-          />
-        </g>
-      {/if}
 
       {#if guides.length > 0}
         <g class="guides" transform={view.matrix(0)}>
@@ -1615,6 +1732,30 @@
           >
         {/if}
       {/each}
+    {/if}
+
+    {#if brushing && brush}
+      <!-- The brush: the squares a press would add or take away, over the names so they never hide it. -->
+      <svg class="brush-layer" viewBox="{box.x} {box.y} {box.w} {box.h}" aria-hidden="true">
+        <g class="brush" class:erase={brush.erase} class:cant={!!brushWhy} transform={view.matrix(0)}>
+          <rect
+            x={brush.at.x}
+            y={brush.at.y}
+            width={BRUSH}
+            height={BRUSH}
+            stroke-width={2 * unit}
+            stroke-dasharray="0 {5 * unit}"
+          />
+        </g>
+      </svg>
+    {/if}
+    {#if brushing && brush && brushWhy}
+      <!-- Why the brush can't add or take floor where it is: under it, or over it near the bottom. -->
+      {@const below = screen(brush.at.x + BRUSH / 2, brush.at.y + BRUSH)}
+      {@const above = screen(brush.at.x + BRUSH / 2, brush.at.y)}
+      <span class="brush-why" style:left="{below.left}px" style:top="{below.top + 40 > height ? above.top - 32 : below.top + 8}px"
+        >{brushWhy}</span
+      >
     {/if}
 
     {#each callouts ? [] : visibleLabels as room (room.id)}
@@ -1808,6 +1949,32 @@
     fill: var(--danger);
     stroke: var(--danger);
   }
+  /* Grey where it can't do anything, with why under it. */
+  .brush.cant rect {
+    fill: var(--muted);
+    fill-opacity: 0.3;
+    stroke: var(--muted);
+  }
+  .brush-layer {
+    z-index: 4;
+    pointer-events: none;
+  }
+  .brush-why {
+    position: absolute;
+    z-index: 5;
+    transform: translateX(-50%);
+    height: 24px;
+    padding: 0 8px;
+    display: flex;
+    align-items: center;
+    border-radius: var(--radius-s);
+    background: var(--surface-3);
+    color: var(--text-strong);
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+    pointer-events: none;
+  }
   .house {
     position: relative;
     width: 100%;
@@ -1851,6 +2018,11 @@
   .editing svg.painting,
   .editing svg.painting .room {
     cursor: crosshair;
+  }
+
+  .editing svg.painting.cant,
+  .editing svg.painting.cant .room {
+    cursor: not-allowed;
   }
 
   /* Outside the editor the house can be turned by dragging. */

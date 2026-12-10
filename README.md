@@ -99,9 +99,12 @@ on a Mac laptop) change level. In the plan editor, <kbd>N</kbd> adds a room,
 selected room or zone (with <kbd>Shift</kbd>, resize it), <kbd>Enter</kbd>
 renames it, <kbd>Delete</kbd> deletes it and
 <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>Enter</kbd> is done. With a corner picked,
-the arrow keys move the corner (with <kbd>Shift</kbd>, its walls too) and
-<kbd>Delete</kbd> takes it away. The app shows each key the way your system
-labels it.
+the arrow keys move the corner with its walls kept square (with
+<kbd>Alt</kbd>/<kbd>Option</kbd>, on its own) and <kbd>Delete</kbd> takes it
+away. <kbd>F</kbd> adds floor to the selected room as you drag over the plan,
+<kbd>X</kbd> switches to taking it away and back, and holding
+<kbd>Alt</kbd>/<kbd>Option</kbd> does the other one while you drag. The app
+shows each key the way your system labels it.
 
 ## See it
 

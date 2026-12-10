@@ -5,6 +5,7 @@ import {
   brushCells,
   cellsOf,
   clampInside,
+  holesIn,
   inside,
   insetPolygon,
   isBox,
@@ -17,6 +18,7 @@ import {
   nearestWall,
   outlineOfCells,
   outlinesOverlap,
+  pieceToKeep,
   polygonArea,
   rectCorners,
   removeCorner,
@@ -25,6 +27,7 @@ import {
   tidy,
   triangulate,
   withoutFolds,
+  withoutSlivers,
 } from "./shape";
 
 const pts = (...pairs: [number, number][]) => pairs.map(([x, y]) => ({ x, y }));
@@ -237,5 +240,50 @@ describe("painting a floor", () => {
     expect(outlineOfCells(cells([0, 0], [10, 10]))).toBeNull();
     expect(outlineOfCells(cells([10, 0], [0, 10]))).toBeNull();
     expect(outlineOfCells(new Set())).toBeNull();
+  });
+});
+
+describe("taking floor away", () => {
+  const cells = (...keys: [number, number][]) => new Set(keys.map(([x, y]) => `${x},${y}`));
+
+  it("leaves no strip one square wide", () => {
+    // A 3x2 block with a one-square tail.
+    const c = cells([0, 0], [10, 0], [20, 0], [0, 10], [10, 10], [20, 10], [30, 0]);
+    expect(withoutSlivers(c)).toEqual(cells([0, 0], [10, 0], [20, 0], [0, 10], [10, 10], [20, 10]));
+    expect(withoutSlivers(cells([0, 0], [10, 0], [20, 0]))).toEqual(new Set());
+  });
+
+  it("keeps squares it's told to", () => {
+    expect(withoutSlivers(cells([0, 0], [10, 0]), 10, cells([0, 0]))).toEqual(cells([0, 0]));
+  });
+
+  it("keeps the biggest piece, or the one holding what must stay", () => {
+    const two = cells([0, 0], [10, 0], [0, 10], [10, 10], [40, 0], [50, 0]);
+    expect(pieceToKeep(two)).toEqual(cells([0, 0], [10, 0], [0, 10], [10, 10]));
+    expect(pieceToKeep(two, 10, cells([50, 0]))).toEqual(cells([40, 0], [50, 0]));
+    expect(pieceToKeep(two, 10, cells([0, 0], [50, 0]))).toBeNull();
+    expect(pieceToKeep(new Set())).toBeNull();
+  });
+});
+
+describe("closing floor in", () => {
+  const cells = (...keys: [number, number][]) => new Set(keys.map(([x, y]) => `${x},${y}`));
+
+  it("finds the squares a ring closes in", () => {
+    const ring = cells([0, 0], [10, 0], [20, 0], [0, 10], [20, 10], [0, 20], [10, 20], [20, 20]);
+    expect(holesIn(ring)).toEqual(["10,10"]);
+  });
+
+  it("finds none where the way out is open, even only side to side", () => {
+    // A U shape is open at the top.
+    const u = cells([0, 0], [20, 0], [0, 10], [20, 10], [0, 20], [10, 20], [20, 20]);
+    expect(holesIn(u)).toEqual([]);
+    expect(holesIn(new Set())).toEqual([]);
+  });
+
+  it("counts a square closed in through a corner-only gap", () => {
+    // The ring's top-right square is missing, but the corner squares still close the middle in.
+    const nearly = cells([0, 0], [10, 0], [0, 10], [20, 10], [0, 20], [10, 20], [20, 20]);
+    expect(holesIn(nearly)).toEqual(["10,10"]);
   });
 });
