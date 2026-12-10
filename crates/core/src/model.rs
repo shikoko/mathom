@@ -550,3 +550,51 @@ pub struct PlacePath {
     pub kind: PlaceKind,
     pub path: String,
 }
+
+/// A 3D scan of a piece of furniture: the file as it came from the phone
+/// app, and the light copy the house draws.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaceModel {
+    pub place_id: String,
+    /// The name of the file as it came, like "couch.glb".
+    pub file_name: String,
+    /// Absolute paths: the file as it came, and the light copy (GLB).
+    pub original: String,
+    pub light: String,
+    /// In bytes.
+    pub size: i64,
+    pub light_size: i64,
+    pub triangles: i64,
+    pub light_triangles: i64,
+    /// In metres: across its front, front to back, and tall.
+    pub width: f64,
+    pub depth: f64,
+    pub height: f64,
+    /// How far it's turned from standing with its back to the nearest wall, in radians.
+    pub turn: f64,
+    pub updated_at: String,
+}
+
+/// A scan file copied in to be looked at before it's kept.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StagedModel {
+    pub id: String,
+    pub file_name: String,
+    /// Absolute path of the copy, with the files it uses beside it.
+    pub path: String,
+    /// In bytes, with the files it uses.
+    pub size: i64,
+}
+
+/// What the UI worked out from a scan while making its light copy.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelFacts {
+    pub triangles: i64,
+    pub light_triangles: i64,
+    pub width: f64,
+    pub depth: f64,
+    pub height: f64,
+}

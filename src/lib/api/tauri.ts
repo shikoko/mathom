@@ -2,6 +2,7 @@ import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
+import { MODEL_TYPES } from "../scan/files";
 import type { Api, AttachmentKind, DownloadProgress, PickedFile } from "./types";
 
 const PICTURES = ["jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "avif", "bmp", "tif", "tiff"];
@@ -33,6 +34,23 @@ export const tauriApi: Api = {
   setPlan: (id, plan) => invoke("set_place_plan", { id, plan }),
   setColor: (id, color) => invoke("set_place_color", { id, color }),
   deletePlace: (id) => invoke("delete_place", { id }),
+  models: () => invoke("models"),
+  async pickModelFile() {
+    const picked = await open({
+      multiple: false,
+      directory: false,
+      title: "Choose a 3D scan",
+      filters: [{ name: "3D scans", extensions: [...MODEL_TYPES] }],
+    });
+    return typeof picked === "string" ? picked : null;
+  },
+  stageModel: (path) => invoke("stage_model", { path }),
+  discardStagedModel: (id) => invoke("discard_staged_model", { id }),
+  // The light copy goes as the request's body rather than as JSON.
+  keepModel: (staged, placeId, light, facts) =>
+    invoke("keep_model", light, { headers: { "x-staged": staged, "x-place": placeId, "x-facts": JSON.stringify(facts) } }),
+  turnModel: (placeId, turn) => invoke("turn_model", { placeId, turn }),
+  removeModel: (placeId) => invoke("remove_model", { placeId }),
   items: (filter = {}) => invoke("items", { filter }),
   item: (id) => invoke("item", { id }),
   createItem: (input) => invoke("create_item", { input }),
@@ -98,8 +116,11 @@ export const tauriApi: Api = {
   onFileDrop: (handlers) =>
     stopper(
       getCurrentWebview().onDragDropEvent(({ payload }) => {
-        if (payload.type === "enter") handlers.over(payload.paths.length);
-        else if (payload.type === "drop") handlers.drop(payload.paths);
+        // Positions come in the screen's own pixels.
+        const at = (p: { x: number; y: number }) => ({ x: p.x / devicePixelRatio, y: p.y / devicePixelRatio });
+        if (payload.type === "enter") handlers.over(payload.paths, at(payload.position));
+        else if (payload.type === "over") handlers.move?.(at(payload.position));
+        else if (payload.type === "drop") handlers.drop(payload.paths, at(payload.position));
         else if (payload.type === "leave") handlers.leave();
       }),
     ),

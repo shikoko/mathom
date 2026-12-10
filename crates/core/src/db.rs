@@ -13,6 +13,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/006_scans.sql"),
     include_str!("../migrations/007_zones.sql"),
     include_str!("../migrations/008_vault.sql"),
+    include_str!("../migrations/009_place_models.sql"),
 ];
 
 pub fn configure(conn: &Connection) -> Result<()> {

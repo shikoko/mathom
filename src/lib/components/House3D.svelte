@@ -6,9 +6,13 @@
   import { onMount, untrack } from "svelte";
   import { cubicInOut } from "svelte/easing";
   import { Tween } from "svelte/motion";
+  import { api } from "../api";
   import { app } from "../app.svelte";
   import { layoutRails, railLine, type RailSpot } from "../callouts";
-  import type { Anchor3D, HouseStage, Level3D, Theme } from "../house3d/stage";
+  import type { Anchor3D, HouseStage, Level3D, Preview3D, Theme } from "../house3d/stage";
+  import { isModelFile } from "../scan/files";
+  import type { ScanTarget } from "../scan/scans.svelte";
+  import Icon from "./Icon.svelte";
   import { TILT_RANGE } from "../plan";
   import { theme } from "../theme.svelte";
   import { customThemes } from "../theming/custom.svelte";
@@ -27,9 +31,44 @@
     onclear: () => void;
     /** 3D can't be drawn here; the caller shows the SVG house instead. */
     onfail: () => void;
+    /** The piece picked in the set, which offers to take a scan. */
+    selected?: string | null;
+    onselect?: (id: string | null) => void;
+    /** Pieces that have a scan. */
+    scanned?: Set<string>;
+    /** "+ Scan" on a piece. */
+    onscan?: (id: string) => void;
+    /** A scan shown before it's kept. */
+    preview?: Preview3D | null;
+    /** Room kept clear on the right, for a panel over the house. */
+    aside?: number;
+    /** A scan file dropped on the house: on a piece, its floor, a room, or the panel. */
+    ondropscan?: (paths: string[], target: ScanTarget | { kind: "panel" } | null) => void;
+    /** A scan file is over the panel. */
+    ondragpanel?: (over: boolean) => void;
+    /** A piece's scan couldn't be loaded. */
+    onscanfail?: (id: string) => void;
   }
 
-  let { levels, current, focus, pointed = null, hrefs = {}, onpick, onclear, onfail }: Props = $props();
+  let {
+    levels,
+    current,
+    focus,
+    pointed = null,
+    hrefs = {},
+    onpick,
+    onclear,
+    onfail,
+    selected = null,
+    onselect,
+    scanned = new Set(),
+    onscan,
+    preview = null,
+    aside = 0,
+    ondropscan,
+    ondragpanel,
+    onscanfail,
+  }: Props = $props();
 
   /** Narrower than this, the names stay off the stage. */
   const RAILS_FROM = 420;
@@ -45,6 +84,8 @@
   let settled = $state(true);
   let hot = $state<string | null>(null);
   let hotPart = $state<string | null>(null);
+  /** The piece under the pointer in the set. */
+  let overPiece = $state<string | null>(null);
   let pressed = false;
   let turned = false;
   let readTheme: ((host: HTMLElement) => Theme) | null = null;
@@ -73,9 +114,11 @@
   });
 
   let measuredWidths = $state<Record<string, number>>({});
-  const railMost = $derived(width * 0.24);
+  /** The width the house has, left of a panel over it. */
+  const open = $derived(Math.max(0, width - aside));
+  const railMost = $derived(open * 0.24);
   const railWidth = $derived(
-    width < RAILS_FROM
+    open < RAILS_FROM
       ? 0
       : Math.min(
           Math.max(64, ...list.map((c) => (measuredWidths[c.key] ?? c.name.length * 7.6 + (c.code ? 30 : 0)) + RAIL_EDGE + RAIL_GAP)),
@@ -92,7 +135,7 @@
       const a = anchors.get(c.key);
       return a?.seen ? [{ id: c.key, x: a.x, y: a.y }] : [];
     });
-    spots = layoutRails(seen, { w: width, h: height }, width / 2, railWidth, !!focus);
+    spots = layoutRails(seen, { w: open, h: height }, open / 2, railWidth, !!focus);
   });
 
   // A name that moves to another row glides there.
@@ -111,7 +154,7 @@
       const at = spots.get(c.key);
       const a = anchors.get(c.key);
       if (!at || !a?.seen) return [];
-      const x = at.side < 0 ? railWidth : width - railWidth;
+      const x = at.side < 0 ? railWidth : open - railWidth;
       const y = railY.current[c.key] ?? at.y;
       return [{ ...c, turn: focus ? n : 0, side: at.side, x, y, ax: a.x, ay: a.y, line: railLine(a.x, a.y, at.side, x, y).join(" ") }];
     }),
@@ -130,6 +173,7 @@
           anchors = frame.anchors;
           settled = frame.settled;
         };
+        made.onscanfail = (id) => onscanfail?.(id);
         canvas.addEventListener("webglcontextlost", onfail);
         stage = made;
       })
@@ -153,8 +197,11 @@
   $effect(() => stage?.setRails(railWidth));
   $effect(() => stage?.resize(width, height, devicePixelRatio));
   $effect(() => stage?.setOrbit(app.orbit.current));
-  $effect(() => stage?.setHot(hot ?? pointed));
-  $effect(() => stage?.setHotPart(hotPart));
+  $effect(() => stage?.setHot(dropRoom ?? hot ?? pointed));
+  $effect(() => stage?.setHotPart(hotPart ?? dropOn));
+  $effect(() => stage?.setSelected(selected));
+  $effect(() => stage?.setPreview(preview));
+  $effect(() => stage?.setAside(aside));
   // A new theme, or a change to the one in use, repaints it once the page has
   // it (the first run is the theme the stage was made with).
   let themedFor: HouseStage | null = null;
@@ -196,6 +243,7 @@
     const id = stage.pick(...at(e));
     // The set you're looking at doesn't light up under the pointer.
     hot = id === focus ? null : id;
+    overPiece = focus ? stage.pickPiece(...at(e)) : null;
   }
 
   function up(e: PointerEvent) {
@@ -205,11 +253,95 @@
       turned = true;
       return;
     }
+    const piece = focus ? stage.pickPiece(...at(e)) : null;
+    if (piece) return onselect?.(piece === selected ? null : piece);
     const id = stage.pick(...at(e));
-    if (id && id === focus) return;
+    if (id && id === focus) return onselect?.(null);
     if (id) onpick(id);
     else if (focus) onclear();
   }
+
+  // "+ Scan" by a piece: the one picked, or one whose name is pointed at
+  // (it stays a moment, to reach it).
+  let lingering = $state<string | null>(null);
+  let linger: ReturnType<typeof setTimeout> | undefined;
+  function nameOver(id: string | null) {
+    clearTimeout(linger);
+    if (id) lingering = id;
+    else linger = setTimeout(() => (lingering = null), 1400);
+  }
+  const chipFor = $derived(focus && settled ? (lingering ?? selected) : null);
+  const chip = $derived.by(() => {
+    const a = chipFor ? anchors.get(chipFor) : undefined;
+    return a?.seen && chipFor && list.some((c) => c.key === chipFor) ? { id: chipFor, x: a.x, y: a.y } : null;
+  });
+
+  // Scan files dragged over the house: what they'd land on.
+  let dragging = $state(false);
+  let dropAt = $state<{ x: number; y: number } | null>(null);
+  let target = $state.raw<ScanTarget | { kind: "panel" } | null>(null);
+  const dropOn = $derived(dragging && target?.kind === "piece" ? target.id : null);
+  const dropRoom = $derived(dragging && target?.kind === "room" ? target.room : null);
+
+  function targetAt(p: { x: number; y: number }): ScanTarget | { kind: "panel" } | null {
+    if (!stage || !canvas) return null;
+    if (document.elementFromPoint(p.x, p.y)?.closest("[data-scan-drop]")) return { kind: "panel" };
+    const r = canvas.getBoundingClientRect();
+    const [x, y] = [p.x - r.left, p.y - r.top];
+    if (x < 0 || y < 0 || x > r.width || y > r.height) return null;
+    const piece = focus ? stage.pickPiece(x, y) : null;
+    if (piece) return { kind: "piece", id: piece };
+    const floor = stage.floorAt(x, y);
+    if (!floor) return null;
+    return focus ? { kind: "floor", room: floor.room, at: floor.at } : { kind: "room", room: floor.room };
+  }
+
+  function dragTo(p: { x: number; y: number }) {
+    target = targetAt(p);
+    const r = canvas?.getBoundingClientRect();
+    dropAt = r ? { x: p.x - r.left, y: p.y - r.top } : null;
+    ondragpanel?.(target?.kind === "panel");
+  }
+
+  onMount(() =>
+    api.onFileDrop({
+      over: (paths, p) => {
+        // In the app the files are known as they come; in a browser only once dropped.
+        if (paths.length && !paths.some(isModelFile)) return;
+        dragging = true;
+        dragTo(p);
+      },
+      move: (p) => dragging && dragTo(p),
+      leave: () => {
+        dragging = false;
+        target = null;
+        ondragpanel?.(false);
+      },
+      drop: (paths, p) => {
+        if (!dragging) return;
+        dragging = false;
+        ondragpanel?.(false);
+        const files = paths.filter(isModelFile);
+        const on = targetAt(p);
+        target = null;
+        if (files.length) ondropscan?.(files, on);
+      },
+    }),
+  );
+
+  const nameOf = (id: string) => level?.pins.find((p) => p.id === id)?.name ?? "";
+  const roomName = (id: string) => level?.rooms.find((r) => r.id === id)?.name ?? "";
+  const dropLabel = $derived(
+    !target
+      ? "Drop it on a room"
+      : target.kind === "piece"
+        ? `Scan of ${nameOf(target.id)}`
+        : target.kind === "floor"
+          ? "A new piece here"
+          : target.kind === "room"
+            ? `Into ${roomName(target.room)}`
+            : "",
+  );
 </script>
 
 {#snippet mark(kind: Call["kind"])}
@@ -223,7 +355,7 @@
 <div class="house3d" bind:this={host} bind:clientWidth={width} bind:clientHeight={height}>
   <canvas
     bind:this={canvas}
-    class:pointing={!!hot}
+    class:pointing={!!hot || !!overPiece}
     aria-label={focus ? "The room as a set. Drag to see it from another side." : "Your home. Tap a room to look inside; drag to turn it."}
     onpointerdown={down}
     onpointermove={move}
@@ -233,7 +365,7 @@
       stage?.up();
     }}
     onpointerleave={() => {
-      if (!pressed) hot = null;
+      if (!pressed) hot = overPiece = null;
     }}
     ondblclick={() => {
       if (!focus && !turned) app.resetOrbit();
@@ -290,10 +422,10 @@
           style:max-width="{railMost - RAIL_EDGE - RAIL_GAP}px"
           style:--turn={c.turn}
           bind:offsetWidth={null, (w) => w && measuredWidths[c.key] !== w && (measuredWidths[c.key] = w)}
-          onpointerenter={() => (hotPart = c.key)}
-          onpointerleave={() => (hotPart = null)}
-          onfocus={() => (hotPart = c.key)}
-          onblur={() => (hotPart = null)}>{@render mark("piece")}<span class="label">{c.name}</span></a
+          onpointerenter={() => ((hotPart = c.key), nameOver(c.key))}
+          onpointerleave={() => ((hotPart = null), nameOver(null))}
+          onfocus={() => ((hotPart = c.key), nameOver(c.key))}
+          onblur={() => ((hotPart = null), nameOver(null))}>{@render mark("piece")}<span class="label">{c.name}</span></a
         >
       {:else}
         <span
@@ -307,11 +439,35 @@
           style:--turn={c.turn}
           aria-hidden={!settled}
           bind:offsetWidth={null, (w) => w && measuredWidths[c.key] !== w && (measuredWidths[c.key] = w)}
-          onpointerenter={() => (hotPart = c.key)}
-          onpointerleave={() => (hotPart = null)}>{@render mark(c.kind)}<span class="label">{c.name}</span></span
+          onpointerenter={() => ((hotPart = c.key), c.kind === "piece" && nameOver(c.key))}
+          onpointerleave={() => ((hotPart = null), c.kind === "piece" && nameOver(null))}
+          >{@render mark(c.kind)}<span class="label">{c.name}</span></span
         >
       {/if}
     {/each}
+  {/if}
+
+  {#if chip && onscan}
+    {@const has = scanned.has(chip.id)}
+    <button
+      class="scan-chip"
+      style:left="{chip.x}px"
+      style:top="{chip.y}px"
+      onpointerenter={() => nameOver(chip.id)}
+      onpointerleave={() => nameOver(null)}
+      onclick={() => {
+        // The chip goes with the panel, before the pointer can leave it.
+        clearTimeout(linger);
+        lingering = null;
+        onscan(chip.id);
+      }}
+      title={has ? `See or replace ${nameOf(chip.id)}'s scan` : `Add a 3D scan of ${nameOf(chip.id)}`}
+      ><Icon name={has ? "scan" : "plus"} size={12} stroke={2} />Scan</button
+    >
+  {/if}
+
+  {#if dragging && dropAt && target?.kind !== "panel"}
+    <span class="drop-tag mono" class:none={!target} style:left="{dropAt.x}px" style:top="{dropAt.y}px">{dropLabel}</span>
   {/if}
 
   {#if !focus && app.orbited}
@@ -540,6 +696,67 @@
     background: var(--accent);
     color: var(--accent-ink);
     text-shadow: none;
+  }
+
+  /* "+ Scan" over a piece in the set. */
+  .scan-chip {
+    position: absolute;
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 24px;
+    padding: 0 9px 0 7px;
+    border: 0;
+    border-radius: var(--radius-s);
+    background: var(--accent);
+    color: var(--accent-ink);
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    transform: translate(-50%, calc(-100% - 10px));
+    box-shadow: 0 4px 14px var(--shadow);
+    animation: chip-in 0.18s ease-out;
+  }
+
+  .scan-chip:hover {
+    background: var(--accent-hover);
+  }
+
+  @keyframes chip-in {
+    from {
+      opacity: 0;
+      transform: translate(-50%, calc(-100% - 4px));
+    }
+  }
+
+  /* What a scan file being dragged would land on. */
+  .drop-tag {
+    position: absolute;
+    z-index: 2;
+    padding: 3px 8px;
+    border-radius: var(--radius-s);
+    background: var(--accent);
+    color: var(--accent-ink);
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    pointer-events: none;
+    transform: translate(14px, 14px);
+  }
+
+  .drop-tag.none {
+    background: var(--surface-3);
+    color: var(--muted);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .scan-chip {
+      animation: none;
+    }
   }
 
   .reset {

@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { inside } from "../shape";
 import {
   backWall,
   facing,
+  newPieceSpot,
   onStage,
   pieceHeight,
   pieceParts,
@@ -185,5 +187,33 @@ describe("callouts in a set", () => {
     expect(at.x).toBeLessThan(155);
     expect(at.y).toBeGreaterThan(5);
     expect(at.y).toBeLessThan(115);
+  });
+});
+
+describe("a spot for a new piece", () => {
+  const room = [
+    { x: 0, y: 0 },
+    { x: 200, y: 0 },
+    { x: 200, y: 100 },
+    { x: 0, y: 100 },
+  ];
+
+  it("keeps away from the pieces already there", () => {
+    const at = newPieceSpot(room, [{ x: 30, y: 50 }]);
+    expect(at.x).toBeGreaterThan(130);
+    expect(inside(room, at)).toBe(true);
+  });
+
+  it("stays in a shaped room", () => {
+    const ell = [
+      { x: 0, y: 0 },
+      { x: 200, y: 0 },
+      { x: 200, y: 60 },
+      { x: 60, y: 60 },
+      { x: 60, y: 200 },
+      { x: 0, y: 200 },
+    ];
+    const at = newPieceSpot(ell, [{ x: 30, y: 30 }]);
+    expect(inside(ell, at)).toBe(true);
   });
 });

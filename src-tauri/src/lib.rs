@@ -35,12 +35,16 @@ pub fn run() {
                 store.seed_sample(commands::today())?;
             }
             store.stop_unfinished_scans()?;
-            // Photos are shown straight from the library folder, and scans
-            // from the inbox's.
+            store.clear_staged_models()?;
+            std::fs::create_dir_all(store.models_dir())?;
+            // Photos are shown straight from the library folder, scans from
+            // the inbox's, and furniture's 3D scans from theirs.
             app.asset_protocol_scope()
                 .allow_directory(store.files_dir(), true)?;
             app.asset_protocol_scope()
                 .allow_directory(store.scans_dir(), false)?;
+            app.asset_protocol_scope()
+                .allow_directory(store.models_dir(), true)?;
             app.manage(AppState(Mutex::new(store)));
             app.manage(assistant::Assistant::new(&data_dir));
             let look = look::LookFile::new(&data_dir);
@@ -58,6 +62,12 @@ pub fn run() {
             commands::create_place,
             commands::update_place,
             commands::set_place_plan,
+            commands::models,
+            commands::stage_model,
+            commands::discard_staged_model,
+            commands::keep_model,
+            commands::turn_model,
+            commands::remove_model,
             commands::set_place_color,
             commands::delete_place,
             commands::items,

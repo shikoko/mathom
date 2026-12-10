@@ -12,9 +12,11 @@ import type { Point } from "../api";
 import { cornersOf, type Orbit, type RoomShape, type ZoneShape } from "../plan";
 import { roomHue } from "../colours";
 import { inside, insetPolygon, middleOf, outwardNormals, triangulate } from "../shape";
+import type * as Light from "../scan/light";
 import {
   backWall,
   facing,
+  METRE,
   pieceHeight,
   pieceParts,
   pieceSize,
@@ -33,6 +35,25 @@ export interface Pin3D {
   x: number;
   y: number;
   name: string;
+  /** Its real size, from its scan: across, front to back and tall, in plan units. */
+  size?: [number, number, number];
+  /** Its scan's light copy, and how far it's turned from facing into the room (radians). */
+  scan?: { url: string; turn: number };
+}
+
+/** A scan shown before it's kept: on a piece, or on a spot on a room's floor for a new one. */
+export interface Preview3D {
+  glb: ArrayBuffer;
+  /** The piece it's for; null for a new piece. */
+  pin: string | null;
+  room: string;
+  /** For a new piece: where on the plan. */
+  at: Point | null;
+  turn: number;
+  /** In metres: across, front to back and tall. */
+  size: [number, number, number];
+  /** It's been kept: when it goes, it stays until the piece's own scan takes over. */
+  kept: boolean;
 }
 
 export interface Level3D {
@@ -236,10 +257,15 @@ const SIDE_VERT = /* glsl */ `
   ${COMMON_VERT}
   attribute float aKind;
   uniform float uGrow, uGrowRest, uFloorY;
+  // Pieces drawn as their scans instead: one texel each, by piece index.
+  uniform sampler2D uHidden;
+  uniform float uHiddenSize;
   varying vec3 vN;
   varying float vUp;
   varying float vKind;
+  varying float vHide;
   void main() {
+    vHide = texture2D(uHidden, vec2((aKind + 0.5) / uHiddenSize, 0.5)).r;
     vec3 p = position;
     // Furniture grows up from the floor as its room opens.
     p.y = uFloorY + (p.y - uFloorY) * mix(uGrow, uGrowRest, otherRoom());
@@ -258,6 +284,7 @@ const SIDE_FRAG = /* glsl */ `
   varying vec3 vN;
   varying float vUp;
   varying float vKind;
+  varying float vHide;
   void main() {
     // Faces turned to the left of the screen are in shade, as on the SVG house.
     float side = smoothstep(-0.25, 0.25, vN.x);
@@ -273,7 +300,10 @@ const SIDE_FRAG = /* glsl */ `
     // Walls fade up into the dark; their top edge stays crisp.
     float up = clamp((vLocal.y - uFloorY) / ${WALL.toFixed(1)}, 0.0, 1.0);
     c = mix(c, uBg, up * uWallFade * (1.0 - cap));
-    gl_FragColor = finish(c);
+    vec4 o = finish(c);
+    o.a *= 1.0 - vHide;
+    if (o.a < 0.01) discard;
+    gl_FragColor = o;
   }
 `;
 
@@ -372,6 +402,45 @@ interface Wall extends SetWall {
   tops: number[];
 }
 
+/** Where a piece stands: its middle, the way its width runs and its back (as Placement), and its room. */
+interface Spot {
+  x: number;
+  z: number;
+  angle: number;
+  back: 1 | -1;
+  room: number;
+}
+
+/**
+ * Where a piece stands, turned `turn` from facing into the room. It's
+ * pulled out from the wall by as much of its size as is then front to back.
+ */
+function spotFor(at: Point, corners: Point[], size: [number, number, number], turn: number, room: number): Spot {
+  const [w, d] = size;
+  const deep = Math.abs(w * Math.sin(turn)) + Math.abs(d * Math.cos(turn));
+  const p = placePiece(at, corners, deep, GAP + THICK);
+  return { x: p.x, z: p.y, angle: p.angle + turn, back: p.back, room };
+}
+
+/** How a scan stands at a spot: turned so its front (+Z) faces away from the wall, in plan units. */
+function standScan(group: THREE.Object3D, spot: Spot) {
+  group.position.set(spot.x, SLAB, spot.z);
+  group.rotation.set(0, -spot.angle + (spot.back > 0 ? Math.PI : 0), 0);
+  group.scale.setScalar(METRE);
+}
+
+/** A scan the house is showing, or about to: loading, ready, or failed to load. */
+interface Shown {
+  url: string;
+  group: THREE.Group | null;
+  mats: THREE.ShaderMaterial[];
+  /** Tall, in metres. */
+  height: number;
+  failed: boolean;
+  /** 0 to 1, as it's drawn up from the floor the first time it shows. */
+  reveal: number;
+}
+
 interface Eased {
   now: number;
   target: number;
@@ -388,6 +457,9 @@ interface Level {
   wallGeo: THREE.BufferGeometry;
   mats: THREE.ShaderMaterial[];
   pieceMat: THREE.ShaderMaterial;
+  pieceMesh: THREE.Mesh;
+  /** How far each piece's blocks are hidden by its scan, by piece index (red, 0 to 255). */
+  hidden: THREE.DataTexture;
   wallMat: THREE.ShaderMaterial;
   pick: THREE.Mesh[];
   /** Where each room's, zone's and piece's callout starts, on the floor (pieces: at their foot). */
@@ -396,6 +468,8 @@ interface Level {
   heights: Map<string, number>;
   /** The piece index each piece of furniture is drawn with (from 1). */
   pieces: Map<string, number>;
+  /** Where each piece stands, and its scan with it. */
+  spots: Map<string, Spot>;
   /** Each zone's index, as its floor is drawn with, and its area. */
   zoneIndex: Map<string, number>;
   zoneAreas: Map<string, Point[]>;
@@ -408,6 +482,9 @@ const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const wrap = (d: number) => ((((d + 180) % 360) + 360) % 360) - 180;
 const NO_TINT = [0, 0, 0, 0];
+/** No piece hidden. */
+const NONE_HIDDEN = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+NONE_HIDDEN.needsUpdate = true;
 
 export class HouseStage {
   renderer: THREE.WebGLRenderer;
@@ -421,7 +498,18 @@ export class HouseStage {
   hot: string | null = null;
   /** A zone or piece of furniture pointed at, by its name. */
   hotPart: string | null = null;
+  /** The piece of furniture picked in the set. */
+  selected: string | null = null;
+  /** Scans shown in a set, by piece; each loaded the first time its room opens. */
+  private shown = new Map<string, Shown>();
+  /** A scan shown before it's kept. */
+  private preview: (Preview3D & Shown) | null = null;
+  private light: Promise<typeof Light> | null = null;
+  /** A scan couldn't be loaded; its piece goes back to its blocks. */
+  onscanfail: ((pin: string) => void) | null = null;
   rails = 0;
+  /** Room kept clear on the right, for a panel over the house. */
+  aside = 0;
   w = 1;
   h = 1;
   /** Turns and tips on the house come straight away, without easing. */
@@ -467,6 +555,7 @@ export class HouseStage {
   setLevels(levels: Level3D[], current: string | null) {
     this.data = levels;
     this.clear();
+    this.syncScans();
     this.levels = levels.map((data, index) => this.build(data, index));
     for (const l of this.levels) this.scene.add(l.group);
     this.current = current ?? this.levels[0]?.id ?? null;
@@ -480,11 +569,18 @@ export class HouseStage {
   /** A new theme: everything is drawn again in its colours. */
   setTheme(theme: Theme) {
     this.theme = theme;
+    for (const m of this.scanMats()) {
+      m.uniforms.uBg.value = theme.palette.bg;
+      m.uniforms.uAccent.value = theme.palette.accent;
+    }
     this.setLevels(this.data, this.current);
   }
 
   private clear() {
+    // Scans are kept from one build to the next.
+    for (const s of [...this.shown.values(), this.preview]) s?.group?.removeFromParent();
     for (const l of this.levels) {
+      l.hidden.dispose();
       this.scene.remove(l.group);
       l.group.traverse((o) => o instanceof THREE.Mesh && o.geometry.dispose());
       l.mats.forEach((m) => m.dispose());
@@ -511,6 +607,8 @@ export class HouseStage {
       uWallFade: { value: 0 },
       uSel: { value: -1 },
       uSelColor: { value: p.accent },
+      uHidden: { value: NONE_HIDDEN },
+      uHiddenSize: { value: 1 },
     };
     for (const [k, v] of Object.entries(extra)) base[k] = { value: v };
     return base;
@@ -605,26 +703,32 @@ export class HouseStage {
     });
     group.add(new THREE.Mesh(sb.geometry(), sideMat));
 
-    // Furniture as set pieces, back to the nearest wall.
+    // Furniture as set pieces, back to the nearest wall. A scanned piece's
+    // blocks are its real size, and its scan stands where they do.
     const pb = new Builder();
     const heights = new Map<string, number>();
     const pieces = new Map<string, number>();
+    const spots = new Map<string, Spot>();
     data.pins.forEach((pin, n) => {
       const i = roomIndex.get(pin.roomId);
       if (i == null) return;
-      const [, depth] = pieceSize(pin.name);
-      const at = placePiece(pin, corners[i], depth, GAP + THICK);
-      const ux = Math.cos(at.angle);
-      const uz = Math.sin(at.angle);
+      const guess = pieceSize(pin.name);
+      const [sw, sd, sh] = pin.size ? pin.size.map((v, k) => v / guess[k]) : [1, 1, 1];
+      const spot = spotFor(pin, corners[i], pin.size ?? guess, pin.scan?.turn ?? 0, i);
+      const ux = Math.cos(spot.angle);
+      const uz = Math.sin(spot.angle);
       for (const [a, back, w, d, y, h] of pieceParts(pin.name)) {
-        const x = at.x + ux * a - uz * back * at.back;
-        const z = at.y + uz * a + ux * back * at.back;
-        pb.block(x, z, w, d, at.angle, SLAB + y, h, i, n + 1, NO_TINT);
+        const x = spot.x + ux * a * sw - uz * back * sd * spot.back;
+        const z = spot.z + uz * a * sw + ux * back * sd * spot.back;
+        pb.block(x, z, w * sw, d * sd, spot.angle, SLAB + y * sh, h * sh, i, n + 1, NO_TINT);
       }
-      heights.set(pin.id, pieceHeight(pin.name));
+      heights.set(pin.id, pin.size ? pin.size[2] : pieceHeight(pin.name));
       pieces.set(pin.id, n + 1);
-      marks.set(pin.id, new THREE.Vector3(at.x, SLAB, at.y));
+      spots.set(pin.id, spot);
+      marks.set(pin.id, new THREE.Vector3(spot.x, SLAB, spot.z));
     });
+    const hidden = new THREE.DataTexture(new Uint8Array((data.pins.length + 1) * 4), data.pins.length + 1, 1);
+    hidden.needsUpdate = true;
     const pieceMat = this.material(SIDE_VERT, SIDE_FRAG, {
       uWall: p.pin,
       uWallDark: p.pin.clone().multiplyScalar(0.62),
@@ -634,6 +738,8 @@ export class HouseStage {
     });
     pieceMat.uniforms.uGrow.value = SMALL;
     pieceMat.uniforms.uGrowRest.value = SMALL;
+    pieceMat.uniforms.uHidden.value = hidden;
+    pieceMat.uniforms.uHiddenSize.value = data.pins.length + 1;
     const pieceMesh = new THREE.Mesh(pb.geometry(), pieceMat);
     pieceMesh.renderOrder = 2;
     group.add(pieceMesh);
@@ -694,17 +800,232 @@ export class HouseStage {
       wallGeo,
       mats: [floorMat, sideMat, pieceMat, wallMat],
       pieceMat,
+      pieceMesh,
+      hidden,
       wallMat,
       pick,
       marks,
       heights,
       pieces,
+      spots,
       zoneIndex,
       zoneAreas,
       lift: { now: 0, target: 0 },
       fade: { now: 1, target: 1 },
       dim: { now: 0, target: 0 },
     };
+  }
+
+  // Scans. A piece with a scan is drawn as scanned once its room opens as a
+  // set; until its scan has loaded, and from afar, it keeps its blocks.
+
+  private lightModule(): Promise<typeof Light> {
+    this.light ??= import("../scan/light");
+    return this.light;
+  }
+
+  private colours() {
+    return { bg: this.theme.palette.bg, accent: this.theme.palette.accent };
+  }
+
+  private *scanMats(): Generator<THREE.ShaderMaterial> {
+    for (const s of [...this.shown.values(), this.preview]) if (s) yield* s.mats;
+  }
+
+  /** Keeps the scans shown in step with the pieces that have them. */
+  private syncScans() {
+    const wanted = new Map<string, Pin3D>();
+    for (const l of this.data) for (const pin of l.pins) if (pin.scan) wanted.set(pin.id, pin);
+    for (const [id, s] of this.shown) {
+      if (wanted.get(id)?.scan?.url === s.url) continue;
+      this.shown.delete(id);
+      this.drop(s);
+    }
+    // A preview that's been kept carries on as the piece's scan, so it doesn't blink.
+    const p = this.preview;
+    const pin = p?.pin ? wanted.get(p.pin) : undefined;
+    if (p && pin?.scan && p.group && !this.shown.has(pin.id)) {
+      this.shown.set(pin.id, { url: pin.scan.url, group: p.group, mats: p.mats, height: p.height, failed: false, reveal: 1 });
+      this.preview = null;
+    }
+    if (this.open) this.loadScans();
+  }
+
+  private drop(s: Shown) {
+    const group = s.group;
+    if (!group) return;
+    group.removeFromParent();
+    void this.lightModule().then((light) => light.disposeScan(group));
+  }
+
+  /** Loads the scans in the room open as a set. */
+  private loadScans() {
+    const found = this.find(this.setRoom);
+    if (!found) return;
+    for (const pin of found.level.data.pins) {
+      if (pin.roomId !== this.setRoom || !pin.scan || this.shown.has(pin.id)) continue;
+      const url = pin.scan.url;
+      const height = (pin.size?.[2] ?? 0) / METRE;
+      const s: Shown = { url, group: null, mats: [], height, failed: false, reveal: 1 };
+      this.shown.set(pin.id, s);
+      void this.lightModule()
+        .then(async (light) => {
+          const group = await light.loadLight(url);
+          if (this.shown.get(pin.id) !== s) return light.disposeScan(group);
+          s.mats = light.dress(group, this.colours(), height);
+          group.userData.pin = pin.id;
+          s.group = group;
+          this.invalidate();
+        })
+        .catch(() => {
+          s.failed = true;
+          this.onscanfail?.(pin.id);
+          this.invalidate();
+        });
+    }
+  }
+
+  /** Shows a scan before it's kept, on its piece or on a spot for a new one; null takes it away. */
+  setPreview(preview: Preview3D | null) {
+    const old = this.preview;
+    if (old && preview && old.glb === preview.glb) {
+      // The same scan, turned or moved to another piece.
+      Object.assign(old, { pin: preview.pin, room: preview.room, at: preview.at, turn: preview.turn, size: preview.size, kept: preview.kept });
+      this.invalidate();
+      return;
+    }
+    if (!preview && old?.kept && old.pin && old.group) {
+      // Kept: it stays until the piece's own scan takes over (syncScans), so it doesn't blink.
+      setTimeout(() => {
+        if (this.preview !== old) return;
+        this.drop(old);
+        this.preview = null;
+        this.invalidate();
+      }, 4000);
+      return;
+    }
+    if (old) this.drop(old);
+    this.preview = null;
+    if (!preview) return this.invalidate();
+    const s: Preview3D & Shown = { ...preview, url: "", group: null, mats: [], height: preview.size[2], failed: false, reveal: this.still ? 1 : 0 };
+    this.preview = s;
+    void this.lightModule().then(async (light) => {
+      const group = await light.loadLight(preview.glb);
+      if (this.preview !== s) return light.disposeScan(group);
+      s.mats = light.dress(group, this.colours(), s.height);
+      group.userData.pin = preview.pin ?? "";
+      s.group = group;
+      this.invalidate();
+    });
+  }
+
+  setSelected(id: string | null) {
+    if (id === this.selected) return;
+    this.selected = id;
+    this.invalidate();
+  }
+
+  /** Stands each scan in the set where its piece is, fades it in with the set, and hides its blocks. */
+  private tickScans(dt: number): boolean {
+    let moving = false;
+    const b = this.blend.now;
+    const found = this.find(this.setRoom);
+    const picked = this.hotPart ?? this.selected;
+    const previewFor = this.preview?.pin ?? null;
+    for (const l of this.levels) {
+      const solo = found && found.level === l ? found.index : -1;
+      const data = l.hidden.image.data as Uint8Array;
+      let changed = false;
+      const hide = (index: number | undefined, amount: number) => {
+        if (index == null) return;
+        const v = Math.round(255 * amount);
+        if (data[index * 4] !== v) {
+          data[index * 4] = v;
+          changed = true;
+        }
+      };
+      for (const pin of l.data.pins) {
+        const spot = l.spots.get(pin.id);
+        const s = pin.id === previewFor ? this.preview : this.shown.get(pin.id);
+        const kept = this.shown.get(pin.id);
+        if (kept?.group && kept !== s) kept.group.visible = false;
+        const showing = !!(spot && s?.group && spot.room === solo && b > 0.001);
+        hide(l.pieces.get(pin.id), showing ? Math.min(1, b * 1.6) : 0);
+        if (!s?.group || !spot) continue;
+        if (s.group.parent !== l.group) l.group.add(s.group);
+        standScan(s.group, spot);
+        s.group.visible = showing;
+        if (showing) moving = this.paintScan(s, l, b, pin.id === picked, dt) || moving;
+      }
+      // A new piece's scan, on its spot on the floor.
+      const p = this.preview;
+      if (p && !p.pin && p.group && p.at && solo >= 0 && l.data.rooms[solo]?.id === p.room) {
+        const size: [number, number, number] = [p.size[0] * METRE, p.size[1] * METRE, p.size[2] * METRE];
+        if (p.group.parent !== l.group) l.group.add(p.group);
+        standScan(p.group, spotFor(p.at, l.corners[solo], size, p.turn, solo));
+        p.group.visible = b > 0.001;
+        moving = this.paintScan(p, l, b, false, dt) || moving;
+      } else if (p && !p.pin && p.group) p.group.visible = false;
+      if (changed) l.hidden.needsUpdate = true;
+    }
+    return moving;
+  }
+
+  /** A scan's look for this frame; true while it's still being drawn up. */
+  private paintScan(s: Shown, l: Level, b: number, picked: boolean, dt: number): boolean {
+    if (s.reveal < 1) s.reveal = Math.min(1, s.reveal + dt / 1.3);
+    for (const m of s.mats) {
+      const u = m.uniforms;
+      u.uFade.value = Math.min(1, Math.max(0, b * 1.6 - 0.3));
+      u.uDim.value = l.dim.now;
+      u.uSel.value = picked ? 1 : 0;
+      u.uReveal.value = ease(s.reveal);
+    }
+    return s.reveal < 1;
+  }
+
+  /** The piece under a point in the set: its blocks, or its scan. */
+  pickPiece(x: number, y: number): string | null {
+    const found = this.open ? this.find(this.setRoom) : null;
+    if (!found) return null;
+    const { level, index } = found;
+    const ray = this.ray(x, y);
+    level.group.updateMatrixWorld(true);
+    const scans = [...this.shown.values(), this.preview].flatMap((s) => (s?.group?.visible ? [s.group] : []));
+    const ids = new Map([...level.pieces].map(([id, n]) => [n, id]));
+    const data = level.hidden.image.data as Uint8Array;
+    for (const hit of ray.intersectObjects([level.pieceMesh, ...scans], true)) {
+      if (hit.object === level.pieceMesh) {
+        const kind = (level.pieceMesh.geometry.getAttribute("aKind") as THREE.BufferAttribute).getX(hit.face?.a ?? 0);
+        const id = ids.get(kind);
+        if (!id || data[kind * 4] > 127 || level.spots.get(id)?.room !== index) continue;
+        return id;
+      }
+      let o: THREE.Object3D | null = hit.object;
+      while (o && o.userData.pin === undefined) o = o.parent;
+      if (o?.userData.pin) return o.userData.pin as string;
+    }
+    return null;
+  }
+
+  /** Where a point on the canvas lands on a room's floor, on the plan. In a set, only its room's. */
+  floorAt(x: number, y: number): { room: string; at: Point } | null {
+    const cur = this.currentLevel();
+    if (!cur) return null;
+    cur.group.updateMatrixWorld(true);
+    for (const hit of this.ray(x, y).intersectObjects(cur.pick, false)) {
+      const room = hit.object.userData.room as string;
+      if (this.open && room !== this.focus) continue;
+      const local = cur.group.worldToLocal(hit.point.clone());
+      return { room, at: { x: local.x, y: local.z } };
+    }
+    return null;
+  }
+
+  private ray(x: number, y: number): THREE.Raycaster {
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2((x / this.w) * 2 - 1, -(y / this.h) * 2 + 1), this.camera);
+    return ray;
   }
 
   // Levels.
@@ -779,6 +1100,7 @@ export class HouseStage {
       this.setRoom = id;
       this.spread();
       this.blendTo(1);
+      this.loadScans();
     } else {
       this.returning = true;
       this.blendTo(0);
@@ -836,6 +1158,12 @@ export class HouseStage {
   setHotPart(id: string | null) {
     if (id === this.hotPart) return;
     this.hotPart = id;
+    this.invalidate();
+  }
+
+  setAside(px: number) {
+    if (Math.abs(px - this.aside) < 1) return;
+    this.aside = px;
     this.invalidate();
   }
 
@@ -1019,6 +1347,7 @@ export class HouseStage {
       this.paint(l, l === cur);
       if (this.raiseWalls(l, l === cur, dt)) moving = true;
     }
+    if (this.tickScans(dt)) moving = true;
 
     this.place();
     this.renderer.render(this.scene, this.camera);
@@ -1057,7 +1386,8 @@ export class HouseStage {
     const solo = isCur && this.setRoom ? (l.roomIndex.get(this.setRoom) ?? -1) : -1;
     const lit = isCur && this.focus ? (l.roomIndex.get(this.focus) ?? -1) : -1;
     const hot = isCur && this.hot ? (l.roomIndex.get(this.hot) ?? -1) : -1;
-    const sel = this.hotPart ? (l.pieces.get(this.hotPart) ?? -1) : -1;
+    const picked = this.hotPart ?? this.selected;
+    const sel = picked ? (l.pieces.get(picked) ?? -1) : -1;
     const hotZone = isCur && this.hotPart ? (l.zoneIndex.get(this.hotPart) ?? -1) : -1;
     for (const m of l.mats) {
       const u = m.uniforms;
@@ -1140,7 +1470,7 @@ export class HouseStage {
     const up = new THREE.Vector3().crossVectors(right, fwd);
     const tanV = Math.tan((SET.fov * DEG) / 2);
     const tanH = tanV * this.camera.aspect;
-    const aw = Math.max(80, this.w - 2 * this.rails - 40) / this.w / SET.margin;
+    const aw = Math.max(80, this.w - this.aside - 2 * this.rails - 40) / this.w / SET.margin;
     // Clear of the room's name and things along the bottom of the stage.
     const below = Math.min(150, this.h * 0.2);
     const ah = Math.max(80, this.h - 40 - below) / this.h / SET.margin;
@@ -1169,6 +1499,8 @@ export class HouseStage {
       }
       target.addScaledVector(right, ((x0 + x1) / 2) * dist).addScaledVector(up, ((y0 + y1) / 2 - cy) * dist);
     }
+    // Centred in what's left of a panel over the house.
+    target.addScaledVector(right, (this.aside / this.w) * tanH * dist);
     return { target, dist };
   }
 
@@ -1205,6 +1537,9 @@ export class HouseStage {
     cancelAnimationFrame(this.raf);
     this.raf = 0;
     this.clear();
+    void this.light?.then((light) => {
+      for (const s of [...this.shown.values(), this.preview]) if (s?.group) light.disposeScan(s.group);
+    });
     this.renderer.dispose();
   }
 }

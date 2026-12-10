@@ -5,9 +5,11 @@ use std::path::PathBuf;
 
 use chrono::{Local, NaiveDate};
 use mathom_core::{
-    AttachmentKind, Error, HomeStats, Item, ItemFilter, ItemInput, ItemSummary, NewPlace, Overview,
-    Place, PlaceChanges, PlanInput, SearchResults, Store,
+    AttachmentKind, Error, HomeStats, Item, ItemFilter, ItemInput, ItemSummary, ModelFacts,
+    NewPlace, Overview, Place, PlaceChanges, PlaceModel, PlanInput, SearchResults, StagedModel,
+    Store,
 };
+use tauri::ipc::{InvokeBody, Request};
 use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
 
@@ -79,6 +81,60 @@ pub async fn set_place_color(
 #[tauri::command]
 pub async fn delete_place(state: State<'_, AppState>, id: String) -> Result<()> {
     with(&state, |s| s.delete_place(&id))
+}
+
+/// Every piece's 3D scan.
+#[tauri::command]
+pub async fn models(state: State<'_, AppState>) -> Result<Vec<PlaceModel>> {
+    with(&state, |s| s.models())
+}
+
+/// Copies a scan file in, to be looked at before it's kept.
+#[tauri::command]
+pub async fn stage_model(state: State<'_, AppState>, path: PathBuf) -> Result<StagedModel> {
+    with(&state, |s| s.stage_model(&path))
+}
+
+#[tauri::command]
+pub async fn discard_staged_model(state: State<'_, AppState>, id: String) -> Result<()> {
+    with(&state, |s| s.discard_staged_model(&id))
+}
+
+/// Keeps a staged scan as a piece's. The light copy the UI made comes as the
+/// request's body, the rest in its headers, so megabytes aren't sent as JSON.
+#[tauri::command]
+pub async fn keep_model(state: State<'_, AppState>, request: Request<'_>) -> Result<PlaceModel> {
+    let InvokeBody::Raw(light) = request.body() else {
+        return Err(Error::Invalid(
+            "The scan's light copy didn't arrive.".into(),
+        ));
+    };
+    let header = |name: &str| {
+        request
+            .headers()
+            .get(name)
+            .and_then(|v| v.to_str().ok())
+            .ok_or_else(|| Error::Invalid("The scan didn't arrive whole. Try it again.".into()))
+    };
+    let staged = header("x-staged")?;
+    let place = header("x-place")?;
+    let facts: ModelFacts = serde_json::from_str(header("x-facts")?)
+        .map_err(|_| Error::Invalid("The scan didn't arrive whole. Try it again.".into()))?;
+    with(&state, |s| s.keep_model(staged, place, light, facts))
+}
+
+#[tauri::command]
+pub async fn turn_model(
+    state: State<'_, AppState>,
+    place_id: String,
+    turn: f64,
+) -> Result<PlaceModel> {
+    with(&state, |s| s.turn_model(&place_id, turn))
+}
+
+#[tauri::command]
+pub async fn remove_model(state: State<'_, AppState>, place_id: String) -> Result<()> {
+    with(&state, |s| s.remove_model(&place_id))
 }
 
 #[tauri::command]

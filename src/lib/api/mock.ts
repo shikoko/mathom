@@ -8,6 +8,7 @@ import { boxAround, isSimple, polygonArea } from "../shape";
 import { words } from "../search-words";
 import { os } from "../platform";
 import { provider as providerInfo } from "../assistant/catalogue";
+import { isModelFile, MODEL_TYPES } from "../scan/files";
 import * as standIn from "./preview/scans";
 import receiptPhoto from "./preview/receipt.jpg";
 import { THINGS, WITH_RECEIPTS } from "./preview/things";
@@ -29,6 +30,7 @@ import type {
   PickedFile,
   Place,
   PlaceKind,
+  PlaceModel,
   Point,
   Scan,
   SearchResults,
@@ -360,6 +362,11 @@ const lib = new Library();
 
 /** Files picked in the preview, by the URL handed out for them. */
 const picked = new Map<string, File>();
+
+/** 3D scans in the preview: files dropped or picked, by name, and the ones kept, by piece. */
+const scanFiles = new Map<string, File>();
+const stagedFiles = new Map<string, File>();
+const models = new Map<string, PlaceModel>();
 
 function pickFiles(kind: AttachmentKind): Promise<File[]> {
   return new Promise((resolve) => {
@@ -831,6 +838,70 @@ export const mockApi: Api = {
     return lib.place(id);
   },
 
+  async models() {
+    return [...models.values()];
+  },
+
+  pickModelFile() {
+    return new Promise((resolve) => {
+      const input = document.createElement("input");
+      input.type = "file";
+      input.accept = MODEL_TYPES.map((t) => `.${t}`).join(",");
+      input.addEventListener("change", () => {
+        const file = input.files?.[0];
+        if (file) scanFiles.set(file.name, file);
+        resolve(file?.name ?? null);
+      });
+      input.addEventListener("cancel", () => resolve(null));
+      input.click();
+    });
+  },
+
+  async stageModel(path) {
+    const file = scanFiles.get(path);
+    if (!file) throw `Couldn't find ${path}.`;
+    if (!isModelFile(file.name)) throw `${file.name} isn't a 3D scan. Export the scan as GLB, glTF, OBJ or USDZ.`;
+    const id = crypto.randomUUID();
+    stagedFiles.set(id, file);
+    return { id, fileName: file.name, path: URL.createObjectURL(file), size: file.size };
+  },
+
+  async discardStagedModel() {},
+
+  async keepModel(staged, placeId, light, facts) {
+    const row = lib.row(placeId);
+    if (row.kind !== "furniture") throw "Scans go on furniture for now.";
+    const file = stagedFiles.get(staged);
+    const old = models.get(placeId);
+    if (old) URL.revokeObjectURL(old.light);
+    const model: PlaceModel = {
+      placeId,
+      fileName: file?.name ?? "scan.glb",
+      original: "",
+      light: URL.createObjectURL(new Blob([light], { type: "model/gltf-binary" })),
+      size: file?.size ?? light.byteLength,
+      lightSize: light.byteLength,
+      ...facts,
+      turn: 0,
+      updatedAt: new Date().toISOString(),
+    };
+    models.set(placeId, model);
+    return model;
+  },
+
+  async turnModel(placeId, turn) {
+    const model = models.get(placeId);
+    if (!model) throw "That scan doesn't exist any more.";
+    const tau = Math.PI * 2;
+    const turned = { ...model, turn: ((turn % tau) + tau) % tau, updatedAt: new Date().toISOString() };
+    models.set(placeId, turned);
+    return turned;
+  },
+
+  async removeModel(placeId) {
+    models.delete(placeId);
+  },
+
   async deletePlace(id) {
     const row = lib.row(id);
     if (row.kind === "home") throw "Mathom needs at least one home.";
@@ -849,6 +920,7 @@ export const mockApi: Api = {
     if (lib.children(id).length) throw `${row.name} still has places inside. Move or delete those first.`;
     if (lib.items.some((i) => i.placeId === id)) throw `${row.name} still has items in it. Move them first.`;
     lib.places = lib.places.filter((p) => p.id !== id);
+    models.delete(id);
   },
 
   async items(filter = {}) {
@@ -1044,13 +1116,16 @@ export const mockApi: Api = {
   onFileDrop(handlers) {
     let depth = 0;
     const files = (e: DragEvent) => !!e.dataTransfer?.types.includes("Files");
+    const at = (e: DragEvent) => ({ x: e.clientX, y: e.clientY });
     const enter = (e: DragEvent) => {
       if (!files(e)) return;
       e.preventDefault();
-      if (depth++ === 0) handlers.over(e.dataTransfer?.items.length ?? 1);
+      if (depth++ === 0) handlers.over([], at(e));
     };
     const over = (e: DragEvent) => {
-      if (files(e)) e.preventDefault();
+      if (!files(e)) return;
+      e.preventDefault();
+      handlers.move?.(at(e));
     };
     const leave = (e: DragEvent) => {
       if (!files(e)) return;
@@ -1063,7 +1138,12 @@ export const mockApi: Api = {
       if (!files(e)) return;
       e.preventDefault();
       depth = 0;
-      handlers.drop([...(e.dataTransfer?.files ?? [])].map((f) => f.name));
+      const dropped = [...(e.dataTransfer?.files ?? [])];
+      for (const f of dropped) if (isModelFile(f.name)) scanFiles.set(f.name, f);
+      handlers.drop(
+        dropped.map((f) => f.name),
+        at(e),
+      );
     };
     window.addEventListener("dragenter", enter);
     window.addEventListener("dragover", over);

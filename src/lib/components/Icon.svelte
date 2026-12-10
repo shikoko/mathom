@@ -19,7 +19,10 @@
     | "settings"
     | "check"
     | "lock"
-    | "unlock";
+    | "unlock"
+    | "scan"
+    | "turn"
+    | "upright";
 </script>
 
 <script lang="ts">
@@ -86,6 +89,15 @@
     <rect x="5" y="11" width="14" height="10" rx="1.5" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /><path d="M12 15v2" />
   {:else if name === "unlock"}
     <rect x="5" y="11" width="14" height="10" rx="1.5" /><path d="M8 11V7a4 4 0 0 1 7.6-1.7" /><path d="M12 15v2" />
+  {:else if name === "scan"}
+    <!-- A box in a viewfinder's corners. -->
+    <path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4" /><path d="M12 7.5l4 2.2v4.6l-4 2.2-4-2.2V9.7z" /><path
+      d="M8 9.7l4 2.2 4-2.2M12 11.9v4.6"
+    />
+  {:else if name === "turn"}
+    <path d="M20 12a8 8 0 1 1-2.3-5.6" /><path d="M20 4v4h-4" />
+  {:else if name === "upright"}
+    <path d="M12 20V5M7 10l5-5 5 5" /><path d="M5 20h14" />
   {/if}
 </svg>
 
