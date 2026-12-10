@@ -102,4 +102,20 @@ describe("layoutRails", () => {
     expect(spots.has("in")).toBe(true);
     expect(spots.has("out")).toBe(false);
   });
+
+  it("evens the columns out when asked, moving the markers nearest the middle", () => {
+    // Up close on a room right of the middle: everything's on one side.
+    const anchors = [
+      { id: "a", x: 540, y: 200 },
+      { id: "b", x: 700, y: 250 },
+      { id: "c", x: 860, y: 300 },
+      { id: "d", x: 760, y: 350 },
+      { id: "e", x: 720, y: 400 },
+    ];
+    const lopsided = layoutRails(anchors, stage, 500, 150);
+    expect([...lopsided.values()].every((s) => s.side === 1)).toBe(true);
+    const even = layoutRails(anchors, stage, 500, 150, true);
+    const left = [...even].filter(([, s]) => s.side < 0).map(([id]) => id);
+    expect(left.sort()).toEqual(["a", "b"]);
+  });
 });

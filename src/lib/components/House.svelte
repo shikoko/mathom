@@ -95,9 +95,10 @@
      * Which rooms' names to show: out on callouts at the sides of the stage
      * (in the editor, and on a stage too narrow for them, on the rooms).
      * Up close on a room, only its own shows. `hover` shows only the room
-     * pointed at, and the room of the spot being located once the camera
-     * lands there. Any room pointed at shows its name. With `onpick` they
-     * become buttons.
+     * pointed at, and once the camera lands on the spot being located, its
+     * room, the room's zones and its named furniture, each from its own
+     * marker, with the spot's place on the plan under what's on it. Any
+     * room pointed at shows its name. With `onpick` they become buttons.
      */
     labels?: "all" | "raised" | "hover" | "none";
     /** The room the camera moves in on, or a zone, which it moves in closer on. */
@@ -351,29 +352,34 @@
   // house is framed between them. The columns are as wide as the longest
   // name, and ease in and out as the editor, which has none, comes and goes.
   const callouts = $derived(!editing && labels !== "none" && width >= RAILS_FROM);
+  /**
+   * Up close on the spot being located, its room, the room's zones and its
+   * named furniture all get callouts, in place of names beside them.
+   */
+  const closeUp = $derived(callouts && labels === "hover" && !!spot && !!focusRoom);
   let railWidths = $state<Record<string, number>>({});
   /** The most a column may take: a long name is cut short. */
   const railMost = $derived(width * 0.24);
   const railWidth = $derived.by(() => {
     if (!callouts) return 0;
-    const widest = Math.max(0, ...rooms.map((r) => railWidths[r.id] ?? r.name.length * 7.6 + 30));
+    const widest = Math.max(
+      0,
+      ...callList.map((c) => railWidths[c.key] ?? Math.max(c.name.length * 7.6 + 30, (c.note?.length ?? 0) * 7 + 12)),
+    );
     return Math.min(Math.max(widest + RAIL_EDGE + RAIL_GAP, 64), railMost);
   });
   const rail = new Tween(0, { duration: 650, easing: cubicInOut });
-  let hadRails = false;
+  let hadWidth = false;
   $effect(() => {
-    // The columns ease in and out with the editor; anything else, like a
-    // name measured, sets them at once.
+    // The columns ease in and out, like with the editor, which has none;
+    // a small change, like a name measured, is made at once.
     const next = railWidth;
-    const now = callouts;
     untrack(() => {
-      if (now !== hadRails && rail.current + next > 0 && width > 0 && hadWidth) rail.target = next;
+      if (hadWidth && width > 0 && Math.abs(next - rail.target) > 12) rail.target = next;
       else void rail.set(next, { duration: 0 });
-      hadRails = now;
       hadWidth = width > 0;
     });
   });
-  let hadWidth = false;
   /** The strip kept clear at the top, easing open and shut. */
   const clear = new Tween(0, { duration: 300, easing: cubicInOut });
   $effect(() => {
@@ -607,7 +613,7 @@
   const visibleZones = $derived(
     editing
       ? shownZones
-      : labels === "none"
+      : labels === "none" || closeUp
         ? []
         : shownZones.filter((z) => z.roomId === focusRoom || raised.includes(z.id)),
   );
@@ -626,7 +632,7 @@
 
   /** Furniture names shown beside their pins. */
   const pinLabels = $derived(
-    placedPins.filter((pin) => pin.name && pin.roomId === (editing ? selected : focusRoom)),
+    closeUp ? [] : placedPins.filter((pin) => pin.name && pin.roomId === (editing ? selected : focusRoom)),
   );
 
   // Names on the house step aside for each other, so a room's name, its
@@ -738,18 +744,132 @@
 
   /** The room under the pointer, or whose name has the keyboard focus. */
   let pointed = $state<string | null>(null);
-  /** Where a room's callout starts: the spot being located in it, or its middle. */
-  const anchorOf = (room: RoomShape): Point => (spot && spot.roomId === room.id ? spot : middle(room));
+  /** The middle of a room's or zone's floor. */
+  const middleOfArea = (area: { rect: Rect; outline?: Point[] | null }): Point =>
+    area.outline ? middleOf(area.outline) : { x: area.rect.x + area.rect.w / 2, y: area.rect.y + area.rect.h / 2 };
+  /**
+   * Where a room's or zone's marker goes: its middle, or up close, when
+   * that's out of sight, the nearest point of its floor that's in sight
+   * (and for a room, off its zones).
+   */
+  function markerOf(area: { id: string; rect: Rect; outline?: Point[] | null }, roomId: string, avoid: ZoneShape[] = []): Point {
+    const at = middleOfArea(area);
+    if (!closeUp) return at;
+    const z = restLift(roomId);
+    const seen = (p: Point) => {
+      const { left, top } = restScreen(p.x, p.y, z);
+      return left > 40 && left < width - 40 && top > 40 && top < height - 40;
+    };
+    if (seen(at) && !avoid.some((zone) => inZone(zone, at))) return at;
+    const floor = floorOf(area, INSET + 6);
+    let best: Point | null = null;
+    for (let x = area.rect.x; x <= area.rect.x + area.rect.w; x += SNAP) {
+      for (let y = area.rect.y; y <= area.rect.y + area.rect.h; y += SNAP) {
+        const p = { x, y };
+        if (!inside(floor, p) || avoid.some((zone) => inZone(zone, p)) || !seen(p)) continue;
+        if (!best || Math.hypot(p.x - at.x, p.y - at.y) < Math.hypot(best.x - at.x, best.y - at.y)) best = p;
+      }
+    }
+    return best ?? at;
+  }
+  /** A point on a zone's floor, walls included. */
+  const inZone = (zone: ZoneShape, p: Point) => inside(floorOf(zone, 0), p);
+
+  interface Called {
+    /** The room's, zone's or furniture's id. */
+    key: string;
+    name: string;
+    /** A room's number; zones and furniture have none. */
+    code: string;
+    /** Where its line starts on the plan (a room's or zone's marker when left out), and the room it's in. */
+    at: Point | null;
+    roomId: string;
+    /** A ring on the floor marks where the line starts; furniture has its pin. */
+    ring: boolean;
+    /** What the screen is about: a tag in the accent. */
+    lit: boolean;
+    /** On the way to it, up close: the room and zone it's in. */
+    path: boolean;
+    /** Small words under the name: the spot's place on the plan, or that it has none yet. */
+    note: string | null;
+    isRoom: boolean;
+  }
+  /** Everything that gets a callout, by name (what the columns are sized by). */
+  const callList = $derived.by((): Called[] => {
+    if (!callouts) return [];
+    const all: Called[] = shown.map((room, n) => ({
+      key: room.id,
+      name: room.name,
+      code: String(n + 1).padStart(2, "0"),
+      at: null,
+      roomId: room.id,
+      ring: true,
+      lit: !closeUp && isLit(room.id),
+      path: closeUp && room.id === focusRoom,
+      note: null,
+      isRoom: true,
+    }));
+    if (!closeUp || !spot) return all;
+    const roomId = focusRoom!;
+    // Up close, only the room the spot is in and what's in it are called out.
+    const items = all.filter((c) => c.key === roomId);
+    const there = (p: Point) => Math.abs(p.x - spot.x) < 0.5 && Math.abs(p.y - spot.y) < 0.5;
+    const plan = spot.tag ?? `X ${Math.round(spot.x)} · Y ${Math.round(spot.y)}`;
+    const pinned = placedPins.filter((pin) => pin.name && pin.roomId === roomId);
+    const onPin = pinned.find((pin) => pin.on && there(pin));
+    for (const zone of shownZones.filter((z) => z.roomId === roomId)) {
+      const lit = raised.includes(zone.id);
+      items.push({
+        key: zone.id,
+        name: zone.name,
+        code: "",
+        at: null,
+        roomId,
+        ring: true,
+        lit: lit && !onPin,
+        path: lit,
+        note: lit && !onPin ? plan : null,
+        isRoom: false,
+      });
+    }
+    for (const pin of pinned) {
+      items.push({
+        key: pin.id,
+        name: pin.name!,
+        code: "",
+        at: pin,
+        roomId,
+        ring: false,
+        lit: pin === onPin,
+        path: !!pin.on,
+        note: pin === onPin ? plan : null,
+        isRoom: false,
+      });
+    }
+    // Nothing else is where it is: the room is.
+    const room = items.find((c) => c.key === roomId);
+    if (room && !items.some((c) => c.note)) Object.assign(room, { lit: true, note: plan });
+    return items;
+  });
+  /** Each with where its line starts. */
+  const callItems = $derived(
+    callList.map((c) => {
+      if (c.at) return { ...c, point: c.at };
+      const room = rooms.find((r) => r.id === c.key);
+      const area = room ?? zones.find((z) => z.id === c.key)!;
+      const avoid = room && closeUp && room.id === focusRoom ? zonesOf(room.id) : [];
+      return { ...c, point: markerOf(area, c.roomId, avoid) };
+    }),
+  );
   let heldRails: Map<string, RailSpot> | null = null;
   const railSpots = $derived.by((): Map<string, RailSpot> => {
     if (!callouts || width === 0) return new Map();
     if (turning?.moved && heldRails) return heldRails;
-    const anchors: Anchor[] = shown.map((room) => {
-      const at = anchorOf(room);
-      const { left, top } = restScreen(at.x, at.y, restLift(room.id));
-      return { id: room.id, x: left, y: top };
+    const anchors: Anchor[] = callItems.map((c) => {
+      const { left, top } = restScreen(c.point.x, c.point.y, restLift(c.roomId));
+      return { id: c.key, x: left, y: top };
     });
-    heldRails = layoutRails(anchors, { w: width, h: height }, width / 2, railWidth);
+    heldRails = layoutRails(anchors, { w: width, h: height }, width / 2, railWidth, closeUp);
     return heldRails;
   });
   /** The names' heights, gliding from spot to spot. */
@@ -764,38 +884,39 @@
   });
   const isLit = (id: string) => raised.includes(id) || zonesOf(id).some((z) => raised.includes(z.id));
   /** Whose names show without being pointed at. */
-  function calledOut(id: string) {
-    if (labels === "hover") return !!spot && spot.roomId === id && landed;
-    if (focusRoom) return id === focusRoom;
-    return labels === "all" || isLit(id);
+  function calledOut(c: Called) {
+    if (labels === "hover") return closeUp && landed && (c.roomId === focusRoom || c.key === focusRoom);
+    if (focusRoom) return c.key === focusRoom;
+    return labels === "all" || isLit(c.key);
   }
-  /** Each callout as drawn now. */
-  const railsNow = $derived(
-    shown.flatMap((room) => {
-      const at = railSpots.get(room.id);
+  /** Each callout as drawn now. Up close on a spot, they draw out one after another, the way down first. */
+  const railsNow = $derived.by(() => {
+    const order = [...callItems].sort((a, b) => Number(b.isRoom) - Number(a.isRoom) || Number(b.path) - Number(a.path));
+    return callItems.flatMap((c) => {
+      const at = railSpots.get(c.key);
       if (!at) return [];
-      const from = anchorOf(room);
-      const a = screen(from.x, from.y, lift(room.id));
+      const a = screen(c.point.x, c.point.y, lift(c.roomId));
       const x = at.side < 0 ? rail.current : width - rail.current;
-      const y = railY.current[room.id] ?? at.y;
+      const y = railY.current[c.key] ?? at.y;
       return [
         {
-          room,
+          ...c,
           side: at.side,
           x,
           y,
           line: railLine(a.left, a.top, at.side, x, y).join(" "),
-          code: String(rooms.indexOf(rooms.find((r) => r.id === room.id)!) + 1).padStart(2, "0"),
-          lit: isLit(room.id),
           // Not while the house lies flat, or tips up out of the editor.
-          shown: camera.current.flat < 0.02 && (calledOut(room.id) || pointed === room.id),
-          /** Its line starts on the spot being located, which has a marker of its own. */
-          onSpot: !!spot && spot.roomId === room.id,
+          shown: camera.current.flat < 0.02 && (calledOut(c) || pointed === c.key),
+          dim: closeUp && !c.isRoom && !c.path,
+          turn: closeUp ? order.indexOf(c) : 0,
         },
       ];
-    }),
+    });
+  });
+  /** The rings to draw on each room's floor, and whether they show. */
+  const rings = $derived(
+    railsNow.filter((c) => c.ring).map((c) => ({ key: c.key, roomId: c.roomId, at: c.point, shown: c.shown, lit: c.lit, turn: c.turn })),
   );
-  const railShown = $derived(new Set(railsNow.filter((c) => c.shown && !c.onSpot).map((c) => c.room.id)));
 
   // Outside the editor, dragging turns the house round (sideways) and tips
   // it towards you or away (up and down). A tap still picks a room.
@@ -1649,17 +1770,16 @@
                 <circle class="pin" cx={px} cy={py} r={5 * unit} />
               </g>
             {/each}
-            {#if callouts}
-              <!-- Where its callout starts: a ring on the floor, shown with the callout. -->
-              {@const m = middle(room)}
-              <g class="mark" class:shown={railShown.has(room.id)} transform={view.matrix(0)}>
-                {#if isLit(room.id)}
-                  <circle class="mark-ping" cx={m.x} cy={m.y} r={9 * unit} vector-effect="non-scaling-stroke" />
+            <!-- Where its callouts start: rings on the floor, shown with them. -->
+            {#each rings.filter((r) => r.roomId === room.id) as r (r.key)}
+              <g class="mark" class:shown={r.shown} class:lit={r.lit} style:--turn={r.turn} transform={view.matrix(0)}>
+                {#if r.lit}
+                  <circle class="mark-ping" cx={r.at.x} cy={r.at.y} r={9 * unit} vector-effect="non-scaling-stroke" />
                 {/if}
-                <circle class="mark-ring" cx={m.x} cy={m.y} r={9 * unit} pathLength="100" vector-effect="non-scaling-stroke" />
-                <circle class="mark-dot" cx={m.x} cy={m.y} r={2.4 * unit} />
+                <circle class="mark-ring" cx={r.at.x} cy={r.at.y} r={9 * unit} pathLength="100" vector-effect="non-scaling-stroke" />
+                <circle class="mark-dot" cx={r.at.x} cy={r.at.y} r={2.4 * unit} />
               </g>
-            {/if}
+            {/each}
           </g>
         </g>
       {/each}
@@ -1696,47 +1816,60 @@
 
     {#if callouts}
       <svg class="leaders" aria-hidden="true">
-        {#each railsNow as c (c.room.id)}
-          <g class="leader" class:lit={c.lit} class:hot={pointed === c.room.id} class:shown={c.shown}>
+        {#each railsNow as c (c.key)}
+          <g
+            class="leader"
+            class:lit={c.lit}
+            class:hot={pointed === c.key}
+            class:shown={c.shown}
+            class:dim={c.dim}
+            style:--turn={c.turn}
+          >
             <polyline points={c.line} pathLength="1" />
             <circle cx={c.x} cy={c.y} r="2" />
           </g>
         {/each}
       </svg>
-      {#each railsNow as c (c.room.id)}
-        {#if onpick}
+      {#each railsNow as c (c.key)}
+        {#if onpick && c.isRoom}
           <button
-            class="callout"
+            class="callout coded"
             class:left={c.side < 0}
             class:lit={c.lit}
-            class:hot={pointed === c.room.id}
+            class:hot={pointed === c.key}
             class:shown={c.shown}
             style:left="{c.x + c.side * RAIL_GAP}px"
             style:top="{c.y}px"
             style:max-width="{railMost - RAIL_EDGE - RAIL_GAP}px"
-            style:--morph-name="room-{c.room.id}"
-            aria-pressed={focusRoom ? focusRoom === c.room.id : c.lit}
-            bind:offsetWidth={null, (w) => w && railWidths[c.room.id] !== w && (railWidths[c.room.id] = w)}
-            onpointerenter={() => (pointed = c.room.id)}
+            style:--morph-name="room-{c.key}"
+            aria-pressed={focusRoom ? focusRoom === c.key : c.lit}
+            bind:offsetWidth={null, (w) => w && railWidths[c.key] !== w && (railWidths[c.key] = w)}
+            onpointerenter={() => (pointed = c.key)}
             onpointerleave={() => (pointed = null)}
-            onfocus={() => (pointed = c.room.id)}
+            onfocus={() => (pointed = c.key)}
             onblur={() => (pointed = null)}
-            onclick={() => onpick(c.room.id)}
-            ><span class="code">{c.code}</span><span class="label">{c.room.name}</span></button
+            onclick={() => onpick(c.key)}
+            ><span class="code">{c.code}</span><span class="label">{c.name}</span></button
           >
         {:else}
           <span
             class="callout"
+            class:coded={!!c.code}
             class:left={c.side < 0}
             class:lit={c.lit}
+            class:path={c.path}
+            class:dim={c.dim}
             class:shown={c.shown}
             style:left="{c.x + c.side * RAIL_GAP}px"
             style:top="{c.y}px"
             style:max-width="{railMost - RAIL_EDGE - RAIL_GAP}px"
-            style:--morph-name="room-{c.room.id}"
+            style:--morph-name={c.isRoom ? `room-${c.key}` : undefined}
+            style:--turn={c.turn}
             aria-hidden={!c.shown}
-            bind:offsetWidth={null, (w) => w && railWidths[c.room.id] !== w && (railWidths[c.room.id] = w)}
-            ><span class="code">{c.code}</span><span class="label">{c.room.name}</span></span
+            bind:offsetWidth={null, (w) => w && railWidths[c.key] !== w && (railWidths[c.key] = w)}
+            >{#if c.code}<span class="code">{c.code}</span>{/if}<span class="label">{c.name}</span>{#if c.note}<span
+                class="note">{c.note}</span
+              >{/if}</span
           >
         {/if}
       {/each}
@@ -1845,7 +1978,7 @@
       {/if}
     {/each}
 
-    {#if spot}
+    {#if spot && !closeUp}
       {@const at = screen(spot.x, spot.y, lift(spot.roomId))}
       <span
         class="locate-tag mono"
@@ -2384,8 +2517,18 @@
     transition: opacity 0.2s ease;
   }
 
+  /* Up close on a spot, callouts show one after another (--turn), the way down first. */
   .mark.shown {
     opacity: 1;
+    transition-delay: calc(var(--turn, 0) * 90ms);
+  }
+
+  .mark.lit .mark-ring {
+    stroke: var(--text-strong);
+  }
+
+  .mark.lit .mark-dot {
+    fill: var(--text-strong);
   }
 
   .mark-ring {
@@ -2448,13 +2591,18 @@
     opacity: 1;
     transition:
       stroke 0.2s ease,
-      stroke-dashoffset 0.35s cubic-bezier(0.3, 0.7, 0.3, 1);
-    animation: draw-out 0.5s cubic-bezier(0.3, 0.7, 0.3, 1);
+      stroke-dashoffset 0.35s cubic-bezier(0.3, 0.7, 0.3, 1) calc(var(--turn, 0) * 90ms);
+    animation: draw-out 0.5s cubic-bezier(0.3, 0.7, 0.3, 1) calc(var(--turn, 0) * 90ms) backwards;
   }
 
   .leader.shown circle {
     opacity: 1;
-    transition-delay: 0.25s;
+    transition-delay: calc(0.25s + var(--turn, 0) * 90ms);
+  }
+
+  /* Up close, what isn't on the way to the spot is quieter. */
+  .leader.dim polyline {
+    stroke: color-mix(in srgb, var(--faint) 45%, transparent);
   }
 
   @keyframes draw-out {
@@ -2475,13 +2623,16 @@
     fill: var(--accent);
   }
 
+  /* The name sits on a row as tall as the leader's end is high above it,
+     so the line meets its middle; a note takes a row under it. */
   .callout {
     position: absolute;
     z-index: 1;
-    display: flex;
+    display: grid;
+    grid-template-rows: 20px;
+    grid-template-columns: auto;
     align-items: center;
-    gap: 10px;
-    height: 20px;
+    column-gap: 10px;
     padding: 0;
     border: 0;
     background: none;
@@ -2495,7 +2646,7 @@
     text-shadow:
       0 0 3px var(--bg),
       0 0 6px var(--bg);
-    transform: translateY(-50%);
+    transform: translateY(-10px);
     /* Hidden, it's typed out of sight to the right; shown, it types in. */
     clip-path: inset(-4px 100% -4px -4px);
     pointer-events: none;
@@ -2507,7 +2658,7 @@
   .callout.shown {
     clip-path: inset(-4px -4px -4px -4px);
     pointer-events: auto;
-    animation: type-in 0.4s steps(10, end) 0.2s both;
+    animation: type-in 0.4s steps(10, end) calc(0.2s + var(--turn, 0) * 90ms) both;
   }
 
   @keyframes type-in {
@@ -2518,8 +2669,55 @@
 
   /* In the left column it hangs from its line's end, number nearest the line. */
   .callout.left {
-    flex-direction: row-reverse;
-    transform: translate(-100%, -50%);
+    transform: translate(-100%, -10px);
+  }
+
+  .callout.coded {
+    grid-template-columns: auto auto;
+  }
+
+  .callout .code,
+  .callout .label {
+    grid-row: 1;
+  }
+
+  /* A room's number sits nearest its line. */
+  .callout.left .code {
+    grid-column: 2;
+  }
+
+  .callout.left .label {
+    grid-column: 1;
+    justify-self: end;
+  }
+
+  /* The spot's place on the plan, on a line under the name of what's there,
+     against the leader's end. */
+  .callout .note {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    justify-self: start;
+    margin-top: 1px;
+    color: var(--faint);
+    font-size: 10px;
+  }
+
+  .callout.left .note {
+    justify-self: end;
+  }
+
+  .callout.lit .note {
+    padding: 0 6px;
+    color: var(--accent);
+  }
+
+  /* Up close, the room and zone on the way to the spot are bright, the rest quiet. */
+  .callout.path {
+    color: var(--text-strong);
+  }
+
+  .callout.dim {
+    color: var(--muted);
   }
 
   .callout .code {
@@ -2529,6 +2727,8 @@
   }
 
   .callout .label {
+    justify-self: start;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
   }

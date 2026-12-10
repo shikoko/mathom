@@ -43,13 +43,21 @@
   const rooms = $derived(layoutRooms(places, item?.levelId ?? null));
   const zones = $derived(layoutZones(places, rooms));
   const place = $derived(places.find((p) => p.id === item?.placeId) ?? null);
-  /** The furniture in the item's room, named, with the one it's in or on lit. */
+  /**
+   * The furniture in the item's room, named, with the one it's in or on lit
+   * and named with the containers it's in there: "Shelf unit › Tools box".
+   */
   const pins = $derived.by(() => {
     const furniture = place ? furnitureOf(place) : null;
     const names = new Map(places.map((p) => [p.id, p.name]));
+    const path = item?.placePath ?? [];
+    const boxes = path.slice(path.findIndex((c) => c.id === furniture) + 1).map((c) => c.name);
     return layoutPins(places, rooms, zones)
       .filter((pin) => pin.roomId === item?.roomId)
-      .map((pin) => ({ ...pin, on: pin.id === furniture, name: names.get(pin.id) }));
+      .map((pin) => {
+        const on = pin.id === furniture;
+        return { ...pin, on, name: on ? [names.get(pin.id), ...boxes].join(" › ") : names.get(pin.id) };
+      });
   });
   /** Where the map looks, and the spot it points out. */
   const map = $derived(itemMap({ roomId: item?.roomId ?? null, zoneId: item?.zoneId ?? null }, pins, rooms, zones));

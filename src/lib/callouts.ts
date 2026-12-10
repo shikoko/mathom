@@ -45,21 +45,32 @@ export function railLine(ax: number, ay: number, side: -1 | 1, x: number, y: num
 
 /**
  * Each room's spot in the columns, which sit `rail` pixels in from each
- * side. Markers off the stage get no spot.
+ * side. Markers off the stage get no spot. With `balance`, markers nearest
+ * the middle move over to the other column until neither has more than
+ * one name over the other, for markers bunched up in one room.
  */
 export function layoutRails(
   anchors: Anchor[],
   stage: { w: number; h: number },
   middle: number,
   rail: number,
+  balance = false,
 ): Map<string, RailSpot> {
   const out = new Map<string, RailSpot>();
   const seen = anchors.filter((a) => a.x >= 0 && a.x <= stage.w && a.y >= 0 && a.y <= stage.h);
   if (seen.length === 0) return out;
   const lo = Math.max(MARGIN, Math.min(...seen.map((a) => a.y)) - SPREAD);
   const hi = Math.min(stage.h - MARGIN, Math.max(...seen.map((a) => a.y)) + SPREAD);
+  const sides = new Map(seen.map((a) => [a.id, a.x < middle ? -1 : 1]));
+  for (let more = count(seen, sides); balance && Math.abs(more) > 1; more = count(seen, sides)) {
+    const heavy = Math.sign(more);
+    const nearest = seen
+      .filter((a) => sides.get(a.id) === heavy)
+      .reduce((a, b) => (Math.abs(b.x - middle) < Math.abs(a.x - middle) ? b : a));
+    sides.set(nearest.id, -heavy);
+  }
   for (const side of [-1, 1] as const) {
-    const column = seen.filter((a) => (a.x < middle ? -1 : 1) === side).sort((a, b) => a.y - b.y);
+    const column = seen.filter((a) => sides.get(a.id) === side).sort((a, b) => a.y - b.y);
     if (column.length === 0) continue;
     const step = Math.max(RAIL_PITCH, (hi - lo) / column.length);
     const first = (lo + hi) / 2 - (step * (column.length - 1)) / 2;
@@ -84,6 +95,11 @@ export function layoutRails(
     column.forEach((a, i) => out.set(a.id, { side, y: ys[i] }));
   }
   return out;
+}
+
+/** How many more markers go right than left (negative: more go left). */
+function count(anchors: Anchor[], sides: Map<string, number>) {
+  return anchors.reduce((n, a) => n + (sides.get(a.id) ?? 0), 0);
 }
 
 /** How many times the lines of a column cross each other or run over another room's marker. */
