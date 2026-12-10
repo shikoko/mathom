@@ -5,9 +5,8 @@
   import Icon from "../components/Icon.svelte";
   import { countdown, daysUntil, fileSize, money, shortDate, warranty } from "../format";
   import { drawn } from "../motion";
-  import { furnitureOf, layoutPins, layoutRooms, layoutZones } from "../plan";
+  import { furnitureOf, itemMap, layoutPins, layoutRooms, layoutZones } from "../plan";
   import { go, paths } from "../router.svelte";
-  import { middleOf } from "../shape";
   import { inLibrary, inVault } from "../vault/state.svelte";
 
   let { id, vault = false }: { id: string; vault?: boolean } = $props();
@@ -52,17 +51,13 @@
       .filter((pin) => pin.roomId === item?.roomId)
       .map((pin) => ({ ...pin, on: pin.id === furniture, name: names.get(pin.id) }));
   });
-  /** Where the item is on the plan: its furniture, or else the middle of its zone or room. */
-  const spot = $derived.by(() => {
-    const roomId = item?.roomId;
-    if (!roomId) return null;
-    const pin = pins.find((p) => p.on);
-    if (pin) return { x: pin.x, y: pin.y, roomId };
-    const area = zones.find((z) => z.id === item?.zoneId) ?? rooms.find((r) => r.id === roomId);
-    if (!area) return null;
-    const { x, y, w, h } = area.rect;
-    return { ...(area.outline ? middleOf(area.outline) : { x: x + w / 2, y: y + h / 2 }), roomId };
-  });
+  /** Where the map looks, and the spot it points out. */
+  const map = $derived(itemMap({ roomId: item?.roomId ?? null, zoneId: item?.zoneId ?? null }, pins, rooms, zones));
+  /**
+   * Furniture that hasn't been put anywhere on the plan yet stands at a
+   * made-up spot, so that one says so instead of giving its X and Y.
+   */
+  const spot = $derived(map.spot && { ...map.spot, tag: map.spot.placed ? undefined : "Not placed yet" });
   /** From the level down to the item's place. */
   const crumbs = $derived(item?.placePath.filter((c) => c.kind !== "home") ?? []);
   const KINDS: Partial<Record<PlaceKind, string>> = {
@@ -303,7 +298,8 @@
                 raised={item.roomId ? [item.zoneId ?? item.roomId] : []}
                 {pins}
                 labels="hover"
-                focus={zoomed ? (item.zoneId ?? item.roomId) : null}
+                focus={zoomed ? map.focus : null}
+                near={zoomed ? map.near : null}
                 locate={zoomed ? spot : null}
               />
             </div>

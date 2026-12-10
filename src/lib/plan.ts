@@ -7,6 +7,7 @@ import {
   clampInside,
   inside as insideOutline,
   isBox,
+  middleOf,
   outlinesOverlap,
   outwardNormals,
   rectCorners,
@@ -54,6 +55,8 @@ export interface Pin {
   roomId: string;
   /** The zone of the room it stands in, if any. */
   zoneId?: string | null;
+  /** It stands where it was put; false for a made-up spot, until it's put somewhere on the plan. */
+  placed?: boolean;
   x: number;
   y: number;
 }
@@ -227,19 +230,46 @@ function hash(text: string): number {
   return (h >>> 0) / 4294967296;
 }
 
-/** Where a piece of furniture stands: its own spot, or a steady one inside its room. */
-export function pinPoint(id: string, pin: Point | null, room: Rect | Footprint): Point {
+/** How far a made-up spot keeps from the walls, and from the zones it isn't in. */
+const STAND_IN_MARGIN = 24;
+const STAND_IN_GAP = 12;
+const STAND_IN_TRIES = 24;
+
+/**
+ * Where a piece of furniture stands: its own spot, or a steady one inside its
+ * room. A made-up spot stays off `clear` (the zones of a room it stands in
+ * outside of them), so it never looks as if it were in one of them.
+ */
+export function pinPoint(id: string, pin: Point | null, room: Rect | Footprint, clear: (Rect | Footprint)[] = []): Point {
   if (pin) return pin;
   const { rect, outline } = asFootprint(room);
-  const margin = 24;
-  const spot = {
-    x: rect.x + margin + hash(id) * Math.max(0, rect.w - 2 * margin),
-    y: rect.y + margin + hash(`${id}:y`) * Math.max(0, rect.h - 2 * margin),
+  const margin = STAND_IN_MARGIN;
+  const at = (x: number, y: number) => {
+    const spot = { x: rect.x + margin + x * Math.max(0, rect.w - 2 * margin), y: rect.y + margin + y * Math.max(0, rect.h - 2 * margin) };
+    return outline ? clampInside(outline, spot, margin) : spot;
   };
-  return outline ? clampInside(outline, spot, margin) : spot;
+  const free = (p: Point) => !clear.some((zone) => pointInRect(p, grow(asFootprint(zone).rect, STAND_IN_GAP)));
+  // The first try is the spot it has always had, so furniture clear of the zones stays put.
+  for (let n = 0; n < STAND_IN_TRIES; n++) {
+    const seed = n === 0 ? id : `${id}:${n}`;
+    const spot = at(hash(seed), hash(`${seed}:y`));
+    if (free(spot)) return spot;
+  }
+  // Zones cover most of the floor: a steady pick of the free points on the grid.
+  const open: Point[] = [];
+  for (let gx = 0; gx <= rect.w; gx += SNAP) {
+    for (let gy = 0; gy <= rect.h; gy += SNAP) {
+      const p = { x: rect.x + gx, y: rect.y + gy };
+      if (free(p) && (!outline || insideOutline(outline, p))) open.push(p);
+    }
+  }
+  return open.length ? open[Math.floor(hash(id) * open.length)] : at(hash(id), hash(`${id}:y`));
 }
 
-/** Pins for every piece of furniture in a laid-out room; without a spot of its own, one in its zone. */
+/**
+ * Pins for every piece of furniture in a laid-out room. One without a spot of
+ * its own gets one in its zone, or one in its room clear of the room's zones.
+ */
 export function layoutPins(places: Place[], rooms: RoomShape[], zones: ZoneShape[] = []): Pin[] {
   const byId = new Map(rooms.map((r) => [r.id, r]));
   const zoneById = new Map(zones.map((z) => [z.id, z]));
@@ -248,7 +278,14 @@ export function layoutPins(places: Place[], rooms: RoomShape[], zones: ZoneShape
     .map((p) => {
       const room = byId.get(p.roomId!)!;
       const zone = p.zoneId ? zoneById.get(p.zoneId) : undefined;
-      return { id: p.id, roomId: room.id, zoneId: zone?.id ?? null, ...pinPoint(p.id, p.pin, zone ?? room) };
+      const clear = zone ? [] : zones.filter((z) => z.roomId === room.id);
+      return {
+        id: p.id,
+        roomId: room.id,
+        zoneId: zone?.id ?? null,
+        placed: !!p.pin,
+        ...pinPoint(p.id, p.pin, zone ?? room, clear),
+      };
     });
 }
 
@@ -306,6 +343,43 @@ export function furnitureOf(place: Pick<Place, "id" | "kind" | "ancestors">): st
   return [...place.ancestors].reverse().find((c) => c.kind === "furniture")?.id ?? null;
 }
 
+/** What the map on an item's page looks at. */
+export interface ItemMap {
+  /** The room or zone the camera moves in on. */
+  focus: string | null;
+  /** A spot in that room the camera moves in on as closely as on a zone. */
+  near: Point | null;
+  /** The spot to point out; `placed` is false for furniture standing at a made-up spot. */
+  spot: (Point & { roomId: string; placed: boolean }) | null;
+}
+
+/**
+ * Where the map on an item's page looks: at its furniture (`pins`, the one
+ * it's in or on lit), or else the middle of its zone or room. Furniture in a
+ * room, outside its zones, is moved in on as closely as a zone, so a big room
+ * doesn't keep the camera far out.
+ */
+export function itemMap(
+  item: { roomId: string | null; zoneId: string | null },
+  pins: (Pin & { on?: boolean })[],
+  rooms: RoomShape[],
+  zones: ZoneShape[],
+): ItemMap {
+  const roomId = item.roomId;
+  if (!roomId) return { focus: null, near: null, spot: null };
+  const focus = item.zoneId ?? roomId;
+  const pin = pins.find((p) => p.on && p.roomId === roomId);
+  if (pin) {
+    const at = { x: pin.x, y: pin.y };
+    return { focus, near: item.zoneId ? null : at, spot: { ...at, roomId, placed: pin.placed !== false } };
+  }
+  const area = zones.find((z) => z.id === item.zoneId) ?? rooms.find((r) => r.id === roomId);
+  if (!area) return { focus, near: null, spot: null };
+  const { x, y, w, h } = area.rect;
+  const middle = area.outline ? middleOf(area.outline) : { x: x + w / 2, y: y + h / 2 };
+  return { focus, near: null, spot: { ...middle, roomId, placed: true } };
+}
+
 export interface ViewBox {
   x: number;
   y: number;
@@ -357,6 +431,14 @@ export function focusArea(room: Rect, whole: Rect, maxZoom = 2.2): Rect {
   const w = Math.max(room.w * 1.5, whole.w / maxZoom);
   const h = Math.max(room.h * 1.5, whole.h / maxZoom);
   return { x: room.x + room.w / 2 - w / 2, y: room.y + room.h / 2 - h / 2, w, h };
+}
+
+/** The plan around a spot the camera moves in on: a small zone's worth. */
+const NEAR = { w: 160, h: 120 };
+
+/** The area the camera looks at to move in on a spot, as closely as on a small zone. */
+export function focusNear(spot: Point, whole: Rect, maxZoom: number): Rect {
+  return focusArea({ x: spot.x - NEAR.w / 2, y: spot.y - NEAR.h / 2, ...NEAR }, whole, maxZoom);
 }
 
 /** The screen box an area of the plan covers, from floor level to `lift`. */
