@@ -15,6 +15,8 @@
   } from "../api";
   import { app } from "../app.svelte";
   import House, { type HousePin } from "../components/House.svelte";
+  import House3D from "../components/House3D.svelte";
+  import type { Level3D } from "../house3d/stage";
   import FirstRun from "../components/FirstRun.svelte";
   import FirstSteps from "../components/FirstSteps.svelte";
   import Icon from "../components/Icon.svelte";
@@ -429,6 +431,42 @@
       if (ticket === latest) roomItems = items;
     }, app.fail);
   });
+
+  // The house on Home is drawn in 3D (House3D), every level at once so they
+  // can lift and settle as you move between them. Furniture that has been put
+  // on the plan stands in its room; tapping a room opens it as a set.
+  let no3d = $state(false);
+  const levels3d = $derived.by((): Level3D[] => {
+    if (no3d) return [];
+    const list = levels.length ? levels.map((l) => l.id) : [null];
+    return list.map((id) => {
+      const rs = layoutRooms(places, id);
+      const zs = layoutZones(places, rs);
+      const ps = layoutPins(places, rs, zs).flatMap((pin) => {
+        const place = places.find((p) => p.id === pin.id);
+        return place && pin.placed !== false ? [{ id: pin.id, roomId: pin.roomId, x: pin.x, y: pin.y, name: place.name }] : [];
+      });
+      return { id: id ?? "", rooms: rs, zones: zs, pins: ps };
+    });
+  });
+  const pieceLinks = $derived(Object.fromEntries(levels3d.flatMap((l) => l.pins.map((p) => [p.id, paths.items(p.id)]))));
+
+  // The plan editor keeps the SVG house. Into the editor, it takes over from
+  // the 3D house at the same turn and then lays itself flat; out of it, it
+  // stands back up before the 3D house comes back.
+  let svgHouse = $state(false);
+  let flatPlan = $state(false);
+  $effect(() => {
+    if (editing) {
+      svgHouse = true;
+      let frame = requestAnimationFrame(() => (frame = requestAnimationFrame(() => (flatPlan = true))));
+      return () => cancelAnimationFrame(frame);
+    }
+    flatPlan = false;
+    const timer = setTimeout(() => (svgHouse = false), 700);
+    return () => clearTimeout(timer);
+  });
+  const in3d = $derived(!no3d && !svgHouse && !editing && !!overview && rooms.length > 0);
 
   const pins = $derived<HousePin[]>(
     layoutPins(places, rooms, zones).flatMap((pin) => {
@@ -1152,6 +1190,20 @@
 <!-- The house, with its levels beside it and its name in the corner. -->
 {#snippet houseTile()}
   <div class="stage" class:with-levels={levels.length > 0 || editing} class:stacked={levels.length > 0 || editing}>
+    {#if in3d}
+      <div class="level-view" data-morph="house">
+        <House3D
+          levels={levels3d}
+          current={levelId ?? ""}
+          {focus}
+          {pointed}
+          hrefs={pieceLinks}
+          onpick={pick}
+          onclear={() => (app.homeRoom = null)}
+          onfail={() => (no3d = true)}
+        />
+      </div>
+    {:else}
     {#key levelId}
       <div class="level-view" data-morph="house" in:slide={{ dir: climb, entering: true }} out:slide={{ dir: climb, entering: false }}>
         {#if !overview}
@@ -1164,7 +1216,7 @@
             labels="all"
             {focus}
             onpick={pick}
-            {editing}
+            editing={editing && flatPlan}
             {selected}
             onselect={(id) => (selected = id)}
             {zones}
@@ -1206,6 +1258,7 @@
         {/if}
       </div>
     {/key}
+    {/if}
 
     {#if editing && painting && picked}
       <!-- Floor mode, said where the eye is: what dragging does, the brush's colours, and the way out. -->

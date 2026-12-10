@@ -18,6 +18,9 @@ export default defineConfig({
   build: {
     target: "es2022",
     sourcemap: !!process.env.TAURI_ENV_DEBUG,
+    // three.js (the 3D house) is one ~550 kB chunk, loaded only when Home
+    // first draws the house; everything else stays well under this.
+    chunkSizeWarningLimit: 600,
   },
   test: {
     include: ["src/**/*.test.ts", "src-tauri/setup/ui/**/*.test.ts", ".github/scripts/*.test.mjs"],
