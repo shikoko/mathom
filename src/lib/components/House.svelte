@@ -504,8 +504,39 @@
     }
     return insetPolygon(room.outline, inset);
   }
+
+  // The middle of a shaped room or zone is found by a search (middleOf),
+  // far too slow to run for every room on every frame the house moves, so
+  // it's worked out once per outline and remembered. Outlines are replaced,
+  // never changed in place, so a new shape is a new key.
+  const outlineMiddles = new WeakMap<Point[], Point>();
+  const floorMiddles = new WeakMap<Point[], Point>();
+  /** The middle of an area's outline, or of its floor as drawn (`floor`). */
+  function middleOfArea(area: { rect: Rect; outline?: Point[] | null }, floor = false): Point {
+    const { outline, rect } = area;
+    if (!outline) return { x: rect.x + rect.w / 2, y: rect.y + rect.h / 2 };
+    const seen = floor ? floorMiddles : outlineMiddles;
+    let at = seen.get(outline);
+    if (!at) {
+      // Plain points: reading them through the state proxy slows the search right down.
+      const plain = outline.map((p) => ({ x: p.x, y: p.y }));
+      at = middleOf(floor ? insetPolygon(plain, INSET) : plain);
+      seen.set(outline, at);
+    }
+    return at;
+  }
   /** How far in from its edges a room's or zone's outline is drawn. */
   const pointList = (pts: Point[]) => pts.map((p) => `${p.x},${p.y}`).join(" ");
+  /**
+   * The band along a zone's walls that covers its room's dots there: as wide
+   * as the gap between a floor and its walls each side, so it stops short of
+   * the zone's panel. Its two rings are filled even-odd.
+   */
+  const SEAM = INSET - 0.5;
+  function seamOf(corners: Point[]): string {
+    const ring = (pts: Point[]) => `M${pts.map((p) => `${p.x},${p.y}`).join("L")}Z`;
+    return ring(insetPolygon(corners, -SEAM)) + ring(insetPolygon(corners, SEAM));
+  }
 
   function tile(room: { rect: Rect; outline?: Point[] | null }) {
     const floor = floorOf(room);
@@ -549,8 +580,7 @@
 
   /** The middle of a room: of its rectangle, or the roomiest spot inside its outline. */
   function middle(room: RoomShape): Point {
-    if (room.outline) return middleOf(room.outline);
-    return { x: room.rect.x + room.rect.w / 2, y: room.rect.y + room.rect.h / 2 };
+    return middleOfArea(room);
   }
 
   function labelAt(room: RoomShape) {
@@ -578,7 +608,7 @@
     }
     // Any other shape: its roomiest spot, level or turned, clear of the
     // corner and wall handles; else above the selected room.
-    const at = middleOf(floor);
+    const at = middleOfArea(room, true);
     const grip = 14 * unit;
     const handles = floor.flatMap((p, i) => {
       const q = floor[(i + 1) % floor.length];
@@ -626,7 +656,7 @@
       const at = screen(corner.x, corner.y);
       return { left: at.left + 8, top: at.top + 8, corner: true };
     }
-    const middle = zone.outline ? middleOf(floor) : { x: zone.rect.x + zone.rect.w / 2, y: zone.rect.y + zone.rect.h / 2 };
+    const middle = middleOfArea(zone, true);
     return { ...screen(middle.x, middle.y, lift(zone.roomId) + 10), corner: false };
   }
 
@@ -663,8 +693,7 @@
     if (editing) return editorSpots();
     const boxes: Label[] = [];
     for (const zone of visibleZones) {
-      const floor = floorOf(zone);
-      const at = zone.outline ? middleOf(floor) : { x: zone.rect.x + zone.rect.w / 2, y: zone.rect.y + zone.rect.h / 2 };
+      const at = middleOfArea(zone, true);
       const { left, top } = restScreen(at.x, at.y, restLift(zone.roomId) + 10);
       const key = `zone:${zone.id}`;
       const w = labelWidths[key] ?? zone.name.length * 7.4 + 12;
@@ -744,9 +773,6 @@
 
   /** The room under the pointer, or whose name has the keyboard focus. */
   let pointed = $state<string | null>(null);
-  /** The middle of a room's or zone's floor. */
-  const middleOfArea = (area: { rect: Rect; outline?: Point[] | null }): Point =>
-    area.outline ? middleOf(area.outline) : { x: area.rect.x + area.rect.w / 2, y: area.rect.y + area.rect.h / 2 };
   /**
    * Where a room's or zone's marker goes: its middle, or up close, when
    * that's out of sight, the nearest point of its floor that's in sight
@@ -1693,7 +1719,6 @@
         {@const hue = roomHue(room.color)}
         {@const dots = `url(#${bad ? "dots-bad" : hit ? "dots-hit" : lit ? "dots-on" : "dots"}${hue && !bad && !hit ? `-${room.id}` : ""}-${uid})`}
         {@const roomZones = shownZones.filter((z) => z.roomId === room.id)}
-        {@const seams = roomZones.length > 0 ? `url(#zones-${room.id}-${uid})` : undefined}
         <g
           class="room"
           class:up
@@ -1717,13 +1742,13 @@
                  out the row of dots along their walls. -->
             <g transform={view.matrix(0)}>
               {#if roomZones.length > 0}
-                <mask id="zones-{room.id}-{uid}">
-                  <polygon points={t.floor} fill="white" />
-                  {#each roomZones as zone (zone.id)}
-                    <!-- Masks only see light: white keeps, black leaves out. -->
-                    <polygon points={pointList(zone.corners)} fill="none" stroke="black" stroke-width={2 * INSET} />
-                  {/each}
-                </mask>
+                <clipPath id="floor-{room.id}-{uid}">
+                  {#if t.box}
+                    <rect x={t.box.x} y={t.box.y} width={t.box.w} height={t.box.h} rx="2" />
+                  {:else}
+                    <polygon points={t.floor} />
+                  {/if}
+                </clipPath>
               {/if}
               {#if t.box}
                 <rect class="top" x={t.box.x} y={t.box.y} width={t.box.w} height={t.box.h} rx="2" />
@@ -1739,9 +1764,19 @@
                 />
               {/each}
               {#if t.box}
-                <rect x={t.box.x} y={t.box.y} width={t.box.w} height={t.box.h} rx="2" fill={dots} mask={seams} />
+                <rect x={t.box.x} y={t.box.y} width={t.box.w} height={t.box.h} rx="2" fill={dots} />
               {:else}
-                <polygon points={t.floor} fill={dots} mask={seams} />
+                <polygon points={t.floor} fill={dots} />
+              {/if}
+              {#if roomZones.length > 0}
+                <!-- The dots along a zone's walls are covered by a band of
+                     the floor, kept on the floor. (A mask left them out, but
+                     redrew the floor off screen on every frame the house moved.) -->
+                <g clip-path="url(#floor-{room.id}-{uid})">
+                  {#each roomZones as zone (zone.id)}
+                    <path class="top seam" d={seamOf(zone.corners)} />
+                  {/each}
+                </g>
               {/if}
             </g>
             <!-- Over them, what picks a zone, and its dots lit when it's picked. -->
@@ -2245,6 +2280,11 @@
     transition: fill 0.2s ease;
   }
 
+  /* Floor over the dots along a zone's walls: a .top, so it's the floor's colour in every state. */
+  .seam {
+    fill-rule: evenodd;
+  }
+
   svg.interactive .room:not(.lit):hover .top {
     fill: var(--tile-hover);
   }
@@ -2340,12 +2380,18 @@
     fill: var(--accent);
   }
 
+  /* It pings a few times once the camera lands, then stops: a ping that
+     never ends redraws the whole house on every frame. */
   .locator .ping {
     fill: none;
     stroke: var(--accent);
     transform-box: fill-box;
     transform-origin: center;
-    animation: ping 1.6s cubic-bezier(0, 0, 0.2, 1) infinite;
+    opacity: 0;
+  }
+
+  .locator.landed .ping {
+    animation: ping 1.6s cubic-bezier(0, 0, 0.2, 1) 3;
   }
 
   @keyframes ping {
@@ -2360,7 +2406,8 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .locator .ping {
+    .locator .ping,
+    .locator.landed .ping {
       animation: none;
       opacity: 0.6;
     }
@@ -2559,7 +2606,15 @@
     stroke-width: 1.2;
     transform-box: fill-box;
     transform-origin: center;
-    animation: ping 2s ease-out infinite;
+    opacity: 0;
+    /* A few times, then still (see .locator .ping). */
+    animation: ping 2s ease-out 3;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .mark-ping {
+      animation: none;
+    }
   }
 
   .leaders {
@@ -2828,7 +2883,7 @@
   }
 
   /* Zones: darker panels of their room's floor, with no line round them.
-     The row of dots along a zone's walls is masked out of the room's floor. */
+     The row of dots along a zone's walls is covered by a band of floor (.seam). */
   .zone-panel {
     fill: var(--bg);
     fill-opacity: 0.55;
