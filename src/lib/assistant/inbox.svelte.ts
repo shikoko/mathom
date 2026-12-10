@@ -5,6 +5,7 @@
 import { api, errorMessage, type Scan } from "../api";
 import { app } from "../app.svelte";
 import { go, paths as to } from "../router.svelte";
+import { isModelFile } from "../scan/files";
 import { assistant } from "./assistant.svelte";
 
 /** What can be scanned, by file name. */
@@ -39,15 +40,17 @@ class Inbox {
     void assistant.load().catch(() => {});
     api.onScansChanged(() => void this.load());
     api.onFileDrop({
-      over: (count) => {
-        if (assistant.settings?.on) this.dragging = count;
+      // 3D scans are the house's to take (scan/drops.svelte.ts). In a
+      // browser the names come only with the drop.
+      over: (paths) => {
+        if (assistant.settings?.on && (paths.length === 0 || !paths.every(isModelFile))) this.dragging = paths.length || 1;
       },
       leave: () => (this.dragging = null),
       drop: (paths) => {
         const was = this.dragging;
         this.dragging = null;
-        if (was === null) return;
-        void this.scan(paths).then((id) => id && go(to.inbox(id)));
+        if (was === null || paths.every(isModelFile)) return;
+        void this.scan(paths.filter((p) => !isModelFile(p))).then((id) => id && go(to.inbox(id)));
       },
     });
   }

@@ -8,6 +8,7 @@ mod db;
 mod error;
 mod items;
 mod model;
+mod models;
 mod overview;
 pub mod picture;
 mod places;
@@ -20,6 +21,7 @@ mod vault;
 
 pub use error::{Error, Result};
 pub use model::*;
+pub use models::MODEL_TYPES;
 pub use scans::ScanTarget;
 pub use store::Store;
 pub use vault::{Secret, Slot, Unlock, VAULT_PATH, Vault, VaultSettings};

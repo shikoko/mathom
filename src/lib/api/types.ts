@@ -352,10 +352,53 @@ export interface ScansStarted {
 }
 
 /** What happens while files are dragged over the window. */
+/** Files dragged over the window. Points are in CSS pixels from its top left. */
 export interface FileDrop {
-  over(count: number): void;
+  /** Files came over the window: their paths, or in a browser none until they're dropped. */
+  over(paths: string[], at: Point): void;
+  move?(at: Point): void;
   leave(): void;
-  drop(paths: string[]): void;
+  drop(paths: string[], at: Point): void;
+}
+
+/** A piece of furniture's 3D scan, made with a phone app. */
+export interface PlaceModel {
+  placeId: string;
+  /** The name of the file as it came, like "couch.glb". */
+  fileName: string;
+  /** Paths: the file as it came, and the light copy (GLB) the house draws. */
+  original: string;
+  light: string;
+  /** In bytes. */
+  size: number;
+  lightSize: number;
+  triangles: number;
+  lightTriangles: number;
+  /** In metres: across its front, front to back, and tall. */
+  width: number;
+  depth: number;
+  height: number;
+  /** How far it's turned from standing with its back to the nearest wall, in radians. */
+  turn: number;
+  updatedAt: string;
+}
+
+/** A scan file copied in to look at before it's kept. */
+export interface StagedModel {
+  id: string;
+  fileName: string;
+  /** The copy, with the files it uses beside it. */
+  path: string;
+  size: number;
+}
+
+/** What a scan turned out to be, worked out while making its light copy. */
+export interface ModelFacts {
+  triangles: number;
+  lightTriangles: number;
+  width: number;
+  depth: number;
+  height: number;
 }
 
 /** Everything the screens need from the library. */
@@ -397,6 +440,17 @@ export interface Api {
   /** Colours a room on the plan; null takes the colour off. */
   setColor(id: string, color: string | null): Promise<Place>;
   deletePlace(id: string): Promise<void>;
+  /** Every piece's 3D scan. */
+  models(): Promise<PlaceModel[]>;
+  /** Asks for a scan file. Null when the user cancels. */
+  pickModelFile(): Promise<string | null>;
+  /** Copies a scan file in, with the files it uses, to look at before it's kept. */
+  stageModel(path: string): Promise<StagedModel>;
+  discardStagedModel(id: string): Promise<void>;
+  /** Keeps a staged scan as a piece's, with the light copy the house draws; one it had goes. */
+  keepModel(staged: string, placeId: string, light: ArrayBuffer, facts: ModelFacts): Promise<PlaceModel>;
+  turnModel(placeId: string, turn: number): Promise<PlaceModel>;
+  removeModel(placeId: string): Promise<void>;
   items(filter?: ItemFilter): Promise<ItemSummary[]>;
   item(id: string): Promise<Item>;
   createItem(input: ItemInput): Promise<Item>;

@@ -61,9 +61,12 @@ export function facing(normal: Point, spin: number): boolean {
   return normal.x * Math.sin(s) + normal.y * Math.cos(s) > 0.3;
 }
 
+/** Plan units in a metre: a set's wall (104) is 2.5 m, about a room's height. */
+export const METRE = 104 / 2.5;
+
 // Furniture as set pieces. All the plan knows is a name and a spot, so the
 // shape is a guess from the name: width along the wall, depth, height (plan
-// units; a wall is 104).
+// units; a wall is 104). A scan gives the real size.
 const PIECES: [RegExp, [number, number, number]][] = [
   [/wardrobe|closet|pantry|cupboard|fridge/, [38, 22, 86]],
   [/bookcase|bookshelf/, [42, 14, 80]],
@@ -246,4 +249,37 @@ function insideArea(pts: Point[], p: Point, margin: number): boolean {
     const t = Math.max(0, Math.min(1, ((p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y)) / len2));
     return Math.hypot(a.x + (b.x - a.x) * t - p.x, a.y + (b.y - a.y) * t - p.y) >= margin;
   });
+}
+
+/**
+ * A spot for a new piece of furniture in a room: inside it, as far as it can
+ * be from the pieces already there and, after that, from its walls.
+ */
+export function newPieceSpot(corners: Point[], taken: Point[]): Point {
+  const xs = corners.map((p) => p.x);
+  const ys = corners.map((p) => p.y);
+  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const step = Math.max(4, Math.max(x1 - x0, y1 - y0) / 20);
+  const wallGap = (p: Point) =>
+    Math.min(
+      ...corners.map((a, i) => {
+        const b = corners[(i + 1) % corners.length];
+        const len2 = (b.x - a.x) ** 2 + (b.y - a.y) ** 2 || 1;
+        const t = Math.max(0, Math.min(1, ((p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y)) / len2));
+        return Math.hypot(a.x + (b.x - a.x) * t - p.x, a.y + (b.y - a.y) * t - p.y);
+      }),
+    );
+  let best: Point = { x: (x0 + x1) / 2, y: (y0 + y1) / 2 };
+  let bestScore = -Infinity;
+  for (let x = x0 + step / 2; x < x1; x += step)
+    for (let y = y0 + step / 2; y < y1; y += step) {
+      const p = { x, y };
+      if (!inside(corners, p)) continue;
+      const wall = wallGap(p);
+      if (wall < 12) continue;
+      const near = Math.min(120, ...taken.map((q) => Math.hypot(q.x - x, q.y - y)));
+      const score = near + Math.min(wall, 40) * 0.25;
+      if (score > bestScore) [best, bestScore] = [p, score];
+    }
+  return best;
 }

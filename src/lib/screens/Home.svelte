@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
   import { cubicOut } from "svelte/easing";
   import { fade, scale } from "svelte/transition";
   import { board, sayWay } from "../board.svelte";
@@ -16,7 +16,11 @@
   import { app } from "../app.svelte";
   import House, { type HousePin } from "../components/House.svelte";
   import House3D from "../components/House3D.svelte";
-  import type { Level3D } from "../house3d/stage";
+  import type { Level3D, Preview3D } from "../house3d/stage";
+  import { METRE, newPieceSpot } from "../house3d/set";
+  import { fileNameOf, matchPiece } from "../scan/files";
+  import ScanPanel from "../scan/ScanPanel.svelte";
+  import { scans, type ScanTarget } from "../scan/scans.svelte";
   import FirstRun from "../components/FirstRun.svelte";
   import FirstSteps from "../components/FirstSteps.svelte";
   import Icon from "../components/Icon.svelte";
@@ -328,6 +332,7 @@
 
   $effect(() => {
     void app.version;
+    void scans.load();
     Promise.all([api.overview(), api.places(), api.homeStats()]).then(([o, p, s]) => {
       overview = o;
       places = p;
@@ -436,6 +441,8 @@
   // can lift and settle as you move between them. Furniture that has been put
   // on the plan stands in its room; tapping a room opens it as a set.
   let no3d = $state(false);
+  /** Scans that wouldn't load: their pieces stay blocks. */
+  let brokenScans = $state<Set<string>>(new Set());
   const levels3d = $derived.by((): Level3D[] => {
     if (no3d) return [];
     const list = levels.length ? levels.map((l) => l.id) : [null];
@@ -444,10 +451,90 @@
       const zs = layoutZones(places, rs);
       const ps = layoutPins(places, rs, zs).flatMap((pin) => {
         const place = places.find((p) => p.id === pin.id);
-        return place && pin.placed !== false ? [{ id: pin.id, roomId: pin.roomId, x: pin.x, y: pin.y, name: place.name }] : [];
+        if (!place || pin.placed === false) return [];
+        const model = brokenScans.has(pin.id) ? undefined : scans.models[pin.id];
+        const scanned = model
+          ? {
+              size: [model.width * METRE, model.depth * METRE, model.height * METRE] as [number, number, number],
+              scan: { url: api.fileUrl(model.light), turn: model.turn },
+            }
+          : {};
+        return [{ id: pin.id, roomId: pin.roomId, x: pin.x, y: pin.y, name: place.name, ...scanned }];
       });
       return { id: id ?? "", rooms: rs, zones: zs, pins: ps };
     });
+  });
+  const scannedPieces = $derived(new Set(Object.keys(scans.models)));
+
+  // 3D scans of furniture (scan/scans.svelte.ts): a piece tapped in the set
+  // offers "+ Scan"; a scan file dropped on a piece, the floor or a room opens
+  // the panel with it.
+  let pickedPiece = $state<string | null>(null);
+  let scanPanelW = $state(0);
+  let scanOverPanel = $state(false);
+  $effect(() => {
+    // Another room, or none: what was picked in the last one goes.
+    void focus;
+    pickedPiece = null;
+  });
+  $effect(() => {
+    const p = scans.panel;
+    if (!p) return;
+    // The panel belongs to its room; when that room closes, so does the panel.
+    const room = scanRoom(p.target);
+    if (room && room !== focus && p.step !== "kept") untrack(() => scans.close());
+  });
+
+  const level3dOf = (room: string) => levels3d.find((l) => l.rooms.some((r) => r.id === room));
+  function scanRoom(target: ScanTarget): string | null {
+    if (target.kind !== "piece") return target.room;
+    return levels3d.flatMap((l) => l.pins).find((p) => p.id === target.id)?.roomId ?? null;
+  }
+  const roomPieces = (room: string) => (level3dOf(room)?.pins ?? []).filter((p) => p.roomId === room);
+  function roomCorners(room: string) {
+    const shape = level3dOf(room)?.rooms.find((r) => r.id === room);
+    return shape ? cornersOf(shape) : [];
+  }
+  const spotOf = (room: string) => newPieceSpot(roomCorners(room), roomPieces(room));
+  function zoneIn(room: string, at: Point): string | null {
+    return zoneAt(at, (level3dOf(room)?.zones ?? []).filter((z) => z.roomId === room))?.id ?? null;
+  }
+
+  function dropScan(paths: string[], target: ScanTarget | { kind: "panel" } | null) {
+    const [path] = paths;
+    if (paths.length > 1) app.toast(`One scan at a time: this is ${fileNameOf(path)}.`);
+    if (!target) return app.toast("Drop a scan on a room, or on a piece in one.");
+    if (target.kind === "panel") return void scans.use(path);
+    pickedPiece = null;
+    if (target.kind === "room") {
+      app.homeRoom = target.room;
+      const piece = matchPiece(fileNameOf(path), roomPieces(target.room));
+      return scans.open(target, { path, piece, spot: spotOf(target.room) });
+    }
+    scans.open(target, { path });
+  }
+
+  /** The scan in the panel, shown in the room before it's kept. */
+  const preview3d = $derived.by((): Preview3D | null => {
+    const p = scans.panel;
+    if (!p?.incoming) return null;
+    const room = scanRoom(p.target);
+    if (!room) return null;
+    const { width, depth, height } = p.incoming.facts;
+    return {
+      glb: p.incoming.glb,
+      pin: scans.piece ?? p.made,
+      room,
+      at: p.target.kind === "floor" ? p.target.at : p.spot,
+      turn: p.turn,
+      size: [width, depth, height],
+      kept: p.step === "kept",
+    };
+  });
+  const panelPiece = $derived(scans.piece ? (places.find((p) => p.id === scans.piece)?.name ?? null) : null);
+  const panelRoom = $derived.by(() => {
+    const room = scans.panel ? scanRoom(scans.panel.target) : null;
+    return room ? (rooms.find((r) => r.id === room)?.name ?? "") : "";
   });
   const pieceLinks = $derived(Object.fromEntries(levels3d.flatMap((l) => l.pins.map((p) => [p.id, paths.items(p.id)]))));
 
@@ -831,7 +918,11 @@
 
   function stepBack(event: KeyboardEvent) {
     if ((event.target as HTMLElement).closest("input, textarea, select")) return;
-    if (gallery) {
+    if (scans.panel) {
+      scans.close();
+    } else if (pickedPiece) {
+      pickedPiece = null;
+    } else if (gallery) {
       gallery = false;
     } else if (incoming) {
       incoming = null;
@@ -1201,7 +1292,28 @@
           onpick={pick}
           onclear={() => (app.homeRoom = null)}
           onfail={() => (no3d = true)}
+          selected={pickedPiece}
+          onselect={(id) => (pickedPiece = id)}
+          scanned={scannedPieces}
+          onscan={scans.panel ? undefined : (id) => ((pickedPiece = null), scans.open({ kind: "piece", id }))}
+          preview={preview3d}
+          aside={scans.panel && scans.panel.step !== "kept" ? scanPanelW + 12 : 0}
+          ondropscan={dropScan}
+          ondragpanel={(over) => (scanOverPanel = over)}
+          onscanfail={(id) => (brokenScans = new Set([...brokenScans, id]))}
         />
+        {#if scans.panel}
+          {@const target = scans.panel.target}
+          <ScanPanel
+            bind:width={scanPanelW}
+            pieceName={panelPiece}
+            roomName={panelRoom}
+            pieces={target.kind === "room" ? roomPieces(target.room) : []}
+            dropping={scanOverPanel}
+            {spotOf}
+            zoneAt={zoneIn}
+          />
+        {/if}
       </div>
     {:else}
     {#key levelId}

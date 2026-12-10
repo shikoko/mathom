@@ -262,6 +262,8 @@ impl Store {
         }
         self.conn
             .execute("DELETE FROM places WHERE id = ?1", [id])?;
+        // Its scan's row went with it.
+        self.remove_model_files(id);
         Ok(())
     }
 }
