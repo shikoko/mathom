@@ -551,3 +551,93 @@ export function outlineOfCells(cells: Set<string>, size = 10): Point[] | null {
   if (loop.length !== next.size) return null;
   return tidy(loop);
 }
+
+/**
+ * The squares without strips one square wide: a square stays only if it's
+ * part of a block of four. What a brush two squares wide leaves of a floor
+ * it takes from. Squares in `keep` stay whatever.
+ */
+export function withoutSlivers(cells: Set<string>, size = 10, keep: Set<string> = new Set()): Set<string> {
+  const has = (x: number, y: number) => cells.has(cellKey(x, y));
+  const out = new Set<string>();
+  for (const key of cells) {
+    const [x, y] = cellAt(key);
+    const inBlock = [
+      [0, 0],
+      [-size, 0],
+      [0, -size],
+      [-size, -size],
+    ].some(([ox, oy]) => has(x + ox, y + oy) && has(x + ox + size, y + oy) && has(x + ox, y + oy + size) && has(x + ox + size, y + oy + size));
+    if (inBlock || keep.has(key)) out.add(key);
+  }
+  return out;
+}
+
+/**
+ * The squares split into pieces joined side to side, and the one to keep:
+ * the piece holding every square in `must`, or with none, the biggest.
+ * Null when the squares in `must` ended up in different pieces.
+ */
+export function pieceToKeep(cells: Set<string>, size = 10, must: Set<string> = new Set()): Set<string> | null {
+  const left = new Set(cells);
+  let best: Set<string> | null = null;
+  while (left.size > 0) {
+    const first = left.values().next().value as string;
+    const piece = new Set<string>([first]);
+    left.delete(first);
+    const queue = [first];
+    while (queue.length) {
+      const [x, y] = cellAt(queue.pop()!);
+      for (const key of [cellKey(x + size, y), cellKey(x - size, y), cellKey(x, y + size), cellKey(x, y - size)]) {
+        if (left.has(key)) {
+          left.delete(key);
+          piece.add(key);
+          queue.push(key);
+        }
+      }
+    }
+    const holds = [...must].filter((k) => piece.has(k)).length;
+    if (holds > 0 && holds < must.size) return null;
+    if (holds === must.size && must.size > 0) return piece;
+    if (must.size === 0 && (!best || piece.size > best.size)) best = piece;
+  }
+  return must.size > 0 ? null : best;
+}
+
+/**
+ * The empty squares the others close in all round, so that nothing can
+ * reach them from outside going side to side: the holes a room would have.
+ */
+export function holesIn(cells: Set<string>, size = 10): string[] {
+  if (cells.size === 0) return [];
+  const all = [...cells].map(cellAt);
+  const xs = all.map((c) => c[0]);
+  const ys = all.map((c) => c[1]);
+  const [x0, x1] = [Math.min(...xs) - size, Math.max(...xs) + size];
+  const [y0, y1] = [Math.min(...ys) - size, Math.max(...ys) + size];
+  // Everything empty that can be reached from a corner of the box round them is outside.
+  const outside = new Set([cellKey(x0, y0)]);
+  const queue: [number, number][] = [[x0, y0]];
+  while (queue.length) {
+    const [x, y] = queue.pop()!;
+    for (const [nx, ny] of [
+      [x + size, y],
+      [x - size, y],
+      [x, y + size],
+      [x, y - size],
+    ]) {
+      const key = cellKey(nx, ny);
+      if (nx < x0 || nx > x1 || ny < y0 || ny > y1 || cells.has(key) || outside.has(key)) continue;
+      outside.add(key);
+      queue.push([nx, ny]);
+    }
+  }
+  const holes: string[] = [];
+  for (let x = x0; x <= x1; x += size) {
+    for (let y = y0; y <= y1; y += size) {
+      const key = cellKey(x, y);
+      if (!cells.has(key) && !outside.has(key)) holes.push(key);
+    }
+  }
+  return holes;
+}

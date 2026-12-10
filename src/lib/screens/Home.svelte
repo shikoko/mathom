@@ -86,7 +86,7 @@
   let house = $state<ReturnType<typeof House>>();
   /** Corners move on their own, at any angle, instead of resizing the room with its walls square. */
   let freeCorners = $state(false);
-  /** Dragging over the plan paints floor onto the picked room or zone, or takes it away. */
+  /** Floor mode: dragging over the plan adds floor to the picked room or zone, or takes it away. */
   let painting = $state(false);
   let erasing = $state(false);
   let newRoom = $state("");
@@ -357,7 +357,7 @@
   );
   /** The room it is, or is in: where Add zone puts a zone. */
   const pickedRoom = $derived(picked?.kind === "zone" ? (places.find((p) => p.id === picked.parentId) ?? null) : picked);
-  // Painting is for the room picked; with none, the brush is put away.
+  // Floor mode is for the room picked; with none, it ends.
   $effect(() => {
     if (!picked) painting = erasing = false;
   });
@@ -386,11 +386,24 @@
     );
   });
 
-  /** Picks up the brush that paints floor on, or the one that takes it away; picked again, puts it down. */
+  /** Starts adding floor, or taking it away; the same again ends floor mode. */
   function brush(erase: boolean) {
     painting = !(painting && erasing === erase);
     erasing = erase;
   }
+
+  /** The height of floor mode's legend over the plan, which the plan keeps clear of. */
+  let floorBar = $state(0);
+  /** What dragging does in floor mode, for the legend on the plan. */
+  const floorHow = $derived.by(() => {
+    if (!picked) return "";
+    const name = picked.name;
+    const room = picked.kind === "zone" ? (pickedRoom?.name ?? "its room") : null;
+    if (!erasing) return `Drag from ${name}'s edge out across ${room ?? "the plan"}. The squares you go over join ${name}.`;
+    const zoned = picked.kind === "room" && places.some((p) => p.kind === "zone" && p.parentId === picked.id);
+    const gone = room ? `go back to ${room}` : "go";
+    return `Drag in from ${name}'s walls. The squares you go over ${gone}, and any piece you cut off goes too.${zoned ? " Floor under its zones stays." : ""}`;
+  });
 
   /** Makes the picked room or zone one of the shapes, in the space it takes up now. */
   function reshapeAs(kind: ShapeKind) {
@@ -764,8 +777,11 @@
       if (rooms.length > 0) startRoom();
     } else if (key === "z" && !mod && !event.shiftKey && pickedRoom) {
       void addZone();
-    } else if (key === "p" && !mod && !event.shiftKey && picked) {
-      painting = !painting;
+    } else if (key === "f" && !mod && !event.shiftKey && picked) {
+      if (painting) painting = false;
+      else brush(false);
+    } else if (key === "x" && !mod && !event.shiftKey && painting) {
+      erasing = !erasing;
     } else if (key === "Enter" && mod) stopEditing();
     else if ((key === "Enter" || key === "F2") && !mod && picked && !onControl) {
       nameField?.focus();
@@ -1003,21 +1019,22 @@
                 title="Move a corner on its own, at any angle (or hold {keyName('alt')} while dragging one)"
                 onclick={() => (freeCorners = !freeCorners)}>Free corners</button
               >
-              <!-- Two brushes: one paints floor on, the other takes it away. -->
+              <!-- Floor mode: a brush that adds floor, or takes it away. -->
               <button
                 class="btn toggle"
                 class:on={painting && !erasing}
                 aria-pressed={painting && !erasing}
-                aria-keyshortcuts="P"
-                title="Paint floor onto {picked.name} (P)"
-                onclick={() => brush(false)}>Paint</button
+                aria-keyshortcuts="F"
+                title="Add floor to {picked.name} by dragging over the plan (F)"
+                onclick={() => brush(false)}>Add floor</button
               >
               <button
                 class="btn toggle"
                 class:on={painting && erasing}
                 aria-pressed={painting && erasing}
-                title="Take floor away from {picked.name} (or hold {keyName('alt')} while painting)"
-                onclick={() => brush(true)}>Erase</button
+                class:removing={painting && erasing}
+                title="Take floor away from {picked.name} by dragging over it"
+                onclick={() => brush(true)}>Remove floor</button
               >
             </div>
           {/key}
@@ -1049,21 +1066,20 @@
       <div class="hints">
         <p class="hint">
           {#if painting && picked}
-            Drag over the plan to {erasing ? "take floor away from" : "add floor to"}
-            {picked.name}; hold {keyName("alt")} to {erasing ? "add it back" : "take it away"}.
-            {picked.kind === "room" ? "Floor under its zones stays." : `It stays inside ${pickedRoom?.name}.`}
+            Click another room to change its floor instead. Done on the plan, or {keyName("esc")}, ends floor mode.
           {:else}
             Drag a room to move it, and a wall or corner to resize it; hold {keyName("alt")} to move a corner on its own, at
-            any angle. Pick a room for shapes to start from, or Paint to add and take away floor. Double-click a wall to add
-            a corner. Click a picked room again to pick its zones.
+            any angle. Pick a room for shapes to start from, or Add floor and Remove floor to draw it square by square.
+            Double-click a wall to add a corner. Click a picked room again to pick its zones.
           {/if}
         </p>
         <p class="keys mono" aria-label="Keyboard shortcuts">
           <span><kbd>N</kbd> new room</span>
           {#if pickedRoom && corner === null && !painting}<span><kbd>Z</kbd> new zone</span>{/if}
-          {#if picked && !painting}<span><kbd>P</kbd> paint</span>{/if}
+          {#if picked && !painting}<span><kbd>F</kbd> add floor</span>{/if}
           {#if painting}
-            <span><kbd>{cap("alt")}</kbd> {erasing ? "add" : "take away"}</span>
+            <span><kbd>{cap("alt")}</kbd> hold to {erasing ? "add" : "remove"}</span>
+            <span><kbd>X</kbd> {erasing ? "add" : "remove"} floor</span>
           {:else if picked && corner !== null}
             <span><kbd>←↑→↓</kbd> move corner</span>
             <span><kbd>{cap("alt")}</kbd><kbd>←↑→↓</kbd> {freeCorners ? "keep square" : "on its own"}</span>
@@ -1080,7 +1096,7 @@
           <span
             ><kbd>{cap("esc")}</kbd>
             {painting
-              ? "stop painting"
+              ? "end floor mode"
               : picked && corner !== null
                 ? "let go"
                 : picked?.kind === "zone"
@@ -1162,6 +1178,7 @@
             {freeCorners}
             {painting}
             {erasing}
+            clearTop={editing && painting && picked ? floorBar + 20 : 0}
           />
           {#if editing && rooms.length === 0}
             <form class="first-room" onsubmit={(e) => (e.preventDefault(), addRoom())}>
@@ -1189,6 +1206,28 @@
         {/if}
       </div>
     {/key}
+
+    {#if editing && painting && picked}
+      <!-- Floor mode, said where the eye is: what dragging does, the brush's colours, and the way out. -->
+      <div class="floor-mode" role="region" aria-label="Floor mode for {picked.name}" bind:offsetHeight={floorBar}>
+        <div class="switch" role="group" aria-label="Brush">
+          <button class:on={!erasing} aria-pressed={!erasing} onclick={() => (erasing = false)}>Add floor</button>
+          <button class:on={erasing} aria-pressed={erasing} onclick={() => (erasing = true)}>Remove floor</button>
+        </div>
+        <p class="how">{floorHow}</p>
+        <button class="btn end" onclick={() => (painting = false)} title="End floor mode ({shortcut(['esc'])})">Done</button>
+        <ul class="legend mono" aria-label="What the brush's colours mean">
+          {#each [["add", "adds"], ["remove", "removes"], ["cant", "can't, says why"]] as [kind, words] (kind)}
+            <li>
+              <svg class="swatch {kind}-brush" viewBox="0 0 12 12" aria-hidden="true">
+                <rect x="1.5" y="1.5" width="9" height="9" stroke-dasharray="0 3" />
+              </svg>{words}
+            </li>
+          {/each}
+          <li><kbd>{cap("alt")}</kbd>hold to swap</li>
+        </ul>
+      </div>
+    {/if}
 
     {#if levels.length && !editing}
       <LevelStack {levels} {places} current={levelId} onpick={showLevel} />
@@ -1844,6 +1883,11 @@
     color: var(--accent);
   }
 
+  /* Red, like the brush that takes floor away. */
+  .btn.toggle.on.removing {
+    color: var(--danger);
+  }
+
   .shapes .split {
     width: 10px;
   }
@@ -1854,6 +1898,127 @@
 
   .done {
     margin-left: auto;
+  }
+
+  /* Floor mode's legend, across the top of the plan, which keeps clear of
+     it: the brush, what dragging does, its colours (the same dotted squares
+     as the brush), and Done. */
+  .floor-mode {
+    position: absolute;
+    z-index: 3;
+    top: 12px;
+    left: calc(var(--levels-width) + 12px);
+    right: 12px;
+    max-width: 880px;
+    margin: 0 auto;
+    padding: 10px 10px 10px 12px;
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: start;
+    gap: 8px 16px;
+    border-radius: var(--radius);
+    background: var(--surface-2);
+    animation: floor-mode-in 0.2s ease-out;
+  }
+
+  @keyframes floor-mode-in {
+    from {
+      opacity: 0;
+      translate: 0 -6px;
+    }
+  }
+
+  .floor-mode .switch {
+    grid-row: span 2;
+  }
+
+  .floor-mode .end {
+    grid-column: 3;
+    grid-row: 1 / span 2;
+    background: var(--surface-3);
+  }
+
+  .floor-mode .switch {
+    display: flex;
+    gap: 2px;
+    padding: 2px;
+    border-radius: var(--radius);
+    background: var(--surface-1);
+  }
+
+  .floor-mode .switch button {
+    height: 28px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: var(--radius-s);
+    background: none;
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 500;
+  }
+
+  .floor-mode .switch button:hover {
+    color: var(--text);
+  }
+
+  .floor-mode .switch button.on {
+    background: var(--surface-3);
+    color: var(--accent);
+  }
+
+  .floor-mode .switch button.on:last-child {
+    color: var(--danger);
+  }
+
+  .floor-mode .how {
+    padding-top: 5px;
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--text-2);
+  }
+
+  .floor-mode .legend {
+    grid-column: 2;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+    font-size: 11px;
+    color: var(--faint);
+  }
+
+  .floor-mode .legend li {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .swatch {
+    width: 12px;
+    height: 12px;
+  }
+
+  .swatch rect {
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    fill-opacity: 0.2;
+  }
+
+  .swatch.add-brush rect {
+    fill: var(--accent);
+    stroke: var(--accent);
+  }
+
+  .swatch.remove-brush rect {
+    fill: var(--danger);
+    stroke: var(--danger);
+  }
+
+  .swatch.cant-brush rect {
+    fill: var(--muted);
+    stroke: var(--muted);
   }
 
   .hint {
