@@ -1,7 +1,8 @@
 <script lang="ts">
   // Home before there are any rooms. First a welcome with the house on an
   // LED panel; "Get started" turns it into the three first steps, the first
-  // of which opens the plan.
+  // of which opens the plan, or makes the rooms from room scans (chosen, or
+  // dropped anywhere on Home).
   import { cubicOut } from "svelte/easing";
   import { fade, fly } from "svelte/transition";
   import { STEPS, firstRun } from "../firstRun.svelte";
@@ -11,9 +12,18 @@
 
   let {
     ondraw,
+    onscans,
+    dropping = false,
+    making = null,
   }: {
     /** Opens the plan to draw the first room. */
     ondraw: () => void;
+    /** Asks for room scans, to make the rooms from. */
+    onscans?: () => void;
+    /** Scan files are being dragged over Home. */
+    dropping?: boolean;
+    /** Room scans being made into rooms. */
+    making?: { done: number; of: number; file: string } | null;
   } = $props();
 
   // A few rooms to explain each step with.
@@ -35,7 +45,7 @@
   const WAITING = ["", "After your rooms", "After that"];
 </script>
 
-<div class="first-run">
+<div class="first-run" class:dropping>
   {#if !firstRun.started}
     <div class="welcome" out:fade={{ duration: 200 }}>
       <div class="hero"><LedHouse /></div>
@@ -70,6 +80,11 @@
             <div class="foot">
               {#if n === 0}
                 <button class="btn primary" onclick={ondraw}><Icon name="plan" />Draw rooms</button>
+                {#if onscans}
+                  <button class="btn" onclick={onscans} title="Make each room from its 3D scan: GLB, glTF, OBJ or USDZ"
+                    ><Icon name="scan" />From room scans…</button
+                  >
+                {/if}
               {:else}
                 <span class="label">{WAITING[n]}</span>
               {/if}
@@ -77,6 +92,19 @@
           </li>
         {/each}
       </ol>
+    </div>
+  {/if}
+  {#if dropping || making}
+    <div class="drop-here" transition:fade={{ duration: 150 }}>
+      <Icon name="scan" size={32} stroke={1.4} />
+      {#if making}
+        <p role="status">Making rooms from their scans</p>
+        <p class="making mono">
+          {making.file} · {Math.min(making.done + 1, making.of)} of {making.of}<span class="dots" aria-hidden="true"></span>
+        </p>
+      {:else}
+        <p>Drop room scans to make a room from each</p>
+      {/if}
     </div>
   {/if}
 </div>
@@ -233,8 +261,68 @@
 
   .foot {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
+    gap: 8px;
     min-height: 36px;
     margin-top: 10px;
+  }
+
+  .making {
+    color: var(--accent);
+    font-size: 12px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  .dots::after {
+    content: "";
+    animation: dots 1.2s steps(4, end) infinite;
+  }
+
+  @keyframes dots {
+    0% {
+      content: "";
+    }
+    25% {
+      content: ".";
+    }
+    50% {
+      content: "..";
+    }
+    75% {
+      content: "...";
+    }
+  }
+
+  /* Scan files over Home: the whole of it takes them. */
+  .first-run {
+    position: relative;
+  }
+
+  .drop-here {
+    position: absolute;
+    inset: 12px;
+    z-index: 2;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 12px;
+    border-radius: var(--radius-l);
+    background: color-mix(in srgb, var(--accent) 12%, var(--surface-1));
+    color: var(--accent);
+    font-size: 15px;
+    pointer-events: none;
+  }
+
+  .drop-here p {
+    margin: 0;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .dots::after {
+      animation: none;
+      content: "...";
+    }
   }
 </style>

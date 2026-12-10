@@ -378,8 +378,17 @@ export interface PlaceModel {
   width: number;
   depth: number;
   height: number;
-  /** How far it's turned from standing with its back to the nearest wall, in radians. */
+  /**
+   * A piece: how far it's turned from standing with its back to the nearest
+   * wall. A room: how far its scan is turned on the plan. In radians.
+   */
   turn: number;
+  /** A room's scan: the outline its walls make on the floor, in metres round its middle. */
+  outline: Point[] | null;
+  /** A room's scan: how high its ceiling is over the floor, in metres. */
+  ceiling: number | null;
+  /** A room's scan: where its middle is on the plan. */
+  at: Point | null;
   updatedAt: string;
 }
 
@@ -399,6 +408,10 @@ export interface ModelFacts {
   width: number;
   depth: number;
   height: number;
+  /** A room's scan: the outline its walls make on the floor, in metres round its middle. */
+  outline?: Point[] | null;
+  /** A room's scan: its ceiling's height over the floor, in metres. */
+  ceiling?: number | null;
 }
 
 /** Everything the screens need from the library. */
@@ -444,12 +457,16 @@ export interface Api {
   models(): Promise<PlaceModel[]>;
   /** Asks for a scan file. Null when the user cancels. */
   pickModelFile(): Promise<string | null>;
+  /** Asks for scan files, as many as wanted. Empty when the user cancels. */
+  pickModelFiles(): Promise<string[]>;
   /** Copies a scan file in, with the files it uses, to look at before it's kept. */
   stageModel(path: string): Promise<StagedModel>;
   discardStagedModel(id: string): Promise<void>;
-  /** Keeps a staged scan as a piece's, with the light copy the house draws; one it had goes. */
+  /** Keeps a staged scan as a piece's or a room's, with the light copy the house draws; one it had goes. */
   keepModel(staged: string, placeId: string, light: ArrayBuffer, facts: ModelFacts): Promise<PlaceModel>;
   turnModel(placeId: string, turn: number): Promise<PlaceModel>;
+  /** Puts a room's scan on the plan: its middle at `at`, turned `turn`. */
+  placeModel(placeId: string, at: Point, turn: number): Promise<PlaceModel>;
   removeModel(placeId: string): Promise<void>;
   items(filter?: ItemFilter): Promise<ItemSummary[]>;
   item(id: string): Promise<Item>;

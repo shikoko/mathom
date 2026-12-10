@@ -1,11 +1,15 @@
 <!-- The panel a 3D scan comes in through, over the side of the house: drop
-     or choose the file, see it turn as it was scanned, then put it in. For a
-     piece that has a scan, it shows that one, to turn, replace or remove. -->
+     or choose the file, see it turn as it was scanned, then put it in. A
+     room's scan lines up with the room on the house: the panel says when its
+     walls don't match the drawing (and offers the scan's shape), and lists
+     the pieces it found. For a piece or room that has a scan, it shows that
+     one, to turn, replace or remove. -->
 <script lang="ts">
   import { onMount } from "svelte";
   import Icon from "../components/Icon.svelte";
-  import { api, type Point } from "../api";
+  import { api } from "../api";
   import { bytes, metres, triangles } from "./files";
+  import { MATCHES } from "./room";
   import { scans } from "./scans.svelte";
   import type { Turntable } from "./turntable";
 
@@ -17,18 +21,18 @@
     pieces: { id: string; name: string }[];
     /** A scan file is being dragged over the panel. */
     dropping: boolean;
-    spotOf: (room: string) => Point;
-    zoneAt: (room: string, at: Point) => string | null;
     /** How wide the panel is, so the house can keep clear of it. */
     width?: number;
   }
 
-  let { pieceName, roomName, pieces, dropping, spotOf, zoneAt, width = $bindable(0) }: Props = $props();
+  let { pieceName, roomName, pieces, dropping, width = $bindable(0) }: Props = $props();
 
   const panel = $derived(scans.panel);
-  const kept = $derived(scans.piece ? scans.models[scans.piece] : undefined);
+  const subject = $derived(scans.room ?? scans.piece);
+  const kept = $derived(subject ? scans.models[subject] : undefined);
   const incoming = $derived(panel?.incoming ?? null);
-  const isNew = $derived(!!panel && !scans.piece && panel.target.kind !== "piece");
+  const newRoom = $derived(panel?.target.kind === "new-room");
+  const isNew = $derived(!!panel && !panel.whole && !scans.piece && panel.target.kind !== "piece");
   const facts = $derived(incoming?.facts ?? kept ?? null);
   const fileName = $derived(incoming?.staged.fileName ?? kept?.fileName ?? "");
 
@@ -53,14 +57,21 @@
   });
 
   $effect(() => table?.resize(viewW, viewH));
-  // What turns: the scan just read, or the one the piece has.
+  // What turns: the scan just read, or the one the piece or room has.
   const showing = $derived(incoming?.glb ?? (kept && panel?.step === "empty" ? api.fileUrl(kept.light) : null));
   $effect(() => void table?.show(showing));
-  $effect(() => table?.setTurn(panel?.turn ?? 0));
+  // A room's own scan lines up on the house; here it just turns.
+  $effect(() => table?.setTurn(scans.room ? 0 : (panel?.turn ?? 0)));
 
-  const title = $derived(isNew ? "A new piece" : (pieceName ?? "Scan"));
+  const title = $derived(newRoom ? "A new room" : panel?.whole ? roomName : isNew ? "A new piece" : (pieceName ?? "Scan"));
+  const nameOf = (id: string) => pieces.find((p) => p.id === id)?.name ?? "";
 
-  function size(f: { width: number; depth: number; height: number }) {
+  // A room's scan that doesn't match how the room is drawn: why it can't take the scan's shape, if it can't.
+  const why = $derived(scans.room && scans.scanCorners ? (scans.house?.whyNot(scans.room, scans.scanCorners) ?? null) : null);
+  const keptOff = $derived(scans.room && kept && panel?.step === "empty" ? scans.keptMatch(scans.room) < MATCHES : false);
+
+  function size(f: { width: number; depth: number; height: number; ceiling?: number | null }) {
+    if (panel?.whole && f.ceiling) return `${metres(f.width)} × ${metres(f.depth)}, ceiling ${metres(f.ceiling)}`;
     return `${metres(f.width)} × ${metres(f.depth)}, ${metres(f.height)} tall`;
   }
 </script>
@@ -68,12 +79,29 @@
 {#if panel && panel.step !== "kept"}
   <aside class="scan-panel" class:dropping data-scan-drop aria-label="3D scan of {title}" bind:offsetWidth={width}>
     <header>
-      <span class="label">3D scan · {roomName}</span>
+      <span class="label">{panel.whole ? "Room scan" : `3D scan · ${roomName}`}</span>
       <button class="close" title="Close" aria-label="Close" onclick={() => scans.close()}><Icon name="close" size={14} /></button>
     </header>
     <h2 class="one-line">{title}</h2>
 
-    {#if panel.target.kind === "room" && pieces.length}
+    {#if panel.target.kind === "room" && incoming}
+      <div class="which" role="radiogroup" aria-label="What is it a scan of?">
+        <span class="label">What is it?</span>
+        <div class="choices">
+          <button class="chip" role="radio" aria-checked={panel.whole} onclick={() => scans.takeAs("room")}>
+            <span class="one-line">The whole room</span>
+          </button>
+          {#each pieces as piece (piece.id)}
+            <button class="chip" role="radio" aria-checked={!panel.whole && panel.piece === piece.id} onclick={() => scans.takeAs(piece.id)}>
+              <span class="one-line">{piece.name}</span>
+            </button>
+          {/each}
+          <button class="chip" role="radio" aria-checked={!panel.whole && panel.piece === null} onclick={() => scans.takeAs(null)}>
+            <Icon name="plus" size={13} />A new piece
+          </button>
+        </div>
+      </div>
+    {:else if panel.target.kind === "room" && !panel.whole && pieces.length}
       <div class="which" role="radiogroup" aria-label="Which piece is it?">
         <span class="label">Which piece is it?</span>
         <div class="choices">
@@ -89,10 +117,10 @@
       </div>
     {/if}
 
-    {#if isNew}
+    {#if isNew || newRoom}
       <label class="name">
         <span class="label">Name</span>
-        <input class="field" bind:value={panel.name} placeholder="Like Armchair" maxlength="120" />
+        <input class="field" bind:value={panel.name} placeholder={newRoom ? "Like Living room" : "Like Armchair"} maxlength="120" />
       </label>
     {/if}
 
@@ -111,6 +139,44 @@
 
     {#if panel.error}
       <p class="error" role="alert">{panel.error}</p>
+    {/if}
+
+    {#if (incoming && scans.mismatch) || keptOff}
+      <div class="shape">
+        <p class="note">
+          <span class="key scan" aria-hidden="true"></span>The scan's walls don't match how {roomName} is drawn<span
+            class="key drawn"
+            aria-hidden="true"
+          ></span>.
+        </p>
+        {#if incoming}
+          <div class="choices" role="radiogroup" aria-label="Its shape">
+            <button class="chip" role="radio" aria-checked={!panel.reshape} onclick={() => (panel.reshape = false)}>Keep my drawing</button>
+            <button class="chip" role="radio" aria-checked={panel.reshape} disabled={!!why} onclick={() => (panel.reshape = true)}
+              >Use the scan's shape</button
+            >
+          </div>
+          {#if why}<p class="hint">It can't take the scan's shape. {why}.</p>{/if}
+        {:else if scans.room}
+          <button class="btn" onclick={() => scans.room && scans.useScanShape(scans.room)}>Use the scan's shape</button>
+        {/if}
+      </div>
+    {/if}
+
+    {#if incoming && panel.whole && panel.found.length}
+      <div class="found">
+        <span class="label">Found in the scan</span>
+        {#each panel.found as f, i (i)}
+          <label class="found-row">
+            <input type="checkbox" bind:checked={f.take} />
+            <span class="one-line">{f.pin ? nameOf(f.pin) : f.piece.name}</span>
+            <span class="tag mono">{f.pin ? "moves" : "new"}</span>
+          </label>
+        {/each}
+        <p class="hint">
+          Ticked pieces go in {newRoom ? "the room" : roomName}; yours move to where the scan has them.
+        </p>
+      </div>
     {/if}
 
     {#if facts && panel.step !== "reading"}
@@ -134,8 +200,8 @@
         <button class="btn" onclick={() => scans.standUp()} title="Lying on its side? Stand it up another way"
           ><Icon name="upright" size={15} />Stand up</button
         >
-        <button class="btn primary end" disabled={panel.step === "saving"} onclick={() => scans.keep(spotOf, zoneAt)}
-          >{isNew ? "Add it" : "Put it in"}</button
+        <button class="btn primary end" disabled={panel.step === "saving"} onclick={() => scans.keep()}
+          >{newRoom ? "Add the room" : isNew ? "Add it" : "Put it in"}</button
         >
       {:else if kept && panel.step === "empty"}
         <button class="btn" onclick={() => scans.turn()} title="Turn it a quarter"><Icon name="turn" size={15} />Turn</button>
@@ -146,8 +212,8 @@
 
     {#if !incoming && !kept}
       <p class="hint">
-        Scan it with a phone app such as Polycam, 3D Scanner App or Scaniverse, and export it as GLB, glTF, OBJ or USDZ.
-        MATHOM keeps the file and draws a lighter copy.
+        Scan {panel.whole ? "the room" : "it"} with a phone app such as Polycam, 3D Scanner App or Scaniverse, and export
+        it as GLB, glTF, OBJ or USDZ. MATHOM keeps the file and draws a lighter copy.
       </p>
     {/if}
   </aside>
@@ -209,9 +275,57 @@
   }
 
   .which,
-  .name {
+  .name,
+  .shape,
+  .found {
     display: grid;
     gap: 6px;
+  }
+
+  .note {
+    margin: 0;
+    color: var(--text-2);
+    font-size: 12px;
+    line-height: 1.5;
+  }
+
+  /* The two outlines on the house: the scan's in the accent, the drawing's in the text's colour. */
+  .key {
+    display: inline-block;
+    width: 14px;
+    height: 0;
+    margin: 0 6px 3px 0;
+    border-top: 2px solid var(--accent);
+    vertical-align: middle;
+  }
+
+  .key.drawn {
+    margin: 0 0 3px 6px;
+    border-top-color: var(--text-2);
+  }
+
+  .found-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    color: var(--text);
+    font-size: 13px;
+  }
+
+  .found-row input {
+    flex: none;
+    margin: 0;
+    accent-color: var(--accent);
+  }
+
+  .found-row .tag {
+    flex: none;
+    margin-left: auto;
+    color: var(--faint);
+    font-size: 10px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
   }
 
   .choices {
@@ -229,6 +343,17 @@
   .choices .chip[aria-checked="true"] {
     background: var(--surface-4);
     color: var(--text-strong);
+  }
+
+  .choices .chip:disabled {
+    opacity: 0.5;
+  }
+
+  .shape .btn {
+    justify-self: start;
+    height: 30px;
+    padding: 0 10px;
+    font-size: 12px;
   }
 
   .field {

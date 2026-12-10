@@ -9,7 +9,7 @@
   import { api } from "../api";
   import { app } from "../app.svelte";
   import { layoutRails, railLine, type RailSpot } from "../callouts";
-  import type { Anchor3D, HouseStage, Level3D, Preview3D, Theme } from "../house3d/stage";
+  import type { Anchor3D, HouseStage, Level3D, Overlay3D, Preview3D, RoomPreview3D, Theme } from "../house3d/stage";
   import { isModelFile } from "../scan/files";
   import type { ScanTarget } from "../scan/scans.svelte";
   import Icon from "./Icon.svelte";
@@ -40,6 +40,10 @@
     onscan?: (id: string) => void;
     /** A scan shown before it's kept. */
     preview?: Preview3D | null;
+    /** A room's scan shown before it's kept. */
+    roomPreview?: RoomPreview3D | null;
+    /** Lines and boxes over a room's scan. */
+    overlay?: Overlay3D | null;
     /** Room kept clear on the right, for a panel over the house. */
     aside?: number;
     /** A scan file dropped on the house: on a piece, its floor, a room, or the panel. */
@@ -64,6 +68,8 @@
     scanned = new Set(),
     onscan,
     preview = null,
+    roomPreview = null,
+    overlay = null,
     aside = 0,
     ondropscan,
     ondragpanel,
@@ -201,6 +207,8 @@
   $effect(() => stage?.setHotPart(hotPart ?? dropOn));
   $effect(() => stage?.setSelected(selected));
   $effect(() => stage?.setPreview(preview));
+  $effect(() => stage?.setRoomPreview(roomPreview));
+  $effect(() => stage?.setOverlay(overlay));
   $effect(() => stage?.setAside(aside));
   // A new theme, or a change to the one in use, repaints it once the page has
   // it (the first run is the theme the stage was made with).
@@ -292,7 +300,8 @@
     const piece = focus ? stage.pickPiece(x, y) : null;
     if (piece) return { kind: "piece", id: piece };
     const floor = stage.floorAt(x, y);
-    if (!floor) return null;
+    // Off the rooms, from afar: a new room.
+    if (!floor) return focus ? null : { kind: "new-room", level: current };
     return focus ? { kind: "floor", room: floor.room, at: floor.at } : { kind: "room", room: floor.room };
   }
 
@@ -340,7 +349,9 @@
           ? "A new piece here"
           : target.kind === "room"
             ? `Into ${roomName(target.room)}`
-            : "",
+            : target.kind === "new-room"
+              ? "A new room"
+              : "",
   );
 </script>
 
@@ -404,10 +415,10 @@
           style:--turn={c.turn}
           aria-pressed={c.lit}
           bind:offsetWidth={null, (w) => w && measuredWidths[c.key] !== w && (measuredWidths[c.key] = w)}
-          onpointerenter={() => (hot = c.key)}
-          onpointerleave={() => (hot = null)}
-          onfocus={() => (hot = c.key)}
-          onblur={() => (hot = null)}
+          onpointerenter={() => ((hot = c.key), c.lit && nameOver(c.key))}
+          onpointerleave={() => ((hot = null), c.lit && nameOver(null))}
+          onfocus={() => ((hot = c.key), c.lit && nameOver(c.key))}
+          onblur={() => ((hot = null), c.lit && nameOver(null))}
           onclick={() => onpick(c.key)}><span class="code">{c.code}</span><span class="label">{c.name}</span></button
         >
       {:else if c.kind === "piece" && hrefs[c.key]}
@@ -456,12 +467,13 @@
       onpointerenter={() => nameOver(chip.id)}
       onpointerleave={() => nameOver(null)}
       onclick={() => {
+        const id = chip.id;
         // The chip goes with the panel, before the pointer can leave it.
         clearTimeout(linger);
         lingering = null;
-        onscan(chip.id);
+        onscan(id);
       }}
-      title={has ? `See or replace ${nameOf(chip.id)}'s scan` : `Add a 3D scan of ${nameOf(chip.id)}`}
+      title={has ? `See or replace ${nameOf(chip.id) || roomName(chip.id)}'s scan` : `Add a 3D scan of ${nameOf(chip.id) || roomName(chip.id)}`}
       ><Icon name={has ? "scan" : "plus"} size={12} stroke={2} />Scan</button
     >
   {/if}
