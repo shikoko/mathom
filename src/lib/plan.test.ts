@@ -238,9 +238,9 @@ describe("plan editor", () => {
     expect(clampPoint({ x: 150, y: 150 }, rect)).toEqual({ x: 150, y: 150 });
   });
 
-  it("puts a new room beside the others", () => {
+  it("puts a new room beside the others, a metre clear of them", () => {
     const rooms = layoutRooms([place({ id: "a", kind: "room", name: "A", rect })]);
-    expect(freeSpot(rooms)).toEqual({ x: 300, y: 100, w: 160, h: 140 });
+    expect(freeSpot(rooms)).toEqual({ x: 340, y: 100, w: 160, h: 140 });
     expect(freeSpot([])).toEqual({ x: 0, y: 0, w: 160, h: 140 });
   });
 });

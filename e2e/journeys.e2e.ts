@@ -125,7 +125,8 @@ test("a new room and a zone in it show up in the house and in places", async ({ 
   await page.keyboard.press("Enter");
   await expect(page.getByRole("textbox", { name: "Room name" })).toHaveValue("Pantry");
 
-  await page.getByRole("button", { name: "Add zone" }).click();
+  // The editor's tools are in a rail down the plan's side.
+  await page.getByRole("toolbar", { name: "Plan tools" }).getByRole("button", { name: "Add a zone to Pantry" }).click();
   const zoneName = page.getByRole("textbox", { name: /name/i });
   await expect(zoneName).toBeFocused();
   await zoneName.fill("Spice shelf");

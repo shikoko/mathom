@@ -1,0 +1,79 @@
+/*
+ * A strip across the top of the plan, for a tool that's on: what it does, its
+ * choices on a switch, and the way out. The plan keeps clear of it (House's
+ * clearTop). Floor mode (FloorMode.svelte) and Straighten
+ * (StraightenStrip.svelte) use it; :where() keeps it easy to override.
+ */
+
+:where(.plan-strip) {
+  position: absolute;
+  z-index: 3;
+  top: 12px;
+  left: calc(var(--levels-width) + 12px);
+  right: calc(var(--rail-width, 0px) + 12px);
+  max-width: 880px;
+  margin: 0 auto;
+  padding: 10px 10px 10px 12px;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: start;
+  gap: 8px 16px;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  animation: plan-strip-in 0.2s ease-out;
+}
+
+@keyframes plan-strip-in {
+  from {
+    opacity: 0;
+    translate: 0 -6px;
+  }
+}
+
+:where(.plan-strip) .switch {
+  grid-row: span 2;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius);
+  background: var(--surface-1);
+}
+
+:where(.plan-strip) .switch button {
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-s);
+  background: none;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+:where(.plan-strip) .switch button:hover {
+  color: var(--text);
+}
+
+:where(.plan-strip) .switch button.on {
+  background: var(--surface-3);
+  color: var(--accent);
+}
+
+:where(.plan-strip) .how {
+  margin: 0;
+  padding-top: 5px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-2);
+}
+
+:where(.plan-strip) .end {
+  grid-column: 3;
+  grid-row: 1 / span 2;
+  display: flex;
+  gap: 6px;
+}
+
+:where(.plan-strip) .end .btn {
+  background: var(--surface-3);
+}

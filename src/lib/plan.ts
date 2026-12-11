@@ -667,11 +667,11 @@ export function declutter(labels: Label[], blocked: Rect[] = [], gap = 3): Map<s
   return out;
 }
 
-/** Where a new room goes: to the right of the others, lined up with the top. */
+/** Where a new room goes: right of the others and a metre clear, so it reads as apart; lined up with the top. */
 export function freeSpot(rooms: RoomShape[], size = NEW_ROOM): Rect {
   const area = bounds(rooms);
   if (!area) return { x: 0, y: 0, ...size };
-  return { x: snap(area.x + area.w), y: snap(area.y), ...size };
+  return { x: snap(area.x + area.w + 40), y: snap(area.y), ...size };
 }
 
 // Snapping: a dropped room goes on the grid, and a gentle magnet lines it up

@@ -87,11 +87,12 @@
       <button
         class="btn close-screen"
         onclick={() => closer.close()}
+        class:done={!!closer.done}
         title="{closer.label} ({shortcut(['esc'])})"
-        aria-label={closer.label}
+        aria-label={closer.done ?? closer.label}
         aria-keyshortcuts={ariaShortcut(["esc"])}
       >
-        <Icon name="close" size={14} stroke={2} />
+        {#if closer.done}<Icon name="check" size={16} stroke={2} />{closer.done}{:else}<Icon name="close" size={14} stroke={2} />{/if}
         <kbd class="mono" aria-hidden="true">{cap("esc")}</kbd>
       </button>
     {/if}
@@ -262,6 +263,15 @@
 
   .close-screen:hover {
     color: var(--text-strong);
+  }
+
+  /* Finishing something, like editing the plan: a tick and the word. */
+  .close-screen.done {
+    gap: 10px;
+    padding-left: 14px;
+    background: var(--surface-2);
+    color: var(--text-strong);
+    font-weight: 500;
   }
 
   .close-screen kbd {
