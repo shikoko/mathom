@@ -43,8 +43,8 @@
     overlapping,
     zoneAt,
     zoneFits,
-    zoneSpot,
   } from "../plan";
+  import { zoneSpot } from "../editor/zoneSpot";
   import { boxAround, isSimple, SHAPES, shapeIn, translate, withoutFolds, type ShapeKind } from "../shape";
   import { adoptEdits, mergeEdits, pinEdit, reshapeEdits, showEdits, toLevelEdits } from "../planEdits";
   import { ariaShortcut, cap, keyName, modHeld, shortcut } from "../platform";
