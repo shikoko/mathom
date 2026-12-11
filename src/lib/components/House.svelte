@@ -2077,7 +2077,7 @@
     background: color-mix(in srgb, var(--bg) 80%, transparent);
     color: var(--accent);
     font-size: 11px;
-    letter-spacing: 0.06em;
+    letter-spacing: var(--caps);
     white-space: nowrap;
   }
 
@@ -2390,7 +2390,7 @@
     color: var(--text-2);
     font-family: var(--mono);
     font-size: 10px;
-    letter-spacing: 0.08em;
+    letter-spacing: var(--caps);
     text-transform: uppercase;
     white-space: nowrap;
     transform: translate(-50%, -50%);

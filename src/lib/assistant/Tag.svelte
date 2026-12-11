@@ -16,7 +16,7 @@
     color: var(--faint);
     font-size: 9.5px;
     font-weight: 600;
-    letter-spacing: 0.08em;
+    letter-spacing: var(--caps);
     line-height: 12px;
   }
 

@@ -3,7 +3,7 @@
   // assistant found, and a checklist beside it saying what each one is and
   // where it goes. Nothing becomes an item until it's ticked and added.
   import { onMount, untrack } from "svelte";
-  import { api, errorMessage, type Detail, type Place, type Scan, type Suggestion } from "../api";
+  import { api, type Detail, type Place, type Scan, type Suggestion } from "../api";
   import { app } from "../app.svelte";
   import { assistant } from "../assistant/assistant.svelte";
   import { anyModelName } from "../assistant/catalogue";
@@ -228,7 +228,7 @@
     try {
       inbox.put(await api.rescan(target.id));
     } catch (error) {
-      app.toast(errorMessage(error));
+      app.fail(error);
     }
   }
 </script>
@@ -624,7 +624,7 @@
     align-items: center;
     gap: 8px;
     font-size: 11px;
-    letter-spacing: 0.08em;
+    letter-spacing: var(--caps);
     color: var(--faint);
   }
 
@@ -683,7 +683,7 @@
     align-items: center;
     gap: 8px;
     font-size: 11px;
-    letter-spacing: 0.08em;
+    letter-spacing: var(--caps);
     color: var(--danger);
   }
 
@@ -698,7 +698,7 @@
     gap: 8px;
     height: 16px;
     font-size: 11px;
-    letter-spacing: 0.06em;
+    letter-spacing: var(--caps);
     color: var(--faint);
     white-space: nowrap;
   }
@@ -978,7 +978,7 @@
 
   .hint {
     font-size: 10.5px;
-    letter-spacing: 0.06em;
+    letter-spacing: var(--caps);
     color: var(--faint);
   }
 

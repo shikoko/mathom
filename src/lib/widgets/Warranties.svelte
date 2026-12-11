@@ -152,7 +152,7 @@
     position: absolute;
     translate: -50% 0;
     font-size: 9px;
-    letter-spacing: 0.06em;
+    letter-spacing: var(--caps);
     text-transform: uppercase;
     color: var(--faint);
   }

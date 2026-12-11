@@ -2,19 +2,13 @@
   // How readable the theme is, as a row of lights: one for each pair that has
   // to stay easy to read, green when it is and yellow when it isn't, with a
   // Fix that changes as little as it can.
+  import { clickOutside } from "../controls";
   import { maker } from "./maker.svelte";
 
   let open = $state(false);
-  let root = $state<HTMLDivElement>();
-
-  function outside(event: MouseEvent) {
-    if (open && root && !root.contains(event.target as Node)) open = false;
-  }
 </script>
 
-<svelte:window onclick={outside} />
-
-<div class="readout" bind:this={root}>
+<div class="readout" {@attach clickOutside(() => (open = false))}>
   <button class="lights mono" aria-expanded={open} aria-label="How readable it is" onclick={() => (open = !open)}>
     {#each maker.checks as c (c.name)}
       <span class="led" class:low={c.ratio < c.need}></span>
@@ -55,7 +49,7 @@
     border-radius: var(--radius-s);
     background: none;
     font-size: 11px;
-    letter-spacing: 0.06em;
+    letter-spacing: var(--caps);
     color: var(--muted);
   }
 
@@ -131,7 +125,7 @@
 
   .need {
     font-size: 11px;
-    letter-spacing: 0.06em;
+    letter-spacing: var(--caps);
     text-align: right;
     color: var(--faint);
   }

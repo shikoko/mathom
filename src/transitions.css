@@ -1,0 +1,202 @@
+/* How one screen changes into the next, as view transitions. */
+
+/* Opening search: the house glides from Home into place beside the results
+   as one drawing (motion.ts lines its floor up on both screens) while each
+   room's name moves on its own, the "Where did I put…" pill grows into the
+   search box, the top bar and the dock stay put (the inbox and settings
+   buttons slide into the pill's place), and the rest of the screen fades
+   across. The names are set on the house (Home, Search), the room names, the
+   pill and box, the top bar, the inbox, vault and settings buttons and the
+   dock; src/lib/motion.ts starts the transition. */
+
+::view-transition-group(settings-button),
+::view-transition-group(vault-button),
+::view-transition-group(inbox-button) {
+  animation-duration: 460ms;
+  animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+::view-transition-old(root) {
+  animation: 200ms ease-out both vt-out;
+}
+
+::view-transition-new(root) {
+  animation: 360ms ease-out 200ms both vt-in;
+}
+
+::view-transition-group(house),
+::view-transition-group(*.room-name) {
+  animation-duration: 560ms;
+  animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+}
+
+::view-transition-group(search-box) {
+  animation-duration: 460ms;
+  animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+  border-radius: var(--radius-l);
+  background: var(--surface-2);
+  overflow: hidden;
+}
+
+::view-transition-old(search-box),
+::view-transition-new(search-box) {
+  height: 100%;
+  object-fit: none;
+  object-position: left center;
+}
+
+::view-transition-old(search-box) {
+  animation: 140ms ease-out both vt-out;
+}
+
+::view-transition-new(search-box) {
+  animation: 260ms ease-out 160ms both vt-in;
+}
+
+/* The dock is shown live instead of cross-faded, so its selection slides
+   across to Search while the rest of the screen changes. */
+::view-transition-old(dock) {
+  display: none;
+}
+
+::view-transition-new(dock) {
+  animation: none;
+}
+
+/* Every other change of screen (motion.ts sets data-motion="screen"): the
+   old screen fades, the new one rises in, and the item you tapped grows into
+   its place on the next screen, its name into the title and its photo into
+   the big photo, and back again. The house moves with the page there, and
+   the search pill stays where it is unless search is being left. */
+html[data-motion="screen"]::view-transition-old(root) {
+  animation: 180ms ease-out both vt-out;
+}
+
+html[data-motion="screen"]::view-transition-new(root) {
+  animation: 420ms cubic-bezier(0.2, 0.8, 0.2, 1) 120ms both vt-rise;
+}
+
+html[data-motion="screen"] [data-morph="house"],
+html[data-motion="screen"] [data-morph="house"] .name {
+  view-transition-name: none !important;
+}
+
+html[data-motion="screen"]:not([data-leaving="search"], [data-search-box])::view-transition-old(search-box) {
+  display: none;
+}
+
+html[data-motion="screen"]:not([data-leaving="search"])::view-transition-new(search-box) {
+  animation: none;
+}
+
+/* A pill only one screen has (Settings puts a close button in its place) is
+   pushed shut by the buttons sliding into its place, and pulled open by them
+   sliding back: its left end keeps beside them all the way (motion.ts
+   measures where), its words stay where they are, and its last sliver
+   fades. The box on Search fades with its screen when the other has none. */
+html[data-search-box="shut"]::view-transition-group(search-box) {
+  animation: 460ms cubic-bezier(0.2, 0.8, 0.2, 1) both pill-shut;
+}
+
+html[data-search-box="open"]::view-transition-group(search-box) {
+  animation: 460ms cubic-bezier(0.2, 0.8, 0.2, 1) both pill-open;
+}
+
+html[data-search-box="shut"]::view-transition-old(search-box),
+html[data-search-box="open"]::view-transition-new(search-box) {
+  animation: none;
+  object-position: right center;
+}
+
+html[data-search-box="out"]::view-transition-group(search-box) {
+  animation: 180ms ease-out both vt-out;
+}
+
+html[data-search-box="in"]::view-transition-group(search-box) {
+  animation: 260ms ease-out 160ms both vt-in;
+}
+
+@keyframes pill-shut {
+  from {
+    transform: var(--pill-open);
+    width: var(--pill-width);
+  }
+  25% {
+    opacity: 1;
+    animation-timing-function: linear;
+  }
+  to {
+    transform: var(--pill-shut);
+    width: 0;
+    opacity: 0;
+  }
+}
+
+@keyframes pill-open {
+  from {
+    transform: var(--pill-shut);
+    width: 0;
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  to {
+    transform: var(--pill-open);
+    width: var(--pill-width);
+  }
+}
+
+::view-transition-group(hero-name),
+::view-transition-group(hero-photo) {
+  animation-duration: 520ms;
+  animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+}
+
+::view-transition-group(hero-photo) {
+  border-radius: var(--radius-l);
+  overflow: hidden;
+}
+
+::view-transition-old(hero-photo),
+::view-transition-new(hero-photo) {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* A name or photo with nowhere to go leaves and arrives with its screen. */
+::view-transition-old(hero-name):only-child,
+::view-transition-old(hero-photo):only-child {
+  animation: 180ms ease-out both vt-out;
+}
+
+::view-transition-new(hero-name):only-child,
+::view-transition-new(hero-photo):only-child {
+  animation: 420ms cubic-bezier(0.2, 0.8, 0.2, 1) 120ms both vt-rise;
+}
+
+/* A name that moves is as wide as its words, so it scales without stretching. */
+[data-hero="name"] {
+  display: inline-block;
+  width: fit-content;
+  max-width: 100%;
+}
+
+@keyframes vt-rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+
+@keyframes vt-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes vt-in {
+  from {
+    opacity: 0;
+  }
+}

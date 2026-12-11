@@ -300,7 +300,7 @@
   .lights {
     gap: 12px;
     font-size: 10px;
-    letter-spacing: 0.06em;
+    letter-spacing: var(--caps);
     color: var(--muted);
   }
 

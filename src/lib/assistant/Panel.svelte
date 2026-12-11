@@ -374,7 +374,7 @@
     border-radius: var(--radius);
     background: var(--bg);
     font-size: 9.5px;
-    letter-spacing: 0.06em;
+    letter-spacing: var(--caps);
     color: var(--muted);
   }
 
@@ -478,7 +478,7 @@
   .always {
     flex: none;
     font-size: 10.5px;
-    letter-spacing: 0.08em;
+    letter-spacing: var(--caps);
     color: var(--faint);
   }
 

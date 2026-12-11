@@ -458,7 +458,7 @@
     background: var(--accent-floor);
     color: var(--accent);
     font-size: 11px;
-    letter-spacing: 0.06em;
+    letter-spacing: var(--caps);
     text-transform: uppercase;
   }
 
@@ -527,7 +527,7 @@
     background: var(--surface-2);
     color: var(--ghost);
     font-size: 10px;
-    letter-spacing: 0.08em;
+    letter-spacing: var(--caps);
     text-transform: uppercase;
   }
 
@@ -646,7 +646,7 @@
     gap: 12px;
     color: var(--faint);
     font-size: 11px;
-    letter-spacing: 0.1em;
+    letter-spacing: var(--caps);
     text-transform: uppercase;
     pointer-events: none;
   }
@@ -675,7 +675,7 @@
     color: var(--faint);
     font: inherit;
     font-size: 11px;
-    letter-spacing: 0.08em;
+    letter-spacing: var(--caps);
     text-transform: uppercase;
   }
 
@@ -848,7 +848,7 @@
   .kind {
     color: var(--faint);
     font-size: 10px;
-    letter-spacing: 0.08em;
+    letter-spacing: var(--caps);
     text-transform: uppercase;
   }
 

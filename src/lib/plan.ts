@@ -134,8 +134,6 @@ const iso = projector(0);
 
 /** Plan point at height z to screen coordinates, in the isometric view. */
 export const project = iso.project;
-/** The floor transform in the isometric view. */
-export const floorMatrix = iso.matrix;
 /** Painting order in the isometric view. */
 export const depth = iso.depth;
 

@@ -56,7 +56,7 @@
 
 <style>
   nav {
-    /* Stays put while the screen above it changes (see app.css). */
+    /* Stays put while the screen above it changes (see transitions.css). */
     view-transition-name: dock;
     position: relative;
     align-self: center;

@@ -242,7 +242,7 @@
     background: var(--surface-1);
     color: var(--faint);
     font-size: 10px;
-    letter-spacing: 0.06em;
+    letter-spacing: var(--caps);
   }
 
   .state.pick {

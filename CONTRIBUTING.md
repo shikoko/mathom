@@ -236,7 +236,10 @@ src/                 Svelte interface
   lib/planEdits.ts   what a change to the plan carries along with it
   lib/editor/        the plan editor's rules: dragging, reshaping, painting floor
   lib/theming/       themes people make: colour maths, storage, the editor
+  lib/controls.ts    how menus and name fields behave on every screen
   themes.css         the colour themes
+  app.css            what every screen shares: tokens, labels, buttons
+  transitions.css    how one screen changes into the next
 seed/sample.json     the sample home, for development builds and the browser
 docs/images/         README screenshots, and led.mjs, which draws its LED signs
 ```
@@ -272,6 +275,12 @@ writes in one transaction: all of it is saved, or none of it.
   make work out every token from six picked colours
   (`src/lib/theming/derive.ts`), so a new token needs a rule there too; its
   test fails until it has one.
+- **Small capitals**, like labels, tags and statuses, are spaced with
+  `letter-spacing: var(--caps)` (`src/app.css`), so they all match.
+- **Shared behaviour** lives in one place: a menu closes on a click outside
+  it with `clickOutside`, a name field takes Enter and Escape with
+  `nameKeys` (both in `src/lib/controls.ts`), and an error reaches the
+  person through `app.fail`.
 - **Widgets** show what fits their size, from one cell in the smallest
   window to the whole board, and in the gallery's smaller previews. Each
   works out what fits before it draws it, from its `box`: how many rows,

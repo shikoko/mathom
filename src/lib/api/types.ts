@@ -14,6 +14,7 @@ import type {
   ItemInput,
   ItemSummary,
   KeyStore,
+  MaximiseArea,
   ModelFacts,
   NewPlace,
   OllamaStatus,
@@ -30,6 +31,8 @@ import type {
   SearchResults,
   StagedModel,
   SuggestionInput,
+  UpdateInfo,
+  UpdateProgress,
   VaultSettings,
   VaultStatus,
 } from "./bindings";
@@ -110,6 +113,27 @@ export interface Api {
   saveThemeFile(name: string, text: string): Promise<boolean>;
   /** Asks for a theme file and reads it. Null when the user cancels. */
   openThemeFile(): Promise<string | null>;
+
+  /** The version running, and whether this copy can update itself: not a
+   *  development build, or a Linux copy that isn't an AppImage. */
+  appVersion(): Promise<{ version: string; canUpdate: boolean }>;
+  /** Asks GitHub for a newer version, and for betas too with `beta`. */
+  checkForUpdate(beta: boolean): Promise<UpdateInfo | null>;
+  /** Downloads the version found and checks its signature. */
+  downloadUpdate(onProgress: (progress: UpdateProgress) => void): Promise<void>;
+  /** Installs the downloaded version and starts it. Only comes back if that failed. */
+  restartToUpdate(): Promise<void>;
+
+  /** The window's own buttons, where MATHOM draws them (frame.ts). */
+  minimiseWindow(): Promise<void>;
+  toggleMaximised(): Promise<void>;
+  closeWindow(): Promise<void>;
+  /** Whether the window is maximised, now and each time it's resized. Hands back a function that stops. */
+  watchMaximised(callback: (maximised: boolean) => void): () => void;
+  /** Puts the system's stand-in for the maximise button over the drawn one, or takes it away with null. */
+  placeMaximise(area: MaximiseArea | null): Promise<void>;
+  /** The pointer over that stand-in, and clicks on it. Hands back a function that stops. */
+  onMaximise(hover: (over: boolean) => void, click: () => void): () => void;
 
   /** What the assistant is set to. */
   assistant(): Promise<AssistantSettings>;

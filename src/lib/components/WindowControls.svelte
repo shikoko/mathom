@@ -1,9 +1,5 @@
 <script lang="ts">
-  import { invoke } from "@tauri-apps/api/core";
-  import { listen } from "@tauri-apps/api/event";
-  import { getCurrentWindow } from "@tauri-apps/api/window";
-
-  const win = getCurrentWindow();
+  import { api } from "../api";
 
   let maximised = $state(false);
   // The pointer is over the maximise button. A native stand-in sits on top of
@@ -12,10 +8,7 @@
   let maximise: HTMLButtonElement;
 
   $effect(() => {
-    const sync = async () => {
-      maximised = await win.isMaximized();
-    };
-    void sync();
+    const stopWatching = api.watchMaximised((on) => (maximised = on));
 
     // Keep the stand-in over the button whenever the layout moves.
     let placed = "";
@@ -30,28 +23,28 @@
       const key = JSON.stringify(area);
       if (key === placed) return;
       placed = key;
-      invoke("place_maximise", { area }).catch(() => {});
+      api.placeMaximise(area).catch(() => {});
     };
     const observer = new ResizeObserver(place);
     observer.observe(document.documentElement);
     observer.observe(maximise);
     place();
 
-    const stops = [
-      win.onResized(sync),
-      listen<boolean>("maximise-hover", (event) => (hovered = event.payload)),
-      listen("maximise-click", () => win.toggleMaximize()),
-    ];
+    const stopMaximise = api.onMaximise(
+      (over) => (hovered = over),
+      () => void api.toggleMaximised(),
+    );
     return () => {
       observer.disconnect();
-      for (const stop of stops) void stop.then((unlisten) => unlisten());
-      invoke("place_maximise", { area: null }).catch(() => {});
+      stopWatching();
+      stopMaximise();
+      api.placeMaximise(null).catch(() => {});
     };
   });
 </script>
 
 <div class="controls">
-  <button aria-label="Minimise" title="Minimise" onclick={() => win.minimize()}>
+  <button aria-label="Minimise" title="Minimise" onclick={() => api.minimiseWindow()}>
     <svg aria-hidden="true" viewBox="0 0 10 10"><path d="M0 5.5h10" /></svg>
   </button>
   <button
@@ -59,7 +52,7 @@
     class:hovered
     aria-label={maximised ? "Restore" : "Maximise"}
     title={maximised ? "Restore" : "Maximise"}
-    onclick={() => win.toggleMaximize()}
+    onclick={() => api.toggleMaximised()}
   >
     <svg aria-hidden="true" viewBox="0 0 10 10">
       {#if maximised}
@@ -70,7 +63,7 @@
       {/if}
     </svg>
   </button>
-  <button class="close" aria-label="Close" title="Close" onclick={() => win.close()}>
+  <button class="close" aria-label="Close" title="Close" onclick={() => api.closeWindow()}>
     <svg aria-hidden="true" viewBox="0 0 10 10"><path d="M.5.5l9 9m0-9-9 9" /></svg>
   </button>
 </div>

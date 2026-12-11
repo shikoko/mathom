@@ -211,7 +211,7 @@
   .where {
     flex: 1;
     font-size: 11px;
-    letter-spacing: 0.06em;
+    letter-spacing: var(--caps);
     color: var(--accent);
   }
 

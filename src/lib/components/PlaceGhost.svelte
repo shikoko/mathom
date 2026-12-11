@@ -51,7 +51,7 @@
     background: var(--accent);
     color: var(--accent-ink);
     font-size: 10.5px;
-    letter-spacing: 0.04em;
+    letter-spacing: var(--caps);
     text-transform: uppercase;
   }
 

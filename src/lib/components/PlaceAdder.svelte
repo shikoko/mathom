@@ -3,6 +3,7 @@
   // one until it's closed.
   import { api, type Place, type PlaceKind } from "../api";
   import { app } from "../app.svelte";
+  import { nameKeys } from "../controls";
   import { KIND_LABEL } from "../placeKinds";
   import Icon from "./Icon.svelte";
 
@@ -62,15 +63,7 @@
       bind:value={name}
       placeholder={HINT[kind]}
       aria-label="Name of the new {KIND_LABEL[kind].toLowerCase()} in {parent.name}"
-      onkeydown={(e) => {
-        if (e.key === "Enter") {
-          e.preventDefault();
-          void add();
-        } else if (e.key === "Escape") {
-          e.stopPropagation();
-          onclose();
-        }
-      }}
+      onkeydown={(e) => nameKeys(e, () => void add(), onclose)}
     />
     <button class="btn primary go" onclick={add} disabled={!name.trim()}>Add to {parent.name}</button>
     <button class="btn icon shut" title="Stop adding" aria-label="Stop adding" onclick={onclose}

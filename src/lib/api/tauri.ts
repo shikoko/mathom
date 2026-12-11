@@ -1,9 +1,11 @@
+import { getVersion } from "@tauri-apps/api/app";
 import { Channel, convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
 import { MODEL_TYPES } from "../models/files";
-import type { Api, AttachmentKind, DownloadProgress, PickedFile } from "./types";
+import type { Api, AttachmentKind, DownloadProgress, PickedFile, UpdateProgress } from "./types";
 
 const PICTURES = ["jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "avif", "bmp", "tif", "tiff"];
 /** What the assistant can scan: what the core can turn upright and shrink. */
@@ -90,6 +92,41 @@ export const tauriApi: Api = {
   setWindowLook: (background, light) => invoke("set_window_look", { background, light }),
   saveThemeFile: (name, text) => invoke("save_theme_file", { name, text }),
   openThemeFile: () => invoke("open_theme_file"),
+
+  async appVersion() {
+    const [version, canUpdate] = await Promise.all([getVersion(), invoke<boolean>("can_update_app")]);
+    return { version, canUpdate };
+  },
+  checkForUpdate: (beta) => invoke("check_for_update", { beta }),
+  async downloadUpdate(onProgress) {
+    // Without progress it still downloads.
+    const listening = listen<UpdateProgress>("update-progress", ({ payload }) => onProgress(payload));
+    const stop = stopper(listening.catch(() => () => {}));
+    try {
+      await invoke("download_update");
+    } finally {
+      stop();
+    }
+  },
+  restartToUpdate: () => invoke("restart_to_update"),
+
+  minimiseWindow: () => getCurrentWindow().minimize(),
+  toggleMaximised: () => getCurrentWindow().toggleMaximize(),
+  closeWindow: () => getCurrentWindow().close(),
+  watchMaximised(callback) {
+    const win = getCurrentWindow();
+    const sync = () => void win.isMaximized().then(callback);
+    sync();
+    return stopper(win.onResized(sync));
+  },
+  placeMaximise: (area) => invoke("place_maximise", { area }),
+  onMaximise(hover, click) {
+    const stops = [
+      stopper(listen<boolean>("maximise-hover", ({ payload }) => hover(payload))),
+      stopper(listen("maximise-click", () => click())),
+    ];
+    return () => stops.forEach((stop) => stop());
+  },
 
   assistant: () => invoke("assistant"),
   ollamaStatus: () => invoke("ollama_status"),

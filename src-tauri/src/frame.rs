@@ -40,7 +40,8 @@ pub fn open_main(app: &App, look: Option<crate::look::Look>) -> tauri::Result<()
 
 /// Where the drawn maximise button is, in CSS pixels, measured from the
 /// window's top right corner so it stays put while the window is resized.
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, ts_rs::TS)]
+#[ts(rename = "MaximiseArea")]
 pub struct Area {
     pub right: f64,
     pub top: f64,

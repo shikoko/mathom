@@ -5,9 +5,7 @@
 // when the person restarts for it, or when they quit. People who get beta versions are
 // offered a new one with each change merged into develop.
 
-import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
-import { api, errorMessage } from "./api";
+import { api, errorMessage, type UpdateInfo } from "./api";
 
 /** The first check after starting, and how often to check after that. */
 const FIRST_CHECK = 5_000;
@@ -15,17 +13,6 @@ const CHECK_EVERY = 6 * 60 * 60 * 1000;
 
 const AUTO_KEY = "mathom.updates.auto";
 const BETA_KEY = "mathom.updates.beta";
-
-/** A newer version that can be installed. */
-export interface UpdateInfo {
-  version: string;
-  /** The version running now. */
-  current: string;
-  notes: string | null;
-  date: string | null;
-  /** Downloaded and its signature checked: restarting installs it. */
-  ready: boolean;
-}
 
 /** What went wrong, and at which step. */
 export interface UpdateError {
@@ -80,9 +67,9 @@ class Updates {
   async start() {
     if (api.preview) return;
     try {
-      const [{ getVersion }, supported] = await Promise.all([import("@tauri-apps/api/app"), invoke<boolean>("can_update_app")]);
-      this.version = await getVersion();
-      this.supported = supported;
+      const { version, canUpdate } = await api.appVersion();
+      this.version = version;
+      this.supported = canUpdate;
     } catch {
       return;
     }
@@ -116,7 +103,7 @@ class Updates {
     if (!this.supported || this.checking) return;
     this.checking = true;
     try {
-      const found = await invoke<UpdateInfo | null>("check_for_update", { beta: this.beta });
+      const found = await api.checkForUpdate(this.beta);
       this.available = found;
       this.ready = Boolean(found?.ready);
       this.error = null;
@@ -134,18 +121,14 @@ class Updates {
     if (this.downloading) return;
     this.downloading = { percent: null };
     this.error = null;
-    let stop: (() => void) | undefined;
     try {
-      stop = await listen<{ downloaded: number; total: number | null }>("update-progress", ({ payload }) => {
-        const { downloaded, total } = payload;
+      await api.downloadUpdate(({ downloaded, total }) => {
         this.downloading = { percent: total ? Math.min(100, Math.round((downloaded / total) * 100)) : null };
-      }).catch(() => undefined);
-      await invoke("download_update");
+      });
       this.ready = true;
     } catch (error) {
       this.error = { step: "download", message: errorMessage(error) };
     } finally {
-      stop?.();
       this.downloading = null;
     }
   }
@@ -156,7 +139,7 @@ class Updates {
     this.error = null;
     try {
       // Only comes back if it failed: otherwise MATHOM restarts.
-      await invoke("restart_to_update");
+      await api.restartToUpdate();
     } catch (error) {
       this.error = { step: "install", message: errorMessage(error) };
     } finally {

@@ -45,7 +45,7 @@
     align-items: center;
     gap: 8px;
     font-size: 11px;
-    letter-spacing: 0.08em;
+    letter-spacing: var(--caps);
     color: var(--accent);
   }
 
