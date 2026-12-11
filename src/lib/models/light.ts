@@ -1,11 +1,11 @@
-// Drawing a scan's light copy, as scanned: a piece's, or a room's cut as a
-// set. The house loads this only when a room with scans opens; the panel's
+// Drawing a model's light copy, as scanned: a piece's, or a room's cut as a
+// set. The house loads this only when a room with models opens; the panel's
 // preview uses it too.
 
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 
-/** Reads a light copy: from a URL (a kept scan), or from its bytes (one just made). */
+/** Reads a light copy: from a URL (a kept model), or from its bytes (one just made). */
 export async function loadLight(from: string | ArrayBuffer): Promise<THREE.Group> {
   const loader = new GLTFLoader();
   const gltf = typeof from === "string" ? await loader.loadAsync(from) : await loader.parseAsync(from, "");
@@ -14,13 +14,13 @@ export async function loadLight(from: string | ArrayBuffer): Promise<THREE.Group
   return group;
 }
 
-/** Colours a scan is drawn with that come from the theme. */
-export interface ScanColours {
+/** Colours a model is drawn with that come from the theme. */
+export interface ModelColours {
   bg: THREE.Vector3;
   accent: THREE.Vector3;
 }
 
-const SCAN_VERT = /* glsl */ `
+const MODEL_VERT = /* glsl */ `
   varying vec2 vUv;
   varying vec3 vColour;
   varying float vY;
@@ -36,7 +36,7 @@ const SCAN_VERT = /* glsl */ `
   }
 `;
 
-const SCAN_FRAG = /* glsl */ `
+const MODEL_FRAG = /* glsl */ `
   uniform sampler2D uMap;
   uniform float uHasMap, uFade, uDim, uSel, uReveal, uHeight;
   uniform vec3 uBase, uBg, uAccent;
@@ -63,8 +63,8 @@ const SCAN_FRAG = /* glsl */ `
   }
 `;
 
-/** The material a scan is drawn with, as scanned, from the plain one its light copy came with. */
-export function scanMaterial(from: THREE.Material, colours: ScanColours, height: number): THREE.ShaderMaterial {
+/** The material a model is drawn with, as scanned, from the plain one its light copy came with. */
+export function modelMaterial(from: THREE.Material, colours: ModelColours, height: number): THREE.ShaderMaterial {
   const basic = from as THREE.MeshBasicMaterial;
   const map = basic.map ?? null;
   // Pictures are shown as the bytes say, like the rest of the house.
@@ -73,8 +73,8 @@ export function scanMaterial(from: THREE.Material, colours: ScanColours, height:
     map.needsUpdate = true;
   }
   return new THREE.ShaderMaterial({
-    vertexShader: SCAN_VERT,
-    fragmentShader: SCAN_FRAG,
+    vertexShader: MODEL_VERT,
+    fragmentShader: MODEL_FRAG,
     vertexColors: !!basic.vertexColors,
     side: THREE.DoubleSide,
     transparent: true,
@@ -93,14 +93,14 @@ export function scanMaterial(from: THREE.Material, colours: ScanColours, height:
   });
 }
 
-/** Draws every mesh in a light copy with the scan material; returns the materials, to animate. */
-export function dress(group: THREE.Object3D, colours: ScanColours, height: number): THREE.ShaderMaterial[] {
+/** Draws every mesh in a light copy with the model material; returns the materials, to animate. */
+export function dress(group: THREE.Object3D, colours: ModelColours, height: number): THREE.ShaderMaterial[] {
   const made: THREE.ShaderMaterial[] = [];
   group.traverse((o) => {
     const mesh = o as THREE.Mesh;
     if (!mesh.isMesh) return;
     const old = mesh.material as THREE.Material;
-    const m = scanMaterial(old, colours, height);
+    const m = modelMaterial(old, colours, height);
     mesh.material = m;
     old.dispose();
     made.push(m);
@@ -108,7 +108,7 @@ export function dress(group: THREE.Object3D, colours: ScanColours, height: numbe
   return made;
 }
 
-// A room's scan stands in for the room's own floor and walls in a set. Its
+// A room's model stands in for the room's own floor and walls in a set. Its
 // walls go down on the audience's side as the set's do: each of the room's
 // walls (uWalls: from, to; uSides: outward, how high it stands now) cuts
 // what's on it or beyond it above its height. The ceiling never shows.
@@ -163,7 +163,7 @@ const ROOM_FRAG = /* glsl */ `
       float d = dot(rel, out_);
       // On the wall (facing along its normal, within a hand of it), in it
       // (a door's or window's frame), or past it.
-      // Past it, nothing shows: what the scan caught through a door or window.
+      // Past it, nothing shows: what the phone caught through a door or window.
       if (d > 0.05) discard;
       // Upright, within a hand of it: the wall, or a door's or window's frame in it.
       if (abs(n.y) < 0.5 && d > -0.16 && vPos.y > max(uSides[k].z, 0.03)) discard;
@@ -179,7 +179,7 @@ const ROOM_FRAG = /* glsl */ `
 `;
 
 /** Draws a room's light copy, as scanned, cut as a set; `ceiling` in metres over its floor. */
-export function dressRoom(group: THREE.Object3D, colours: ScanColours, ceiling: number): THREE.ShaderMaterial[] {
+export function dressRoom(group: THREE.Object3D, colours: ModelColours, ceiling: number): THREE.ShaderMaterial[] {
   const made: THREE.ShaderMaterial[] = [];
   group.traverse((o) => {
     const mesh = o as THREE.Mesh;
@@ -221,7 +221,7 @@ export function dressRoom(group: THREE.Object3D, colours: ScanColours, ceiling: 
 }
 
 /**
- * Where a room's walls are, in its scan's own metres, and how high each
+ * Where a room's walls are, in its model's own metres, and how high each
  * stands now (metres): `walls` as [from, to, outward, height] (outward a
  * unit vector), at most MOST_WALLS.
  */
@@ -238,8 +238,8 @@ export function setRoomWalls(mats: THREE.ShaderMaterial[], walls: [THREE.Vector2
   }
 }
 
-/** Lets go of everything a scan holds on the graphics card. */
-export function disposeScan(group: THREE.Object3D) {
+/** Lets go of everything a model holds on the graphics card. */
+export function disposeModel(group: THREE.Object3D) {
   group.traverse((o) => {
     const mesh = o as THREE.Mesh;
     if (!mesh.isMesh) return;

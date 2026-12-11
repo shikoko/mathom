@@ -10,12 +10,12 @@ use rusqlite::{OptionalExtension, params};
 use crate::items::{insert_item, validate};
 use chrono::NaiveDate;
 
-use crate::model::{
+use crate::picture;
+use crate::store::{FILES_DIR, clean, new_id, now};
+use crate::types::{
     Detail, FieldKind, Found, ItemField, ItemInput, PhotoBox, PlaceKind, PlacePath, Scan, ScanKind,
     ScanState, Suggestion, SuggestionInput,
 };
-use crate::picture;
-use crate::store::{FILES_DIR, clean, new_id, now};
 use crate::{Error, Result, Store};
 
 pub(crate) const SCANS_DIR: &str = "scans";

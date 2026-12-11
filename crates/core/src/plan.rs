@@ -6,10 +6,10 @@
 use rusqlite::{Connection, params};
 
 use crate::edits::{PlaceEdit, PlanInput};
-use crate::model::{Place, PlaceKind, Point, Rect};
 use crate::places::change_place;
 use crate::search;
 use crate::store::{PlaceIndex, now};
+use crate::types::{Place, PlaceKind, Point, Rect};
 use crate::{Error, Result, Store};
 
 impl Store {

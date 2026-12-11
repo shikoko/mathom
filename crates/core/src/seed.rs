@@ -9,9 +9,9 @@ use rusqlite::{Connection, params};
 use serde::Deserialize;
 
 use crate::items::{insert_item, validate};
-use crate::model::{ItemField, ItemInput, PlaceKind};
 use crate::places::insert_place;
 use crate::store::{PlaceIndex, new_id};
+use crate::types::{ItemField, ItemInput, PlaceKind};
 use crate::{Error, Result, Store};
 
 const SAMPLE: &str = include_str!("../../../seed/sample.json");

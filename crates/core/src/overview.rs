@@ -1,7 +1,7 @@
 use chrono::{Days, NaiveDate};
 use rusqlite::params;
 
-use crate::model::{ItemSummary, Overview};
+use crate::types::{ItemSummary, Overview};
 use crate::{Result, Store};
 
 /// How far ahead "ending soon" looks.

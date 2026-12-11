@@ -1,10 +1,10 @@
 //! What the UI sends to add places and change them. They deserialize from
-//! camelCase JSON, like the types in `model.rs`. Fields left out are `None`.
+//! camelCase JSON, like the types in `types.rs`. Fields left out are `None`.
 
 use serde::Deserialize;
 use ts_rs::TS;
 
-use crate::model::{PlaceKind, Point, Rect};
+use crate::types::{PlaceKind, Point, Rect};
 
 #[derive(Debug, Clone, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

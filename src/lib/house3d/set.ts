@@ -66,7 +66,7 @@ export const METRE = 104 / 2.5;
 
 // Furniture as set pieces. All the plan knows is a name and a spot, so the
 // shape is a guess from the name: width along the wall, depth, height (plan
-// units; a wall is 104). A scan gives the real size.
+// units; a wall is 104). A model gives the real size.
 const PIECES: [RegExp, [number, number, number]][] = [
   [/wardrobe|closet|pantry|cupboard|fridge/, [38, 22, 86]],
   [/bookcase|bookshelf/, [42, 14, 80]],

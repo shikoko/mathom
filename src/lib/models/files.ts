@@ -1,15 +1,15 @@
-// Sums for 3D scans that need no graphics: which files are scans, what a
+// Sums for 3D models that need no graphics: which files are models, what a
 // file's name says it is, how big it really is and which way it lies. The
-// drawing is in scan/model.ts, loaded with the house.
+// drawing is in models/read.ts, loaded with the house.
 
 import type { Point } from "../api";
 
-/** The scan files MATHOM reads, by extension (MODEL_TYPES in the core). */
+/** The model files MATHOM reads, by extension (MODEL_TYPES in the core). */
 export const MODEL_TYPES = ["glb", "gltf", "obj", "usdz", "usd", "usda", "usdc"] as const;
 
 export const extensionOf = (path: string) => (path.split(/[\\/]/).pop() ?? "").split(".").pop()?.toLowerCase() ?? "";
 
-/** Whether a file is a scan, by its name. */
+/** Whether a file is a model, by its name. */
 export const isModelFile = (path: string) => (MODEL_TYPES as readonly string[]).includes(extensionOf(path));
 
 export const fileNameOf = (path: string) => path.split(/[\\/]/).pop() ?? path;
@@ -57,7 +57,7 @@ export function wordsOf(fileName: string): string[] {
     .filter((w) => w.length > 1 && !NOISE.has(w));
 }
 
-/** A name for a piece from its scan's file name, like "TV cabinet"; null if it says nothing. */
+/** A name for a piece from its model's file name, like "TV cabinet"; null if it says nothing. */
 export function nameFromFile(fileName: string): string | null {
   const words = wordsOf(fileName).map((w) => (CAPITALS.has(w) ? w.toUpperCase() : w));
   if (words.length === 0) return null;
@@ -79,7 +79,7 @@ const SAME: string[][] = [
 
 const kin = (word: string) => SAME.find((group) => group.includes(word)) ?? [word];
 
-/** The piece a scan's file name points to, out of a room's, or null if none matches. */
+/** The piece a model's file name points to, out of a room's, or null if none matches. */
 export function matchPiece(fileName: string, pieces: { id: string; name: string }[]): string | null {
   const words = wordsOf(fileName);
   let best: { id: string; score: number } | null = null;
@@ -96,7 +96,7 @@ export function matchPiece(fileName: string, pieces: { id: string; name: string 
 }
 
 /**
- * How much to scale a scan by to have it in metres. Scans should come in
+ * How much to scale a model by to have it in metres. Models should come in
  * metres, but some apps write centimetres or millimetres. A piece of
  * furniture is never `most` metres long, so one that big is taken to be in
  * smaller units.
@@ -126,8 +126,8 @@ export function hull(points: Point[]): Point[] {
 }
 
 /**
- * Which way a scan lies on the floor: the angle (radians) of the long side
- * of the smallest box round its footprint. Turning the scan by minus this
+ * Which way a model lies on the floor: the angle (radians) of the long side
+ * of the smallest box round its footprint. Turning the model by minus this
  * lines it up with its width across and its depth front to back.
  */
 export function lieOf(points: Point[]): { angle: number; width: number; depth: number } {
@@ -157,7 +157,7 @@ export function lieOf(points: Point[]): { angle: number; width: number; depth: n
       };
     }
   }
-  // Between -90° and 90°, so a scan already lined up isn't turned round.
+  // Between -90° and 90°, so a model already lined up isn't turned round.
   let angle = best.angle;
   while (angle > Math.PI / 2) angle -= Math.PI;
   while (angle <= -Math.PI / 2) angle += Math.PI;

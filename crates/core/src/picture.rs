@@ -9,7 +9,7 @@ use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
 use image::{DynamicImage, ImageDecoder, ImageReader};
 
-use crate::model::PhotoBox;
+use crate::types::PhotoBox;
 use crate::{Error, Result};
 
 /// The longest side of the copy kept while a scan waits in the inbox. Big

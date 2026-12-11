@@ -2,7 +2,7 @@
 import type { Point } from "./Point";
 
 /**
- * A 3D scan of a piece of furniture: the file as it came from the phone
+ * A 3D model of a piece of furniture: the file as it came from the phone
  * app, and the light copy the house draws.
  */
 export type PlaceModel = {
@@ -35,16 +35,16 @@ export type PlaceModel = {
    */
   turn: number;
   /**
-   * A room's scan: the outline its walls make on the floor, in metres
+   * A room's model: the outline its walls make on the floor, in metres
    * round its own middle.
    */
   outline: Array<Point> | null;
   /**
-   * A room's scan: its ceiling's height over its floor, in metres.
+   * A room's model: its ceiling's height over its floor, in metres.
    */
   ceiling: number | null;
   /**
-   * A room's scan: where its middle is on the plan, once it's been put there.
+   * A room's model: where its middle is on the plan, once it's been put there.
    */
   at: Point | null;
   updatedAt: string;

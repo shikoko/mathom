@@ -1,6 +1,6 @@
-// Room scans, the parts that need no graphics: where a scanned room's floor
+// Room models, the parts that need no graphics: where a scanned room's floor
 // and ceiling are, the outline its walls make on the floor, how it lines up
-// with a room drawn on the plan, and what its named pieces are. Scan sizes
+// with a room drawn on the plan, and what its named pieces are. Model sizes
 // are in metres here; the plan's units come in only where a drawn room does.
 
 import type { Point } from "../api";
@@ -8,17 +8,17 @@ import { METRE } from "../house3d/set";
 import { polygonArea, sharedArea } from "../shape";
 import { fileNameOf, matchPiece, wordsOf } from "./files";
 
-/** A scan this big is a room: wide and deep enough to walk round in, tall enough to stand in. */
+/** A model this big is a room: wide and deep enough to walk round in, tall enough to stand in. */
 export function looksLikeRoom(size: { width: number; depth: number; height: number }): boolean {
   return Math.min(size.width, size.depth) >= 1.8 && size.height >= 1.9;
 }
 
-/** A room scan's IoU with its drawn room at least this, and it matches what was drawn. */
+/** A room model's IoU with its drawn room at least this, and it matches what was drawn. */
 export const MATCHES = 0.85;
 
 /**
- * The heights of a room scan's floor and ceiling, in its own units: the
- * levels with the most surface facing up, and facing down above it. A scan
+ * The heights of a room model's floor and ceiling, in its own units: the
+ * levels with the most surface facing up, and facing down above it. A model
  * that caught too little of the ceiling has its top for one.
  */
 export function floorAndCeiling(pos: ArrayLike<number>, index: ArrayLike<number>): { floor: number; ceiling: number } {
@@ -69,7 +69,7 @@ function normalOf(pos: ArrayLike<number>, a: number, b: number, c: number) {
 }
 
 /**
- * The outline a room scan makes on the floor, with x and z as the points'
+ * The outline a room model makes on the floor, with x and z as the points'
  * x and y: everything between its floor and ceiling seen from above, gaps
  * closed, strips narrower than a door (what was caught through one) taken
  * off, and walls straightened. Empty if there's nothing to go round.
@@ -325,16 +325,16 @@ export function straighten(loop: Point[], shortest: number): Point[] {
   return pts;
 }
 
-/** Where a scan's outline sits on the plan: turned by `turn` round its own middle (0, 0), then moved to (x, y). */
+/** Where a model's outline sits on the plan: turned by `turn` round its own middle (0, 0), then moved to (x, y). */
 export interface Fit {
   x: number;
   y: number;
   turn: number;
-  /** How much of the two the scan and the drawn room share: their intersection over their union. */
+  /** How much of the two the model and the drawn room share: their intersection over their union. */
   score: number;
 }
 
-/** A point of a scan's outline (in plan units, round its own middle) where a fit puts it. */
+/** A point of a model's outline (in plan units, round its own middle) where a fit puts it. */
 export function placed(p: Point, fit: { x: number; y: number; turn: number }): Point {
   const [c, s] = [Math.cos(fit.turn), Math.sin(fit.turn)];
   return { x: fit.x + p.x * c - p.y * s, y: fit.y + p.x * s + p.y * c };
@@ -367,13 +367,13 @@ function insideOf(pts: Point[], x: number, y: number): boolean {
 }
 
 /**
- * The ways a scan's outline (plan units, round its middle) can line up with
+ * The ways a model's outline (plan units, round its middle) can line up with
  * a drawn room, best first: a quarter turn at a time, square to the room's
  * longest wall, each moved to where it overlaps the room most.
  */
-export function fitOutline(scan: Point[], drawn: Point[]): Fit[] {
-  if (scan.length < 3 || drawn.length < 3) return [];
-  // Square to the drawn room's longest wall (scans come in lying square).
+export function fitOutline(model: Point[], drawn: Point[]): Fit[] {
+  if (model.length < 3 || drawn.length < 3) return [];
+  // Square to the drawn room's longest wall (models come in lying square).
   let [longest, along] = [0, 0];
   drawn.forEach((p, i) => {
     const q = drawn[(i + 1) % drawn.length];
@@ -383,7 +383,7 @@ export function fitOutline(scan: Point[], drawn: Point[]): Fit[] {
   const base = ((along % (Math.PI / 2)) + Math.PI / 2) % (Math.PI / 2);
   const bases = Math.abs(base) < 0.03 || Math.abs(base - Math.PI / 2) < 0.03 ? [0] : [0, base];
   const middle = centroid(drawn);
-  const radius = Math.max(...scan.map((p) => Math.hypot(p.x, p.y)), ...drawn.map((p) => Math.hypot(p.x - middle.x, p.y - middle.y)));
+  const radius = Math.max(...model.map((p) => Math.hypot(p.x, p.y)), ...drawn.map((p) => Math.hypot(p.x - middle.x, p.y - middle.y)));
   // A grid over both, about 100 squares across the bigger.
   const cell = Math.max(1, (radius * 2) / 100);
   const reach = Math.ceil((radius * 0.25) / cell);
@@ -397,14 +397,14 @@ export function fitOutline(scan: Point[], drawn: Point[]): Fit[] {
   const room = mask(drawn);
   const roomArea = room.reduce((s, v) => s + v, 0);
   const fits: Fit[] = [];
-  const middleOfScan = centroid(scan);
+  const middleOfModel = centroid(model);
   for (const b of bases) {
     for (let q = 0; q < 4; q++) {
       const turn = b + (q * Math.PI) / 2;
       // Its middle on the room's middle, then the best shift near there.
-      const turned = placed(middleOfScan, { x: 0, y: 0, turn });
+      const turned = placed(middleOfModel, { x: 0, y: 0, turn });
       const at = { x: middle.x - turned.x, y: middle.y - turned.y, turn };
-      const shape = mask(scan.map((p) => placed(p, at)));
+      const shape = mask(model.map((p) => placed(p, at)));
       const area = shape.reduce((s, v) => s + v, 0);
       let best = { shared: -1, dx: 0, dy: 0 };
       for (let dy = -reach; dy <= reach; dy++)
@@ -448,7 +448,7 @@ export function nextFit(fits: Fit[], turn: number): Fit | null {
   return fits.reduce<Fit | null>((best, f) => (!best || off(f) < off(best) - 1e-9 ? f : best), null);
 }
 
-/** A room scan's outline (its own metres) as corners on the plan, where a fit puts it, to whole units. */
+/** A room model's outline (its own metres) as corners on the plan, where a fit puts it, to whole units. */
 export function cornersOnPlan(outline: Point[], fit: { x: number; y: number; turn: number }): Point[] {
   return outline.map((q) => {
     const p = placed({ x: q.x * METRE, y: q.y * METRE }, fit);
@@ -456,7 +456,7 @@ export function cornersOnPlan(outline: Point[], fit: { x: number; y: number; tur
   });
 }
 
-/** A piece of furniture a room scan names, where it stands in the room: metres, round the room's middle. */
+/** A piece of furniture a room model names, where it stands in the room: metres, round the room's middle. */
 export interface FoundPiece {
   name: string;
   x: number;
@@ -518,7 +518,7 @@ const PIECES: Record<string, string> = {
   fireplace: "Fireplace",
 };
 
-/** A piece's name from the name of a part of a room scan, like "Sofa0" or "storage_2_grp"; null if it isn't one. */
+/** A piece's name from the name of a part of a room model, like "Sofa0" or "storage_2_grp"; null if it isn't one. */
 export function pieceNameOf(node: string): string | null {
   const words = node
     .replace(/([a-z])([A-Z])/g, "$1 $2")
@@ -533,7 +533,7 @@ export function pieceNameOf(node: string): string | null {
   return null;
 }
 
-/** A room's name from its scan's file name, like "Living room"; null if it says nothing. */
+/** A room's name from its model's file name, like "Living room"; null if it says nothing. */
 export function roomNameFromFile(fileName: string): string | null {
   const stem = fileNameOf(fileName).replace(/\.[^.]+$/, "");
   // wordsOf drops "room", which a room's name wants back where it was.

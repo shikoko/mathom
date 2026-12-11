@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use chrono::{SecondsFormat, Utc};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 
-use crate::model::{Crumb, PlaceKind, Point, Rect};
+use crate::types::{Crumb, PlaceKind, Point, Rect};
 use crate::{Error, Result, backup, db};
 
 pub(crate) const DB_FILE: &str = "mathom.db";

@@ -3,9 +3,9 @@ use std::collections::HashMap;
 use rusqlite::{Connection, params};
 
 use crate::edits::{NewPlace, PlaceChanges, PlaceEdit};
-use crate::model::{Place, PlaceKind, SWATCHES};
 use crate::search;
 use crate::store::{PlaceIndex, new_id, now};
+use crate::types::{Place, PlaceKind, SWATCHES};
 use crate::{Error, Result, Store};
 
 impl Store {

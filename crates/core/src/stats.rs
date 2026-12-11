@@ -5,8 +5,8 @@ use rusqlite::params;
 use serde::Serialize;
 use ts_rs::TS;
 
-use crate::model::ItemSummary;
 use crate::store::PlaceIndex;
+use crate::types::ItemSummary;
 use crate::{Result, Store};
 
 /// How far back the warranties widget still shows one that ended.

@@ -228,6 +228,8 @@ src/                 Svelte interface
   lib/screens/       Home, Items, Item, Add and edit, Search, Places
   lib/components/    the house, the level stack, the dock and friends
   lib/widgets/       Home's widgets, one component each
+  lib/assistant/     the assistant, which scans photos into the Inbox
+  lib/models/        3D models of furniture and rooms, scanned with a phone
   lib/boardGrid.ts   Home's board in pixels, for arranging the widgets
   lib/plan.ts        floor-plan layout and the isometric projection
   lib/planEdits.ts   what a change to the plan carries along with it

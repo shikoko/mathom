@@ -49,7 +49,7 @@ const FACTS: ModelFacts = ModelFacts {
     ceiling: None,
 };
 
-/// What a room's scan comes with: its walls' outline (4.2 by 3.1 m) and its ceiling.
+/// What a room's model comes with: its walls' outline (4.2 by 3.1 m) and its ceiling.
 fn room_facts() -> ModelFacts {
     let corners = [(-2.1, -1.55), (2.1, -1.55), (2.1, 1.55), (-2.1, 1.55)];
     ModelFacts {
@@ -81,7 +81,7 @@ fn files_in(dir: &Path) -> usize {
 }
 
 #[test]
-fn a_kept_scan_has_its_file_and_light_copy() {
+fn a_kept_model_has_its_file_and_light_copy() {
     let (dir, mut store) = sample();
     let cabinet = place(&store, PlaceKind::Furniture, "TV cabinet");
     let source = export(&dir, "tv cabinet.glb", b"glTF scan bytes");
@@ -108,7 +108,7 @@ fn a_kept_scan_has_its_file_and_light_copy() {
 }
 
 #[test]
-fn a_new_scan_takes_the_old_ones_place() {
+fn a_new_model_takes_the_old_ones_place() {
     let (dir, mut store) = sample();
     let cabinet = place(&store, PlaceKind::Furniture, "TV cabinet");
     let first = store
@@ -138,7 +138,7 @@ fn a_new_scan_takes_the_old_ones_place() {
 }
 
 #[test]
-fn removing_a_scan_or_its_piece_deletes_its_files() {
+fn removing_a_model_or_its_piece_deletes_its_files() {
     let (dir, mut store) = sample();
     let cabinet = place(&store, PlaceKind::Furniture, "TV cabinet");
     let staged = store.stage_model(&export(&dir, "a.glb", b"a")).unwrap();
@@ -218,7 +218,7 @@ fn an_obj_brings_its_materials_and_pictures() {
 }
 
 #[test]
-fn a_room_scan_keeps_its_walls_and_goes_on_the_plan() {
+fn a_room_model_keeps_its_walls_and_goes_on_the_plan() {
     let (dir, mut store) = sample();
     let living = place(&store, PlaceKind::Room, "Living room");
     let staged = store
@@ -244,7 +244,7 @@ fn a_room_scan_keeps_its_walls_and_goes_on_the_plan() {
     assert!((placed.turn - 3.0 * std::f64::consts::FRAC_PI_2).abs() < 1e-9);
     assert_eq!(store.models().unwrap()[0].outline, kept.outline);
 
-    // A new scan of the room waits to be put on the plan again.
+    // A new model of the room waits to be put on the plan again.
     let again = store
         .stage_model(&export(&dir, "Living room 2.glb", b"glTF room 2"))
         .unwrap();
@@ -254,7 +254,7 @@ fn a_room_scan_keeps_its_walls_and_goes_on_the_plan() {
     assert_eq!(replaced.at, None);
     assert_eq!(replaced.turn, 0.0);
 
-    // A piece's scan has no walls, whatever it's given; and it isn't put on the plan.
+    // A piece's model has no walls, whatever it's given; and it isn't put on the plan.
     let cabinet = place(&store, PlaceKind::Furniture, "TV cabinet");
     let piece = store
         .stage_model(&export(&dir, "cabinet.glb", b"glTF piece"))
@@ -283,7 +283,7 @@ fn a_room_scan_keeps_its_walls_and_goes_on_the_plan() {
 }
 
 #[test]
-fn a_room_scan_without_walls_is_turned_away() {
+fn a_room_model_without_walls_is_turned_away() {
     let (dir, mut store) = sample();
     let living = place(&store, PlaceKind::Room, "Living room");
     let staged = store.stage_model(&export(&dir, "room.glb", b"r")).unwrap();
@@ -321,7 +321,7 @@ fn a_room_scan_without_walls_is_turned_away() {
 }
 
 #[test]
-fn only_scans_are_taken_and_only_on_furniture_and_rooms() {
+fn only_models_are_taken_and_only_on_furniture_and_rooms() {
     let (dir, mut store) = sample();
     let error = store
         .stage_model(&export(&dir, "notes.txt", b"hi"))
@@ -339,7 +339,7 @@ fn only_scans_are_taken_and_only_on_furniture_and_rooms() {
         .unwrap()
         .id;
     let staged = store.stage_model(&export(&dir, "room.glb", b"r")).unwrap();
-    // A room's scan needs its walls; a home takes none.
+    // A room's model needs its walls; a home takes none.
     assert!(
         store
             .keep_model(&staged.id, &living, &light(), FACTS)
@@ -376,7 +376,7 @@ fn only_scans_are_taken_and_only_on_furniture_and_rooms() {
 }
 
 #[test]
-fn scans_left_waiting_are_cleared() {
+fn models_left_waiting_are_cleared() {
     let (dir, store) = sample();
     let staged = store.stage_model(&export(&dir, "a.glb", b"a")).unwrap();
     store.clear_staged_models().unwrap();

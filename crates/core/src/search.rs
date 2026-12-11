@@ -1,9 +1,9 @@
 use rusqlite::{Connection, OptionalExtension, params};
 use unicode_normalization::UnicodeNormalization;
 
-use crate::model::{PlaceKind, SearchResults};
 use crate::places::{build_place, direct_counts};
 use crate::store::PlaceIndex;
+use crate::types::{PlaceKind, SearchResults};
 use crate::{Result, Store};
 
 const ITEM_LIMIT: i64 = 50;

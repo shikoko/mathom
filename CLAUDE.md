@@ -31,6 +31,14 @@ documents, and renewals and reminders.
 - Don't state what another company's service costs, like "≈ 1¢ a photo":
   prices change. Say who bills for it and link to their price list.
 
+## Words in the code
+
+- A *scan* is a photo the assistant reads into the Inbox: `scans.rs`, `Scan`,
+  `src/lib/assistant`. A 3D scan of a piece or a room, made with a phone app,
+  is a *model*: `models.rs`, `PlaceModel`, `src/lib/models`. The screens say
+  "scan" for both, as people do; names and comments in the code keep them
+  apart.
+
 ## Keeping files small
 
 - A code file has at most 400 lines, and a Svelte component at most 500.

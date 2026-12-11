@@ -32,7 +32,7 @@ fn export(cfg: &Config) -> Result<(), ExportError> {
     Scan::export_all(cfg)?;
     SuggestionInput::export_all(cfg)?;
     scan::Started::export_all(cfg)?;
-    // 3D scans.
+    // 3D models.
     PlaceModel::export_all(cfg)?;
     StagedModel::export_all(cfg)?;
     ModelFacts::export_all(cfg)?;
