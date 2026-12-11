@@ -404,6 +404,8 @@ impl Store {
         };
         self.scrub();
         remove_dir(&self.files_dir().join(item_id))?;
+        // Copies made before updates still hold it unencrypted.
+        crate::backup::forget(self.data_dir())?;
         let index = vault.cache.place_index()?;
         put_record(&vault.cache.conn, &index, &id, &record)?;
         Ok(id)
