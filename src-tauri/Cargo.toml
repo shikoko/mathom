@@ -45,7 +45,7 @@ ts-rs = { workspace = true, features = ["format"] }
 # Turns a Windows Hello signature into the key that opens the vault.
 sha2 = "0.10"
 # The same version Tauri uses, so window handles match.
-windows = { version = "0.62", features = [
+windows = { version = "0.101", features = [
   "Foundation",
   "Security_Credentials",
   "Security_Cryptography",

@@ -18,7 +18,7 @@ tauri-plugin-dialog = "2"
 # Deleting the library also deletes the AI providers' keys MATHOM saved in Credential
 # Manager, and its Windows Hello key for the vault: the same versions the app uses.
 keyring = { version = "3", features = ["windows-native"] }
-windows = { version = "0.62", features = ["Foundation", "Security_Credentials", "Win32_System_WinRT"] }
+windows = { version = "0.101", features = ["Foundation", "Security_Credentials", "Win32_System_WinRT"] }
 # Where MATHOM is installed already, from its uninstall entry.
 windows-registry = "0.6"
 
