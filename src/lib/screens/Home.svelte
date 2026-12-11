@@ -46,9 +46,12 @@
     zoneFits,
   } from "../plan";
   import { newZone } from "../editor/newZone";
+  import FloorMode from "../editor/FloorMode.svelte";
+  import StraightenStrip from "../editor/StraightenStrip.svelte";
+  import ToolRail, { SHAPE_WORDS } from "../editor/ToolRail.svelte";
   import { boxAround, isSimple, SHAPES, shapeIn, translate, withoutFolds, type ShapeKind } from "../shape";
   import { mergeEdits, pinEdit, reshapeEdits, showEdits, toLevelEdits } from "../planEdits";
-  import { ariaShortcut, cap, keyName, modHeld, shortcut } from "../platform";
+  import { ariaShortcut, cap, keyName, modHeld } from "../platform";
   import { paths } from "../router.svelte";
   import { WIDGETS, type WidgetKind } from "../widgets";
   import ByRoom from "../widgets/ByRoom.svelte";
@@ -83,6 +86,11 @@
   /** Floor mode: dragging over the plan adds floor to the picked room or zone, or takes it away. */
   let painting = $state(false);
   let erasing = $state(false);
+  /** The room or zone whose walls Straighten is previewing, and the outline it would get. */
+  let straightening = $state<string | null>(null);
+  let ghost = $state<Point[] | null>(null);
+  let rail = $state<ReturnType<typeof ToolRail>>();
+  let straightenStrip = $state<ReturnType<typeof StraightenStrip>>();
   let newRoom = $state("");
   /** The level being renamed on the level stack, if any ("" for a home's unsaved ground floor). */
   let renamingLevel = $state<string | null>(null);
@@ -104,9 +112,9 @@
   });
 
   // Editing the plan and arranging are left like a screen: by the close
-  // button in the top bar, as well as Done and Escape.
+  // button in the top bar (Done, for the plan) and Escape.
   $effect(() => {
-    if (editing) return app.offerClose("Stop editing the plan", stopEditing);
+    if (editing) return app.offerClose("Stop editing the plan", stopEditing, "Done");
     if (board.arranging) return app.offerClose("Stop arranging", () => (board.arranging = false));
   });
 
@@ -144,25 +152,17 @@
   );
   /** The room it is, or is in: where Add zone puts a zone. */
   const pickedRoom = $derived(picked?.kind === "zone" ? (places.find((p) => p.id === picked.parentId) ?? null) : picked);
-  // Floor mode is for the room picked; with none, it ends.
+  // Floor mode and Straighten are for the room picked; with none, or another, they end.
   $effect(() => {
     if (!picked) painting = erasing = false;
+    if (straightening && straightening !== picked?.id) straightening = null;
   });
 
-  /** The shapes a room can start from, in words and as a little outline on a 16-unit square. */
-  const SHAPE_WORDS: Record<ShapeKind, { name: string; a: string; icon: string }> = {
-    rect: { name: "Rectangle", a: "a rectangle", icon: "2,4 14,4 14,12 2,12" },
-    l: { name: "L shape", a: "an L", icon: "2,3 8,3 8,8 14,8 14,13 2,13" },
-    t: { name: "T shape", a: "a T", icon: "2,3 14,3 14,8 10,8 10,13 6,13 6,8 2,8" },
-    u: { name: "U shape", a: "a U", icon: "2,3 6,3 6,8 10,8 10,3 14,3 14,13 2,13" },
-    s: { name: "S shape", a: "an S", icon: "6,3 14,3 14,8 10,8 10,13 2,13 2,8 6,8" },
-    plus: { name: "Cross", a: "a cross", icon: "6,2 10,2 10,6 14,6 14,10 10,10 10,14 6,14 6,10 2,10 2,6 6,6" },
-  };
-
+  const pickedCorners = $derived(picked?.rect ? cornersOf({ rect: picked.rect, outline: picked.outline ?? null }) : []);
   /** Which of the shapes the picked room is, as it was made, if it still is one. */
   const pickedShape = $derived.by(() => {
     if (!picked?.rect) return null;
-    const corners = cornersOf({ rect: picked.rect, outline: picked.outline ?? null });
+    const corners = pickedCorners;
     const key = (p: Point) => `${p.x},${p.y}`;
     const has = new Set(corners.map(key));
     return (
@@ -173,14 +173,29 @@
     );
   });
 
-  /** Starts adding floor, or taking it away; the same again ends floor mode. */
+  /** Starts growing the floor, or trimming it; the same again ends floor mode. */
   function brush(erase: boolean) {
     painting = !(painting && erasing === erase);
     erasing = erase;
+    straightening = null;
   }
 
-  /** The height of floor mode's legend over the plan, which the plan keeps clear of. */
-  let floorBar = $state(0);
+  /** Shows what straightening the picked room's walls would do, or stops showing it. */
+  function straighten() {
+    straightening = picked && straightening !== picked.id ? picked.id : null;
+    painting = false;
+  }
+
+  function straightenTo(corners: Point[]) {
+    if (!picked || !house) return;
+    const why = house.reshapeTo(picked.id, corners);
+    if (why) return app.toast(`Can't straighten ${picked.name}. ${why}.`);
+    straightening = null;
+    corner = null;
+  }
+
+  /** The height of the strip over the plan (floor mode's, or Straighten's), which the plan keeps clear of. */
+  let stripHeight = $state(0);
   /** What dragging does in floor mode, for the legend on the plan. */
   const floorHow = $derived.by(() => {
     if (!picked) return "";
@@ -716,12 +731,13 @@
       if (rooms.length > 0) startRoom();
     } else if (key === "z" && !mod && !event.shiftKey && pickedRoom) {
       void addZone();
-    } else if (key === "f" && !mod && !event.shiftKey && picked) {
-      if (painting) painting = false;
-      else brush(false);
-    } else if (key === "x" && !mod && !event.shiftKey && painting) {
-      erasing = !erasing;
-    } else if (key === "Enter" && mod) stopEditing();
+    } else if ((key === "f" || key === "x") && !mod && !event.shiftKey && picked) {
+      brush(key === "x");
+    } else if (key === "s" && !mod && !event.shiftKey && picked) straighten();
+    else if (key === "r" && !mod && !event.shiftKey && picked) rail?.openShapes();
+    else if (key === "a" && !mod && !event.shiftKey) freeCorners = !freeCorners;
+    else if (key === "Enter" && !mod && straightening && !onControl) straightenStrip?.apply();
+    else if (key === "Enter" && mod) stopEditing();
     else if ((key === "Enter" || key === "F2") && !mod && picked && !onControl) {
       nameField?.focus();
       nameField?.select();
@@ -741,7 +757,9 @@
     } else if (board.arranging) {
       board.arranging = false;
     } else if (editing) {
-      if (painting) painting = false;
+      if (rail?.stepBack()) return;
+      if (straightening) straightening = null;
+      else if (painting) painting = false;
       else if (picked?.kind === "zone") selected = picked.parentId;
       else if (selected) selected = null;
       else stopEditing();
@@ -814,50 +832,6 @@
               >
                 <Icon name="trash" />
               </button>
-              <!-- An open-plan room is split into zones, like its kitchen and living area. -->
-              <button class="btn" title="Add a zone to {pickedRoom?.name} (Z)" aria-keyshortcuts="Z" onclick={addZone}>
-                <Icon name="plus" />Add zone
-              </button>
-            </div>
-            <!-- Shapes to start from, then corners free or square, and floor painted on and off. -->
-            <div class="group shapes" role="group" aria-label="Shape of {picked.name}">
-              {#each SHAPES as kind (kind)}
-                <button
-                  class="btn icon shape"
-                  class:on={pickedShape === kind}
-                  title="Make {picked.name} {SHAPE_WORDS[kind].a}"
-                  aria-label={SHAPE_WORDS[kind].name}
-                  aria-pressed={pickedShape === kind}
-                  onclick={() => reshapeAs(kind)}
-                >
-                  <svg viewBox="0 0 16 16" aria-hidden="true"><polygon points={SHAPE_WORDS[kind].icon} /></svg>
-                </button>
-              {/each}
-              <span class="split" aria-hidden="true"></span>
-              <button
-                class="btn toggle"
-                class:on={freeCorners}
-                aria-pressed={freeCorners}
-                title="Move a corner on its own, at any angle (or hold {keyName('alt')} while dragging one)"
-                onclick={() => (freeCorners = !freeCorners)}>Free corners</button
-              >
-              <!-- Floor mode: a brush that adds floor, or takes it away. -->
-              <button
-                class="btn toggle"
-                class:on={painting && !erasing}
-                aria-pressed={painting && !erasing}
-                aria-keyshortcuts="F"
-                title="Add floor to {picked.name} by dragging over the plan (F)"
-                onclick={() => brush(false)}>Add floor</button
-              >
-              <button
-                class="btn toggle"
-                class:on={painting && erasing}
-                aria-pressed={painting && erasing}
-                class:removing={painting && erasing}
-                title="Take floor away from {picked.name} by dragging over it"
-                onclick={() => brush(true)}>Remove floor</button
-              >
             </div>
           {/key}
         {:else if level && !addingRoom}
@@ -877,31 +851,24 @@
           {/key}
         {/if}
 
-        <!-- Done stays quiet: the accent is for adding a room, on the spare tile. -->
-        <button
-          class="btn done"
-          onclick={stopEditing}
-          title="Done ({shortcut(['esc'])})"
-          aria-keyshortcuts={ariaShortcut(["mod", "enter"])}>Done</button
-        >
       </div>
       <div class="hints">
         <p class="hint">
           {#if painting && picked}
-            Click another room to change its floor instead. Done on the plan, or {keyName("esc")}, ends floor mode.
+            Click another room to change its floor instead. {keyName("esc")} ends floor mode.
           {:else}
             Drag a room to move it, and a wall or corner to resize it; hold {keyName("alt")} to move a corner on its own, at
-            any angle. Pick a room for shapes to start from, or Add floor and Remove floor to draw it square by square.
-            Double-click a wall to add a corner. Click a picked room again to pick its zones.
+            any angle. The tools on the right give a picked room a shape, straighten its walls, or grow and trim it square by
+            square. Double-click a wall to add a corner. Click a picked room again to pick its zones.
           {/if}
         </p>
         <p class="keys mono" aria-label="Keyboard shortcuts">
           <span><kbd>N</kbd> new room</span>
-          {#if pickedRoom && corner === null && !painting}<span><kbd>Z</kbd> new zone</span>{/if}
-          {#if picked && !painting}<span><kbd>F</kbd> add floor</span>{/if}
-          {#if painting}
-            <span><kbd>{cap("alt")}</kbd> hold to {erasing ? "add" : "remove"}</span>
-            <span><kbd>X</kbd> {erasing ? "add" : "remove"} floor</span>
+          {#if straightening}
+            <span><kbd>{cap("enter")}</kbd> straighten</span>
+          {:else if painting}
+            <span><kbd>{cap("alt")}</kbd> hold to {erasing ? "grow" : "trim"}</span>
+            <span><kbd>{erasing ? "F" : "X"}</kbd> {erasing ? "grow" : "trim"}</span>
           {:else if picked && corner !== null}
             <span><kbd>←↑→↓</kbd> move corner</span>
             <span><kbd>{cap("alt")}</kbd><kbd>←↑→↓</kbd> {freeCorners ? "keep square" : "on its own"}</span>
@@ -917,7 +884,9 @@
           {#if levels.length > 1}<span><kbd>{cap("pageup")}</kbd><kbd>{cap("pagedown")}</kbd> level</span>{/if}
           <span
             ><kbd>{cap("esc")}</kbd>
-            {painting
+            {straightening
+              ? "cancel"
+              : painting
               ? "end floor mode"
               : picked && corner !== null
                 ? "let go"
@@ -997,7 +966,8 @@
             {freeCorners}
             {painting}
             {erasing}
-            clearTop={editing && painting && picked ? floorBar + 20 : 0}
+            clearTop={editing && picked && (painting || straightening) ? stripHeight + 20 : 0}
+            ghost={straightening ? ghost : null}
           />
           {#if editing && rooms.length === 0}
             <form class="first-room" onsubmit={(e) => (e.preventDefault(), addRoom())}>
@@ -1027,26 +997,35 @@
     {/key}
     {/if}
 
-    {#if editing && painting && picked}
-      <!-- Floor mode, said where the eye is: what dragging does, the brush's colours, and the way out. -->
-      <div class="floor-mode" role="region" aria-label="Floor mode for {picked.name}" bind:offsetHeight={floorBar}>
-        <div class="switch" role="group" aria-label="Brush">
-          <button class:on={!erasing} aria-pressed={!erasing} onclick={() => (erasing = false)}>Add floor</button>
-          <button class:on={erasing} aria-pressed={erasing} onclick={() => (erasing = true)}>Remove floor</button>
-        </div>
-        <p class="how">{floorHow}</p>
-        <button class="btn end" onclick={() => (painting = false)} title="End floor mode ({shortcut(['esc'])})">Done</button>
-        <ul class="legend mono" aria-label="What the brush's colours mean">
-          {#each [["add", "adds"], ["remove", "removes"], ["cant", "can't, says why"]] as [kind, words] (kind)}
-            <li>
-              <svg class="swatch {kind}-brush" viewBox="0 0 12 12" aria-hidden="true">
-                <rect x="1.5" y="1.5" width="9" height="9" stroke-dasharray="0 3" />
-              </svg>{words}
-            </li>
-          {/each}
-          <li><kbd>{cap("alt")}</kbd>hold to swap</li>
-        </ul>
-      </div>
+    {#if editing && picked && painting}
+      <FloorMode name={picked.name} how={floorHow} {erasing} onerase={(erase) => (erasing = erase)} onend={() => (painting = false)} bind:height={stripHeight} />
+    {:else if editing && picked && straightening}
+      <StraightenStrip
+        bind:this={straightenStrip}
+        name={picked.name}
+        corners={pickedCorners}
+        bind:preview={ghost}
+        onapply={straightenTo}
+        oncancel={() => (straightening = null)}
+        bind:height={stripHeight}
+      />
+    {/if}
+    {#if editing && rooms.length > 0}
+      <ToolRail
+        bind:this={rail}
+        name={picked?.name ?? null}
+        zoneRoom={pickedRoom?.name ?? null}
+        shape={pickedShape}
+        {freeCorners}
+        straightening={!!straightening}
+        {painting}
+        {erasing}
+        onshape={reshapeAs}
+        oncorners={() => (freeCorners = !freeCorners)}
+        onstraighten={straighten}
+        onbrush={brush}
+        onzone={addZone}
+      />
     {/if}
 
     {#if levels.length && !editing}
@@ -1226,6 +1205,15 @@
 
   .with-levels .level-view {
     left: var(--levels-width);
+  }
+
+  /* The editor's tools go down the right edge, and the plan keeps clear of them. */
+  .editing .stage {
+    --rail-width: 72px;
+  }
+
+  .editing .level-view {
+    right: var(--rail-width);
   }
 
   .corner {
@@ -1437,168 +1425,6 @@
     width: 36px;
     padding: 0;
     justify-content: center;
-  }
-
-  /* The shapes: little outlines, the one the room is lit. */
-  .shapes {
-    gap: 2px;
-  }
-
-  .shape svg {
-    width: 16px;
-    height: 16px;
-    fill: var(--faint);
-  }
-
-  .shape:hover svg {
-    fill: var(--text);
-  }
-
-  .btn.on svg {
-    fill: var(--accent);
-  }
-
-  .btn.toggle.on {
-    background: var(--surface-3);
-    color: var(--accent);
-  }
-
-  /* Red, like the brush that takes floor away. */
-  .btn.toggle.on.removing {
-    color: var(--danger);
-  }
-
-  .shapes .split {
-    width: 10px;
-  }
-
-  .shapes .toggle {
-    margin-left: 2px;
-  }
-
-  .done {
-    margin-left: auto;
-  }
-
-  /* Floor mode's legend, across the top of the plan, which keeps clear of
-     it: the brush, what dragging does, its colours (the same dotted squares
-     as the brush), and Done. */
-  .floor-mode {
-    position: absolute;
-    z-index: 3;
-    top: 12px;
-    left: calc(var(--levels-width) + 12px);
-    right: 12px;
-    max-width: 880px;
-    margin: 0 auto;
-    padding: 10px 10px 10px 12px;
-    display: grid;
-    grid-template-columns: auto 1fr auto;
-    align-items: start;
-    gap: 8px 16px;
-    border-radius: var(--radius);
-    background: var(--surface-2);
-    animation: floor-mode-in 0.2s ease-out;
-  }
-
-  @keyframes floor-mode-in {
-    from {
-      opacity: 0;
-      translate: 0 -6px;
-    }
-  }
-
-  .floor-mode .switch {
-    grid-row: span 2;
-  }
-
-  .floor-mode .end {
-    grid-column: 3;
-    grid-row: 1 / span 2;
-    background: var(--surface-3);
-  }
-
-  .floor-mode .switch {
-    display: flex;
-    gap: 2px;
-    padding: 2px;
-    border-radius: var(--radius);
-    background: var(--surface-1);
-  }
-
-  .floor-mode .switch button {
-    height: 28px;
-    padding: 0 10px;
-    border: 0;
-    border-radius: var(--radius-s);
-    background: none;
-    color: var(--muted);
-    font-size: 13px;
-    font-weight: 500;
-  }
-
-  .floor-mode .switch button:hover {
-    color: var(--text);
-  }
-
-  .floor-mode .switch button.on {
-    background: var(--surface-3);
-    color: var(--accent);
-  }
-
-  .floor-mode .switch button.on:last-child {
-    color: var(--danger);
-  }
-
-  .floor-mode .how {
-    padding-top: 5px;
-    font-size: 13px;
-    line-height: 1.45;
-    color: var(--text-2);
-  }
-
-  .floor-mode .legend {
-    grid-column: 2;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px 14px;
-    font-size: 11px;
-    color: var(--faint);
-  }
-
-  .floor-mode .legend li {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-  }
-
-  .swatch {
-    width: 12px;
-    height: 12px;
-  }
-
-  .swatch rect {
-    stroke-width: 1.5;
-    stroke-linecap: round;
-    fill-opacity: 0.2;
-  }
-
-  .swatch.add-brush rect {
-    fill: var(--accent);
-    stroke: var(--accent);
-  }
-
-  .swatch.remove-brush rect {
-    fill: var(--danger);
-    stroke: var(--danger);
-  }
-
-  .swatch.cant-brush rect {
-    fill: var(--muted);
-    stroke: var(--muted);
   }
 
   .hint {

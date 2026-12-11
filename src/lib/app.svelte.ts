@@ -8,6 +8,8 @@ export interface Closer {
   /** What closing does, like "Close settings". */
   label: string;
   close: () => void;
+  /** A word for the button when closing finishes something, like "Done", shown with a tick. */
+  done?: string;
 }
 
 export interface Toast {
@@ -52,8 +54,8 @@ class AppState {
    * mode you leave when you're done with it. The returned function takes it
    * away again, unless something else has offered one since.
    */
-  offerClose(label: string, close: () => void): () => void {
-    const closer = { label, close };
+  offerClose(label: string, close: () => void, done?: string): () => void {
+    const closer = { label, close, done };
     this.closer = closer;
     return () => {
       if (this.closer === closer) this.closer = null;

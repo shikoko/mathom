@@ -83,7 +83,8 @@
     warning,
     zonesOf as zonesIn,
   } from "../editor/drag";
-  import { BRUSH, CELL, HOLE, brushAt, brushWhy as paintWhy, paintTo, stamp } from "../editor/paint";
+  import { CELL, HOLE, brushAt, brushWhy as paintWhy, paintTo, stamp } from "../editor/paint";
+  import PlanOverlay from "../editor/PlanOverlay.svelte";
   import {
     addCorner,
     cellsOf,
@@ -155,6 +156,8 @@
     erasing?: boolean;
     /** Pixels along the top of the stage kept clear of the plan, for something laid over it. */
     clearTop?: number;
+    /** An outline shown over the plan, like the one Straighten would give the selected room. */
+    ghost?: Point[] | null;
     /**
      * A spot to point out, like where an item is kept: once the camera has
      * landed, crosshairs run through it along the plan, it pings, and its
@@ -187,6 +190,7 @@
     painting = false,
     clearTop = 0,
     erasing = false,
+    ghost = null,
     locate = null,
   }: Props = $props();
 
@@ -1567,28 +1571,8 @@
       {/each}
     {/if}
 
-    {#if brushing && brush}
-      <!-- The brush: the squares a press would add or take away, over the names so they never hide it. -->
-      <svg class="brush-layer" viewBox="{box.x} {box.y} {box.w} {box.h}" aria-hidden="true">
-        <g class="brush" class:erase={brush.erase} class:cant={!!brushWhy} transform={view.matrix(0)}>
-          <rect
-            x={brush.at.x}
-            y={brush.at.y}
-            width={BRUSH}
-            height={BRUSH}
-            stroke-width={2 * unit}
-            stroke-dasharray="0 {5 * unit}"
-          />
-        </g>
-      </svg>
-    {/if}
-    {#if brushing && brush && brushWhy}
-      <!-- Why the brush can't add or take floor where it is: under it, or over it near the bottom. -->
-      {@const below = screen(brush.at.x + BRUSH / 2, brush.at.y + BRUSH)}
-      {@const above = screen(brush.at.x + BRUSH / 2, brush.at.y)}
-      <span class="brush-why" style:left="{below.left}px" style:top="{below.top + 40 > height ? above.top - 32 : below.top + 8}px"
-        >{brushWhy}</span
-      >
+    {#if editing}
+      <PlanOverlay {box} matrix={view.matrix(0)} {unit} {height} {screen} brush={brushing ? brush : null} why={brushWhy} {ghost} />
     {/if}
 
     {#each callouts ? [] : visibleLabels as room (room.id)}
@@ -1770,44 +1754,6 @@
 </div>
 
 <style>
-  /* The brush is dotted round, like the guides: the accent paints, red takes away. */
-  .brush rect {
-    fill: var(--accent);
-    fill-opacity: 0.16;
-    stroke: var(--accent);
-    stroke-linecap: round;
-    pointer-events: none;
-  }
-  .brush.erase rect {
-    fill: var(--danger);
-    stroke: var(--danger);
-  }
-  /* Grey where it can't do anything, with why under it. */
-  .brush.cant rect {
-    fill: var(--muted);
-    fill-opacity: 0.3;
-    stroke: var(--muted);
-  }
-  .brush-layer {
-    z-index: 4;
-    pointer-events: none;
-  }
-  .brush-why {
-    position: absolute;
-    z-index: 5;
-    transform: translateX(-50%);
-    height: 24px;
-    padding: 0 8px;
-    display: flex;
-    align-items: center;
-    border-radius: var(--radius-s);
-    background: var(--surface-3);
-    color: var(--text-strong);
-    font-size: 12px;
-    font-weight: 500;
-    white-space: nowrap;
-    pointer-events: none;
-  }
   .house {
     position: relative;
     width: 100%;
