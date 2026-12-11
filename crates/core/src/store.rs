@@ -6,7 +6,7 @@ use chrono::{SecondsFormat, Utc};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 
 use crate::model::{Crumb, PlaceKind, Point, Rect};
-use crate::{Error, Result, db};
+use crate::{Error, Result, backup, db};
 
 pub(crate) const DB_FILE: &str = "mathom.db";
 pub(crate) const FILES_DIR: &str = "files";
@@ -21,12 +21,17 @@ pub struct Store {
 
 impl Store {
     /// Opens the library in `data_dir`, creating it and bringing the schema up
-    /// to date if needed. A fresh library starts with one empty home.
+    /// to date if needed. A library made by an older MATHOM is copied into
+    /// the backups folder first. A fresh library starts with one empty home.
     pub fn open(data_dir: impl AsRef<Path>) -> Result<Self> {
         let data_dir = data_dir.as_ref().to_path_buf();
         fs::create_dir_all(data_dir.join(FILES_DIR))?;
         let mut conn = Connection::open(data_dir.join(DB_FILE))?;
         db::configure(&conn)?;
+        let version = db::version(&conn)?;
+        if db::is_older(version) {
+            backup::before_update(&conn, &data_dir, version)?;
+        }
         db::migrate(&mut conn)?;
         let store = Store { conn, data_dir };
         store.ensure_home()?;

@@ -28,11 +28,22 @@ pub fn configure(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// How many of the schema changes have run on this database: 0 for a new one.
+pub fn version(conn: &Connection) -> Result<usize> {
+    let applied: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    Ok(usize::try_from(applied).unwrap_or(0))
+}
+
+/// Whether a library at `version` is one made by an older MATHOM, which
+/// opening will update.
+pub fn is_older(version: usize) -> bool {
+    version > 0 && version < MIGRATIONS.len()
+}
+
 /// Checks that a library opened read-only is at the version this build
 /// knows, since it can't be brought up to date without writing to it.
 pub fn check_version(conn: &Connection) -> Result<()> {
-    let applied: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
-    match usize::try_from(applied).unwrap_or(0) {
+    match version(conn)? {
         n if n > MIGRATIONS.len() => Err(Error::TooNew),
         n if n < MIGRATIONS.len() => Err(Error::TooOld),
         _ => Ok(()),
@@ -40,8 +51,7 @@ pub fn check_version(conn: &Connection) -> Result<()> {
 }
 
 pub fn migrate(conn: &mut Connection) -> Result<()> {
-    let applied: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
-    let applied = usize::try_from(applied).unwrap_or(0);
+    let applied = version(conn)?;
     if applied > MIGRATIONS.len() {
         return Err(Error::TooNew);
     }

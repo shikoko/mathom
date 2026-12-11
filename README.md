@@ -140,6 +140,11 @@ One folder holds `mathom.db` and a `files/` folder with every photo and file:
 | macOS   | `~/Library/Application Support/io.github.shikoko.mathom` |
 | Linux   | `~/.local/share/io.github.shikoko.mathom`                |
 
+Before MATHOM updates a library made by an older version, it saves a copy of
+`mathom.db` in a `backups/` folder beside it, and keeps the newest three. To
+undo an update, close MATHOM and put a copy back as `mathom.db`. Moving an item
+into the vault deletes these copies, since they'd still hold it unencrypted.
+
 To back it up today, copy that folder while MATHOM is closed. The library isn't
 encrypted yet, so keep it somewhere only you can read; encryption comes with
 backup and sync.

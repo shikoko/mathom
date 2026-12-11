@@ -4,6 +4,7 @@
 //! Everything here is plain Rust with no desktop dependencies, so it can be
 //! tested on its own and reused by other front ends later.
 
+mod backup;
 mod db;
 mod error;
 mod items;
@@ -19,6 +20,7 @@ mod stats;
 mod store;
 mod vault;
 
+pub use backup::BACKUPS_DIR;
 pub use error::{Error, Result};
 pub use model::*;
 pub use models::MODEL_TYPES;
