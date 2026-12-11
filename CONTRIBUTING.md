@@ -224,6 +224,7 @@ src-tauri/           Tauri shell: window, commands, permissions, icons
   dmg/               the macOS disk image's background
 src/                 Svelte interface
   lib/api/           typed calls into the core, and the browser stand-in
+  lib/api/bindings/  the Rust types as TypeScript, written by cargo test
   lib/screens/       Home, Items, Item, Add and edit, Search, Places
   lib/components/    the house, the level stack, the dock and friends
   lib/widgets/       Home's widgets, one component each
@@ -239,6 +240,13 @@ The core has no desktop dependencies, so its tests run without a window. The
 browser stand-in (`src/lib/api/mock.ts`, its library in
 `src/lib/api/preview/`) mirrors the core's commands, so a change to a command
 usually needs a matching change there.
+
+The types a command takes and returns are written in Rust once. `cargo test`
+writes each as TypeScript into `src/lib/api/bindings`, with its docs, and fails
+when the files checked in there were out of date (it rewrites them, so running
+it again passes). A new type the interface uses derives `ts_rs::TS` and goes in
+the list in `src-tauri/src/bindings.rs`; `#[ts(...)]` attributes say what serde
+can't, like `#[ts(optional_fields = nullable)]` for fields that can be left out.
 
 A change to the plan that carries other places along, like a room moved with
 its furniture or a zone that takes in what's under it, is worked out in

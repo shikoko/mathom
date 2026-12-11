@@ -1,0 +1,2 @@
+# Written by `cargo test` from the Rust types (src-tauri/src/bindings.rs).
+src/lib/api/bindings/** linguist-generated=true

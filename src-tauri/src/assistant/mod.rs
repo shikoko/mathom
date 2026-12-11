@@ -22,11 +22,15 @@ use serde::{Deserialize, Serialize};
 use tauri::State;
 use tauri::ipc::Channel;
 use tokio::sync::Semaphore;
+use ts_rs::TS;
 
 use keys::Kept;
 
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+/// Where the assistant runs: on this computer through Ollama, or with a
+/// provider.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, TS)]
 #[serde(rename_all = "lowercase")]
+#[ts(rename = "ProviderId")]
 pub enum Provider {
     Ollama,
     Anthropic,
@@ -56,8 +60,9 @@ impl Provider {
 }
 
 /// What's saved in `assistant.json`.
-#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, TS)]
 #[serde(rename_all = "camelCase", default)]
+#[ts(rename = "AssistantSettings")]
 pub struct Settings {
     pub on: bool,
     pub provider: Option<Provider>,
@@ -66,7 +71,8 @@ pub struct Settings {
     pub keys: BTreeMap<Provider, KeyInfo>,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+/// A saved key: enough of it to tell it apart, and where it's kept.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct KeyInfo {
     pub hint: String,
@@ -278,8 +284,9 @@ pub fn forget_key(state: State<'_, Assistant>, provider: Provider) -> Result<Set
     })
 }
 
-#[derive(Serialize, Debug)]
+#[derive(Serialize, Debug, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(rename = "AssistantTest")]
 pub struct Test {
     pub model: String,
     pub millis: u64,

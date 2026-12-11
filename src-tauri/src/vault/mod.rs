@@ -7,6 +7,7 @@
 //! vault lock the library first, always, so they can't deadlock.
 
 mod hello;
+mod status;
 
 use std::fs;
 use std::path::PathBuf;
@@ -15,15 +16,16 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use mathom_core::{
-    AttachmentKind, Error, Item, ItemFilter, ItemInput, ItemSummary, Place, Slot, Store, Unlock,
-    Vault, VaultSettings,
+    AttachmentKind, Error, Item, ItemFilter, ItemInput, ItemSummary, Place, Store, Unlock, Vault,
+    VaultSettings,
 };
-use serde::Serialize;
 use tauri::http::{Request, Response, StatusCode, header};
 use tauri::{AppHandle, Emitter, Manager, State, UriSchemeContext, Wry};
 use tauri_plugin_opener::OpenerExt;
 
 use crate::AppState;
+pub use status::VaultStatus;
+use status::status_of;
 
 type Result<T> = std::result::Result<T, Error>;
 
@@ -36,22 +38,6 @@ const OPENED_DIR: &str = "mathom-vault-open";
 pub struct VaultState {
     open: Mutex<Option<Vault>>,
     last_used: Mutex<Option<Instant>>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct VaultStatus {
-    set_up: bool,
-    open: bool,
-    /// How it can be opened: passphrase, recovery and device.
-    slots: Vec<Slot>,
-    /// What this computer offers besides typing, like Windows Hello.
-    device: Option<&'static str>,
-    settings: VaultSettings,
-    /// While it's open: how many items it holds, and how many records
-    /// couldn't be read.
-    count: Option<i64>,
-    damaged: usize,
 }
 
 fn busy() -> Error {
@@ -99,30 +85,6 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'sta
     tauri::async_runtime::spawn_blocking(f)
         .await
         .map_err(|e| Error::Invalid(format!("Something went wrong: {e}")))?
-}
-
-fn status_of(app: &AppHandle) -> Result<VaultStatus> {
-    let library = app.state::<AppState>();
-    let vault = app.state::<VaultState>();
-    let store = library.0.lock().map_err(|_| busy())?;
-    let open = vault.open.lock().map_err(|_| busy())?;
-    let slots = store.vault_slots()?;
-    Ok(VaultStatus {
-        set_up: !slots.is_empty(),
-        open: open.is_some(),
-        slots,
-        device: hello_available().then_some(hello::NAME),
-        settings: store.vault_settings()?,
-        count: open.as_ref().map(Vault::count).transpose()?,
-        damaged: open.as_ref().map(Vault::damaged).unwrap_or(0),
-    })
-}
-
-/// Whether Windows Hello is set up on this computer. Asked once; it takes a
-/// moment and doesn't change while MATHOM runs.
-fn hello_available() -> bool {
-    static AVAILABLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *AVAILABLE.get_or_init(hello::available)
 }
 
 /// Keeps an opened vault and protects the window while it's open.

@@ -10,6 +10,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 use super::Provider;
 use crate::platform::KEY_STORE;
@@ -26,8 +27,9 @@ const SERVICE: &str = if cfg!(debug_assertions) {
 };
 
 /// Where a key was put.
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, TS)]
 #[serde(rename_all = "lowercase")]
+#[ts(rename = "KeyStore")]
 pub enum Kept {
     /// The system's store: Keychain, Credential Manager or the Secret Service.
     /// Settings saved before it had this name call it "keychain".

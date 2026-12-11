@@ -350,7 +350,7 @@ const copy = (settings: AssistantSettings): AssistantSettings => structuredClone
 /** Renames a place or moves it under another parent, as `updatePlace` does. */
 function changePlace(id: string, changes: PlaceChanges) {
   const row = lib.row(id);
-  if (changes.name !== undefined) {
+  if (changes.name != null) {
     if (!changes.name.trim()) throw "Give the place a name.";
     row.name = changes.name.trim();
   }
@@ -487,20 +487,20 @@ export const mockApi: Api = {
   async createPlace(input) {
     const name = input.name.trim();
     if (!name) throw "Give the place a name.";
-    lib.checkParent(input.kind, input.parentId);
-    const homeId = input.parentId;
-    if (input.kind === "level" && homeId && !lib.hasLevels(homeId)) {
-      const rooms = lib.places.filter((p) => p.parentId === homeId && p.kind === "room");
+    const parentId = input.parentId ?? null;
+    lib.checkParent(input.kind, parentId);
+    if (input.kind === "level" && parentId && !lib.hasLevels(parentId)) {
+      const rooms = lib.places.filter((p) => p.parentId === parentId && p.kind === "room");
       if (rooms.length) {
-        const ground = lib.addPlace(homeId, "level", "Ground floor", [null, null, null, null]);
+        const ground = lib.addPlace(parentId, "level", "Ground floor", [null, null, null, null]);
         lib.row(ground).position = 0;
         for (const room of rooms) room.parentId = ground;
       }
     }
-    const siblings = lib.places.filter((p) => p.parentId === input.parentId);
+    const siblings = lib.places.filter((p) => p.parentId === parentId);
     const position = input.position ?? Math.max(-1, ...siblings.map((p) => p.position)) + 1;
     for (const sibling of siblings) if (sibling.position >= position) sibling.position += 1;
-    const id = lib.addPlace(input.parentId, input.kind, name, [null, null, null, null]);
+    const id = lib.addPlace(parentId, input.kind, name, [null, null, null, null]);
     lib.row(id).position = position;
     return lib.place(id);
   },

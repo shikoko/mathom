@@ -10,6 +10,7 @@ use std::process::ExitCode;
 use mathom_core::Error;
 use serde::Serialize;
 use tauri::State;
+use ts_rs::TS;
 
 use crate::AppState;
 use crate::commands::with;
@@ -57,7 +58,7 @@ pub fn serve() -> ExitCode {
 }
 
 /// What Settings shows about AI apps.
-#[derive(Serialize, Debug)]
+#[derive(Serialize, Debug, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct AiApps {
     /// Whether they may read the library.

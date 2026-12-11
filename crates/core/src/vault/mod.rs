@@ -12,6 +12,7 @@
 //! wipes the key.
 
 mod crypto;
+mod settings;
 
 use std::collections::HashSet;
 use std::fs;
@@ -25,6 +26,7 @@ use zeroize::Zeroizing;
 
 pub use crypto::Secret;
 use crypto::{Cost, recovery};
+pub use settings::VaultSettings;
 
 use crate::items::{
     CleanItem, Source, guess_label, insert_item, remove_dir, stored_name, validate, write_fields,
@@ -45,8 +47,9 @@ const RECORD_VERSION: u32 = 1;
 const MIN_PASSPHRASE: usize = 8;
 
 /// A way to open the vault. Each holds its own wrapped copy of the key.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS)]
 #[serde(rename_all = "lowercase")]
+#[ts(rename = "VaultSlot")]
 pub enum Slot {
     Passphrase,
     Recovery,
@@ -77,25 +80,6 @@ pub enum Unlock<'a> {
     Passphrase(&'a str),
     RecoveryKey(&'a str),
     Device(Secret),
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct VaultSettings {
-    /// Minutes without using the vault before it locks itself.
-    pub lock_after: u32,
-    /// Keeps the window out of screenshots and screen sharing while the vault
-    /// is open, where the system allows it.
-    pub protect_screen: bool,
-}
-
-impl Default for VaultSettings {
-    fn default() -> Self {
-        VaultSettings {
-            lock_after: 5,
-            protect_screen: true,
-        }
-    }
 }
 
 /// What's sealed for each item. Photos and files are listed here and their
@@ -310,53 +294,6 @@ impl Store {
         tx.execute("DELETE FROM vault_keys", [])?;
         tx.commit()?;
         remove_dir(&self.data_dir().join(VAULT_DIR))
-    }
-
-    pub fn vault_settings(&self) -> Result<VaultSettings> {
-        let mut settings = VaultSettings::default();
-        let mut stmt = self.conn.prepare(
-            "SELECT key, value FROM settings WHERE key IN ('vault_lock_after', 'vault_protect_screen')",
-        )?;
-        let rows = stmt
-            .query_map([], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-            })?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        for (key, value) in rows {
-            match key.as_str() {
-                "vault_lock_after" => {
-                    if let Ok(minutes) = value.parse() {
-                        settings.lock_after = minutes;
-                    }
-                }
-                _ => settings.protect_screen = value != "off",
-            }
-        }
-        Ok(settings)
-    }
-
-    pub fn set_vault_settings(&mut self, settings: &VaultSettings) -> Result<()> {
-        if !(1..=60).contains(&settings.lock_after) {
-            return Err(Error::invalid(
-                "The vault locks itself after 1 to 60 minutes.",
-            ));
-        }
-        let tx = self.conn.transaction()?;
-        for (key, value) in [
-            ("vault_lock_after", settings.lock_after.to_string()),
-            (
-                "vault_protect_screen",
-                if settings.protect_screen { "on" } else { "off" }.to_string(),
-            ),
-        ] {
-            tx.execute(
-                "INSERT INTO settings (key, value) VALUES (?1, ?2)
-                 ON CONFLICT (key) DO UPDATE SET value = excluded.value",
-                params![key, value],
-            )?;
-        }
-        tx.commit()?;
-        Ok(())
     }
 
     /// Moves an item, with its photos and files, from the library into the

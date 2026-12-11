@@ -40,8 +40,8 @@ fn url_from(host: Option<&str>) -> String {
     }
 }
 
-#[derive(Serialize, Debug, Default)]
-#[serde(rename_all = "camelCase")]
+#[derive(Serialize, Debug, Default, ts_rs::TS)]
+#[ts(rename = "OllamaStatus")]
 pub struct Status {
     pub running: bool,
     pub version: Option<String>,
@@ -49,8 +49,8 @@ pub struct Status {
     pub models: Vec<Model>,
 }
 
-#[derive(Serialize, Debug, Clone, PartialEq)]
-#[serde(rename_all = "camelCase")]
+#[derive(Serialize, Debug, Clone, PartialEq, ts_rs::TS)]
+#[ts(rename = "OllamaModel")]
 pub struct Model {
     pub name: String,
     /// Bytes on disk.
@@ -59,8 +59,8 @@ pub struct Model {
 }
 
 /// How far a download has got, across all of its parts.
-#[derive(Serialize, Debug, Clone, PartialEq)]
-#[serde(rename_all = "camelCase")]
+#[derive(Serialize, Debug, Clone, PartialEq, ts_rs::TS)]
+#[ts(rename = "DownloadProgress")]
 pub struct Progress {
     pub status: String,
     pub completed: u64,

@@ -1,0 +1,6 @@
+# For the TypeScript types the interface gets from the Rust ones, which
+# `cargo test` writes (src-tauri/src/bindings.rs).
+[env]
+TS_RS_EXPORT_DIR = { value = "src/lib/api/bindings", relative = true }
+# IDs, counts and sizes fit in a JavaScript number, and JSON sends them as one.
+TS_RS_LARGE_INT = "number"

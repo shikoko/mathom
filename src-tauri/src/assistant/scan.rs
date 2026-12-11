@@ -10,6 +10,7 @@ use base64::engine::general_purpose::STANDARD;
 use mathom_core::{Error, Found, Scan, SuggestionInput, picture};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
+use ts_rs::TS;
 
 use super::reading::{Ask, BoxOrder, EDGE};
 use super::{Assistant, Provider, ollama, providers};
@@ -19,8 +20,9 @@ use crate::commands::with;
 /// What the UI is told when a scan finishes or fails.
 pub const CHANGED: &str = "scans-changed";
 
-#[derive(Serialize)]
+#[derive(Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(rename = "ScansStarted")]
 pub struct Started {
     pub scans: Vec<Scan>,
     /// Files that couldn't be scanned, and why.
