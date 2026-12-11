@@ -88,6 +88,8 @@
   let stage = $state.raw<HouseStage | null>(null);
   let anchors = $state.raw<Map<string, Anchor3D>>(new Map());
   let settled = $state(true);
+  /** The house is being turned by hand. */
+  let turning = $state(false);
   let hot = $state<string | null>(null);
   let hotPart = $state<string | null>(null);
   /** The piece under the pointer in the set. */
@@ -132,11 +134,25 @@
         ),
   );
 
-  // The columns are laid out where the camera comes to rest; while it moves
-  // the names are put away.
+  // While Home is still laying itself out (as it opens, or as the window or
+  // a panel changes size), the names wait: they come once it has held still.
+  let steady = $state(false);
+  $effect(() => {
+    void [width, height, open, railWidth];
+    steady = false;
+    const timer = setTimeout(() => (steady = true), 250);
+    return () => clearTimeout(timer);
+  });
+
+  /** The names are out: the house is at rest, or being turned by hand (they stay and their lines follow). */
+  const visible = $derived(steady && (settled || turning));
+
+  // The columns are laid out where the camera comes to rest, and held while
+  // the house is turned by hand; while the camera moves on its own, the
+  // names are put away.
   let spots = $state.raw<Map<string, RailSpot>>(new Map());
   $effect(() => {
-    if (!settled || width === 0 || railWidth === 0) return;
+    if (!steady || !settled || width === 0 || railWidth === 0) return;
     const seen = list.flatMap((c) => {
       const a = anchors.get(c.key);
       return a?.seen ? [{ id: c.key, x: a.x, y: a.y }] : [];
@@ -144,11 +160,21 @@
     spots = layoutRails(seen, { w: open, h: height }, open / 2, railWidth, !!focus);
   });
 
-  // A name that moves to another row glides there.
+  // A name that moves to another row while it's out glides there; names
+  // coming back out start in their rows.
   const railY = new Tween<Record<string, number>>({}, { duration: 450, easing: cubicInOut });
+  let away = true;
+  $effect(() => {
+    if (!visible) away = true;
+  });
   $effect(() => {
     const next = Object.fromEntries([...spots].map(([id, at]) => [id, at.y]));
     untrack(() => {
+      if (away) {
+        away = false;
+        void railY.set(next, { duration: 0 });
+        return;
+      }
       const now = railY.current;
       void railY.set(Object.fromEntries(Object.keys(next).map((id) => [id, now[id] ?? next[id]])), { duration: 0 });
       railY.target = next;
@@ -178,6 +204,7 @@
         made.onframe = (frame) => {
           anchors = frame.anchors;
           settled = frame.settled;
+          turning = frame.turning;
         };
         made.onscanfail = (id) => onscanfail?.(id);
         canvas.addEventListener("webglcontextlost", onfail);
@@ -383,10 +410,23 @@
     }}
   ></canvas>
 
+  <!-- Every name measured out of sight, so the rails are as wide as they
+       need to be before any name comes out. -->
+  <div class="measure" aria-hidden="true">
+    {#each list as c (c.key)}
+      <span
+        class="callout coded"
+        class:lit={c.lit}
+        bind:offsetWidth={null, (w) => w && measuredWidths[c.key] !== w && (measuredWidths[c.key] = w)}
+        >{#if c.kind === "room"}<span class="code">{c.code}</span>{:else}{@render mark(c.kind)}{/if}<span class="label">{c.name}</span></span
+      >
+    {/each}
+  </div>
+
   {#if railWidth > 0}
     <svg class="leaders" aria-hidden="true">
       {#each rails as c (c.key)}
-        <g class="leader" class:shown={settled} class:lit={c.lit} class:hot={hot === c.key || hotPart === c.key} style:--turn={c.turn}>
+        <g class="leader" class:shown={visible} class:lit={c.lit} class:hot={hot === c.key || hotPart === c.key} style:--turn={c.turn}>
           <polyline points={c.line} pathLength="1" />
           <!-- Each kind its own mark, the same as the one by its name. -->
           {#if c.kind === "zone"}
@@ -408,13 +448,12 @@
           class:left={c.side < 0}
           class:lit={c.lit}
           class:hot={hot === c.key || pointed === c.key}
-          class:shown={settled}
+          class:shown={visible}
           style:left="{c.x + c.side * RAIL_GAP}px"
           style:top="{c.y}px"
           style:max-width="{railMost - RAIL_EDGE - RAIL_GAP}px"
           style:--turn={c.turn}
           aria-pressed={c.lit}
-          bind:offsetWidth={null, (w) => w && measuredWidths[c.key] !== w && (measuredWidths[c.key] = w)}
           onpointerenter={() => ((hot = c.key), c.lit && nameOver(c.key))}
           onpointerleave={() => ((hot = null), c.lit && nameOver(null))}
           onfocus={() => ((hot = c.key), c.lit && nameOver(c.key))}
@@ -426,13 +465,12 @@
           class="callout coded"
           class:left={c.side < 0}
           class:hot={hotPart === c.key}
-          class:shown={settled}
+          class:shown={visible}
           href={hrefs[c.key]}
           style:left="{c.x + c.side * RAIL_GAP}px"
           style:top="{c.y}px"
           style:max-width="{railMost - RAIL_EDGE - RAIL_GAP}px"
           style:--turn={c.turn}
-          bind:offsetWidth={null, (w) => w && measuredWidths[c.key] !== w && (measuredWidths[c.key] = w)}
           onpointerenter={() => ((hotPart = c.key), nameOver(c.key))}
           onpointerleave={() => ((hotPart = null), nameOver(null))}
           onfocus={() => ((hotPart = c.key), nameOver(c.key))}
@@ -443,13 +481,12 @@
           class="callout coded"
           class:left={c.side < 0}
           class:hot={hotPart === c.key}
-          class:shown={settled}
+          class:shown={visible}
           style:left="{c.x + c.side * RAIL_GAP}px"
           style:top="{c.y}px"
           style:max-width="{railMost - RAIL_EDGE - RAIL_GAP}px"
           style:--turn={c.turn}
-          aria-hidden={!settled}
-          bind:offsetWidth={null, (w) => w && measuredWidths[c.key] !== w && (measuredWidths[c.key] = w)}
+          aria-hidden={!visible}
           onpointerenter={() => ((hotPart = c.key), c.kind === "piece" && nameOver(c.key))}
           onpointerleave={() => ((hotPart = null), c.kind === "piece" && nameOver(null))}
           >{@render mark(c.kind)}<span class="label">{c.name}</span></span
@@ -511,6 +548,20 @@
 
   canvas:active {
     cursor: grabbing;
+  }
+
+  .measure {
+    position: absolute;
+    top: 0;
+    left: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+
+  .measure .callout {
+    width: max-content;
+    clip-path: none;
+    transform: none;
   }
 
   .leaders {

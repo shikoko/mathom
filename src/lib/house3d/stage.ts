@@ -121,6 +121,8 @@ export interface Frame3D {
   settled: boolean;
   /** A room is open as a set, or opening. */
   open: boolean;
+  /** The house is being turned by hand, from afar: names stay put and their lines follow. */
+  turning: boolean;
 }
 
 /** Floor to floor, floor thickness and wall height, in plan units. */
@@ -1549,8 +1551,9 @@ export class HouseStage {
         this.spread();
       }
       this.vs = v * 0.5;
-      this.invalidate();
     }
+    // A frame to say the hand has let go.
+    this.invalidate();
     return true;
   }
 
@@ -1581,9 +1584,15 @@ export class HouseStage {
     let moving = false;
 
     // The pose: into the set, round it, back out to the house's turn, or with the house.
-    if (!this.drag) {
-      if (this.open && this.side) moving = this.spring({ spin: this.side.spin, tilt: SET.tilt }, dt) || moving;
-      else if (this.returning) {
+    if (this.open) {
+      // In a set the hand moves the camera itself (move()); let go, it settles on a side.
+      if (this.side && !this.drag) moving = this.spring({ spin: this.side.spin, tilt: SET.tilt }, dt) || moving;
+    } else if (this.drag) {
+      // Turning the house by hand: the camera goes with the hand, straight away.
+      this.returning = false;
+      this.pose = { ...this.orbit };
+    } else {
+      if (this.returning) {
         const goal = { spin: this.pose.spin + wrap(this.orbit.spin - this.pose.spin), tilt: this.orbit.tilt };
         moving = this.spring(goal, dt) || moving;
         if (!moving) {
@@ -1640,7 +1649,12 @@ export class HouseStage {
 
     this.place();
     this.renderer.render(this.scene, this.camera);
-    this.onframe?.({ anchors: this.anchors(), settled: !camMoving && !this.drag, open: this.open });
+    this.onframe?.({
+      anchors: this.anchors(),
+      settled: !camMoving && !this.drag,
+      open: this.open,
+      turning: !this.open && !!this.drag?.moved,
+    });
     // One more frame after the camera stops, to say it has.
     if (moving || camMoving) this.invalidate();
     else this.last = 0;
