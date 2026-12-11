@@ -259,6 +259,16 @@ change to a command usually needs a matching change there.
   widget at every size, in three window sizes and in the gallery, and fails
   on text that's cut off or drawn over other text. To check by eye, open the
   browser preview with `?long`, which makes every name and price run long.
+- **Files stay small:** at most 400 lines of code in a file, or 500 in a
+  Svelte component, which holds its markup and styles too.
+  `.github/scripts/file-sizes.test.mjs` fails on a longer one. Split by what
+  the code does: a part of a screen becomes its own component, logic that
+  isn't drawing goes in a plain `.ts` module beside it with its own tests, and
+  styles two components share live in one place. Files that were longer when
+  the rule began are listed in `OVER` in `.github/scripts/file-sizes.mjs` with
+  their length then. They can't grow, so a change that would make one longer
+  splits it first; when one shrinks, lower its entry, and once it's within the
+  limit, take it off.
 - **Database changes** are a new numbered file in `crates/core/migrations/`.
   Never change one that has already been merged: someone's library has run it.
 - **Sample and test data** are made up: no real people, addresses, serial
