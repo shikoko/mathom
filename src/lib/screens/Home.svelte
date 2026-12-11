@@ -45,9 +45,9 @@
     zoneAt,
     zoneFits,
   } from "../plan";
-  import { zoneSpot } from "../editor/zoneSpot";
+  import { newZone } from "../editor/newZone";
   import { boxAround, isSimple, SHAPES, shapeIn, translate, withoutFolds, type ShapeKind } from "../shape";
-  import { adoptEdits, mergeEdits, pinEdit, reshapeEdits, showEdits, toLevelEdits } from "../planEdits";
+  import { mergeEdits, pinEdit, reshapeEdits, showEdits, toLevelEdits } from "../planEdits";
   import { ariaShortcut, cap, keyName, modHeld, shortcut } from "../platform";
   import { paths } from "../router.svelte";
   import { WIDGETS, type WidgetKind } from "../widgets";
@@ -552,21 +552,8 @@
 
   /** A new zone in the picked room, on a free part of its floor, named for you to rename. */
   async function addZone() {
-    const room = pickedRoom;
-    const shape = rooms.find((r) => r.id === room?.id);
-    if (!room || !shape) return;
-    const taken = zones.filter((z) => z.roomId === room.id);
-    const rect = zoneSpot(shape, taken);
-    if (!rect) {
-      app.fail(`${room.name} has no floor left for another zone. Make its zones smaller first.`);
-      return;
-    }
-    const added = await attempt(async () => {
-      const zone = await api.createPlace({ parentId: room.id, kind: "zone", name: `Zone ${taken.length + 1}` });
-      // Furniture already standing there goes into the zone.
-      await api.editPlaces([{ id: zone.id, plan: { rect } }, ...adoptEdits(places, { id: zone.id, roomId: room.id, rect })]);
-      return zone;
-    });
+    const shape = rooms.find((r) => r.id === pickedRoom?.id);
+    const added = pickedRoom && shape ? await newZone(pickedRoom, shape, zones, places) : null;
     if (!added) return;
     selected = added.id;
     naming = added.id;
