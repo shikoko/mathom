@@ -104,7 +104,11 @@ cargo test --workspace                       # the core, against real SQLite
 ```
 
 `pnpm test:e2e` draws the browser preview in Chromium; the first time, get it
-with `pnpm exec playwright install chromium`.
+with `pnpm exec playwright install chromium`. Besides the widgets' layout, it
+walks through the main journeys (`e2e/journeys.e2e.ts`): adding a thing and
+finding it, moving a room with its furniture, adding a room and a zone, the
+vault and a theme of your own. A change to one of those screens should keep
+them passing, and a new journey that matters gets a test there.
 
 `cargo clippy` needs a built interface (or at least a `dist/` folder), because
 the desktop crate embeds it: run `pnpm build` first. The same goes for the
