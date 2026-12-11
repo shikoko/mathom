@@ -228,6 +228,7 @@ src/                 Svelte interface
   lib/components/    the house, the level stack, the dock and friends
   lib/widgets/       Home's widgets, one component each
   lib/plan.ts        floor-plan layout and the isometric projection
+  lib/planEdits.ts   what a change to the plan carries along with it
   lib/theming/       themes people make: colour maths, storage, the editor
   themes.css         the colour themes
 seed/sample.json     the sample home, for development builds and the browser
@@ -235,8 +236,14 @@ docs/images/         README screenshots, and led.mjs, which draws its LED signs
 ```
 
 The core has no desktop dependencies, so its tests run without a window. The
-browser stand-in (`src/lib/api/mock.ts`) mirrors the core's commands, so a
-change to a command usually needs a matching change there.
+browser stand-in (`src/lib/api/mock.ts`, its library in
+`src/lib/api/preview/`) mirrors the core's commands, so a change to a command
+usually needs a matching change there.
+
+A change to the plan that carries other places along, like a room moved with
+its furniture or a zone that takes in what's under it, is worked out in
+`src/lib/planEdits.ts` and saved with one `editPlaces` call, which the core
+writes in one transaction: all of it is saved, or none of it.
 
 ## Style
 

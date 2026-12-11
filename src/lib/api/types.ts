@@ -1,5 +1,9 @@
 // Mirrors of the Rust types in crates/core/src/model.rs.
 
+import type { NewPlace, PlaceChanges, PlaceEdit, PlanInput } from "./edits";
+
+export type * from "./edits";
+
 /** A zone is a part of a room, like the kitchen of an open-plan room. */
 export type PlaceKind = "home" | "level" | "room" | "zone" | "furniture" | "container";
 
@@ -47,32 +51,6 @@ export interface Place {
   itemCount: number;
   /** Items stored here or anywhere inside. */
   totalCount: number;
-}
-
-export interface NewPlace {
-  parentId: string | null;
-  kind: PlaceKind;
-  name: string;
-  /**
-   * Order among its siblings; the ones from there on move up by one. For
-   * levels it is height: higher positions are further up. Defaults to last.
-   */
-  position?: number;
-}
-
-/** Where a place sits on the floor plan. */
-export interface PlanInput {
-  /** Rooms. */
-  rect?: Rect;
-  /** Rooms that aren't rectangles: their corners. The rectangle becomes the box around them. */
-  outline?: Point[] | null;
-  /** Furniture. */
-  pin?: Point;
-}
-
-export interface PlaceChanges {
-  name?: string;
-  parentId?: string;
 }
 
 export interface ItemSummary {
@@ -450,6 +428,10 @@ export interface Api {
   updatePlace(id: string, changes: PlaceChanges): Promise<Place>;
   /** Moves a room or a piece of furniture on the floor plan. */
   setPlan(id: string, plan: PlanInput): Promise<Place>;
+  /** Changes several places at once: all of them, or if one can't be changed, none. */
+  editPlaces(edits: PlaceEdit[]): Promise<void>;
+  /** Names the floor a home's rooms are on, making it the home's first level. */
+  nameGroundFloor(homeId: string, name: string): Promise<Place>;
   /** Colours a room on the plan; null takes the colour off. */
   setColor(id: string, color: string | null): Promise<Place>;
   deletePlace(id: string): Promise<void>;

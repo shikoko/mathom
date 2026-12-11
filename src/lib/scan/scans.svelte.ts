@@ -435,8 +435,7 @@ class Scans {
       const pin = { x: Math.round(spot.x), y: Math.round(spot.y) };
       const parentId = house.zoneAt(room, pin) ?? room;
       if (f.pin) {
-        await api.setPlan(f.pin, { pin });
-        await api.updatePlace(f.pin, { parentId });
+        await api.editPlaces([{ id: f.pin, parentId, plan: { pin } }]);
       } else {
         const made = await api.createPlace({ parentId, kind: "furniture", name: f.piece.name });
         await api.setPlan(made.id, { pin });

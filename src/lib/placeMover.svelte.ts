@@ -111,8 +111,7 @@ export class PlaceMover {
     const moving = target.id !== place.parentId;
     if (!moving && !pin) return;
     try {
-      if (moving) await api.updatePlace(place.id, { parentId: target.id });
-      if (pin) await api.setPlan(place.id, { pin });
+      await api.editPlaces([{ id: place.id, ...(moving && { parentId: target.id }), ...(pin && { plan: { pin } }) }]);
       if (moving) app.toast(`Moved ${place.name} into ${target.name}.`);
       this.light(place.id);
       app.changed();

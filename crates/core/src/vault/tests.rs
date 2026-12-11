@@ -4,7 +4,7 @@ use chrono::NaiveDate;
 use tempfile::TempDir;
 
 use super::*;
-use crate::model::{FieldKind, ItemField, NewPlace, PlaceChanges, PlaceKind};
+use crate::{FieldKind, ItemField, NewPlace, PlaceChanges, PlaceKind};
 
 const PASSPHRASE: &str = "copper kettle stairs";
 
