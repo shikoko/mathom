@@ -25,6 +25,7 @@
   import FirstSteps from "../components/FirstSteps.svelte";
   import Icon from "../components/Icon.svelte";
   import { nameKeys } from "../controls";
+  import { deletePlace } from "../deleting.svelte";
   import LevelStack from "../components/LevelStack.svelte";
   import RoomColour from "../components/RoomColour.svelte";
   import Thumb from "../components/Thumb.svelte";
@@ -645,8 +646,7 @@
 
 
   async function remove(place: Place) {
-    // Deleting answers with nothing, so say when it worked.
-    if (!(await attempt(async () => (await api.deletePlace(place.id), true)))) return;
+    if (!(await deletePlace(place, places))) return;
     if (place.kind === "level") app.homeLevel = null;
     // What was in a zone is back in its room, which stays picked.
     selected = place.kind === "zone" ? place.parentId : null;

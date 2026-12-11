@@ -206,9 +206,7 @@ fn rooms_go_on_a_level_once_a_home_has_levels() {
         },
     )));
 
-    // A level with rooms on it can't be deleted; an empty one can.
-    let ground = find(&store, "Ground floor").id;
-    assert!(invalid(store.delete_place(&ground)));
+    // An empty level can be deleted (deleting.rs has one with rooms).
     let attic = store.create_place(level(&home, "Attic", None)).unwrap();
     store.delete_place(&attic.id).unwrap();
 }

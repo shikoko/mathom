@@ -14,6 +14,7 @@
   import PlaceGlyph from "../components/PlaceGlyph.svelte";
   import PlacingStep from "../components/PlacingStep.svelte";
   import { clickOutside, nameKeys } from "../controls";
+  import { deletePlace } from "../deleting.svelte";
   import { firstRun } from "../firstRun.svelte";
   import { plural } from "../format";
   import { drawn } from "../motion";
@@ -185,14 +186,10 @@
   }
 
   async function remove(place: Place) {
-    try {
-      await api.deletePlace(place.id);
-      if (place.id === picked) picked = null;
-      if (place.id === levelId) levelId = null;
-      app.changed();
-    } catch (error) {
-      app.fail(error);
-    }
+    if (!(await deletePlace(place, places))) return;
+    if (place.id === picked) picked = null;
+    if (place.id === levelId) levelId = null;
+    app.changed();
   }
 
   /** Where a place can be moved to, in the list's order, with where each is. */
