@@ -32,6 +32,7 @@ class AppState {
   readonly orbit = new Tween<Orbit>({ ...DEFAULT_ORBIT }, { duration: 0 });
   readonly preview = api.preview;
   private nextToast = 1;
+  private toastTimers = new Map<number, ReturnType<typeof setTimeout>>();
 
   /** Whether the house has been turned away from the usual view. */
   get orbited(): boolean {
@@ -63,13 +64,18 @@ class AppState {
     this.version++;
   }
 
+  /** Shows a message for a while. One that's showing already stays once, for a while longer. */
   toast(text: string) {
-    const id = this.nextToast++;
-    this.toasts.push({ id, text });
-    setTimeout(() => this.dismiss(id), 6000);
+    const shown = this.toasts.find((t) => t.text === text);
+    const id = shown?.id ?? this.nextToast++;
+    if (!shown) this.toasts.push({ id, text });
+    clearTimeout(this.toastTimers.get(id));
+    this.toastTimers.set(id, setTimeout(() => this.dismiss(id), 6000));
   }
 
   dismiss(id: number) {
+    clearTimeout(this.toastTimers.get(id));
+    this.toastTimers.delete(id);
     this.toasts = this.toasts.filter((t) => t.id !== id);
   }
 
