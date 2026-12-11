@@ -6,6 +6,7 @@
 
 mod backup;
 mod db;
+mod edits;
 mod error;
 mod items;
 mod model;
@@ -13,6 +14,7 @@ mod models;
 mod overview;
 pub mod picture;
 mod places;
+mod plan;
 mod scans;
 mod search;
 mod seed;
@@ -21,6 +23,7 @@ mod store;
 mod vault;
 
 pub use backup::BACKUPS_DIR;
+pub use edits::*;
 pub use error::{Error, Result};
 pub use model::*;
 pub use models::MODEL_TYPES;
