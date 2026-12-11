@@ -45,11 +45,11 @@ jobs:
         run: pnpm test
       - name: Build
         run: pnpm build
-      # Draws every Home widget at every size in a browser, from the build above, and fails
-      # on text that's cut off or drawn over other text (e2e/).
-      - name: Browser for the layout checks
+      # In a browser, from the build above (e2e/): every Home widget at every size, failing
+      # on text that's cut off or drawn over other text, and the main journeys end to end.
+      - name: Browser for the browser checks
         run: pnpm exec playwright install --with-deps --only-shell chromium
-      - name: Layout checks
+      - name: Browser checks
         run: pnpm test:e2e
       # The setup window's page (src-tauri/setup), which the Windows installers carry.
       - name: Build the setup's page
