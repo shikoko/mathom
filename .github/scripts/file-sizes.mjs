@@ -44,7 +44,7 @@ export const OVER = {
   "src/lib/scan/model.ts": 427,
   "src/lib/scan/room.ts": 548,
   "src/lib/scan/scans.svelte.ts": 507,
-  "src/lib/screens/Home.svelte": 2306,
+  "src/lib/screens/Home.svelte": 1680,
   "src/lib/screens/Inbox.svelte": 1004,
   "src/lib/screens/ItemDetail.svelte": 1043,
   "src/lib/screens/ItemForm.svelte": 1058,
