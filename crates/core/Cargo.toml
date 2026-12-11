@@ -12,7 +12,7 @@ publish = false
 argon2 = "0.6"
 chacha20poly1305 = "0.11"
 chrono.workspace = true
-getrandom = "0.3"
+getrandom = "0.4"
 # Turns scanned photos upright, makes them smaller and crops items out of them.
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 mime_guess = "2"
