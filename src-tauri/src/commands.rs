@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use chrono::{Local, NaiveDate};
 use mathom_core::{
     AttachmentKind, Error, HomeStats, Item, ItemFilter, ItemInput, ItemSummary, ModelFacts,
-    NewPlace, Overview, Place, PlaceChanges, PlaceModel, PlanInput, Point, SearchResults,
-    StagedModel, Store,
+    NewPlace, Overview, Place, PlaceChanges, PlaceEdit, PlaceModel, PlanInput, Point,
+    SearchResults, StagedModel, Store,
 };
 use tauri::ipc::{InvokeBody, Request};
 use tauri::{AppHandle, State};
@@ -67,6 +67,20 @@ pub async fn set_place_plan(
     plan: PlanInput,
 ) -> Result<Place> {
     with(&state, |s| s.set_place_plan(&id, plan))
+}
+
+#[tauri::command]
+pub async fn edit_places(state: State<'_, AppState>, edits: Vec<PlaceEdit>) -> Result<()> {
+    with(&state, |s| s.edit_places(edits))
+}
+
+#[tauri::command]
+pub async fn name_ground_floor(
+    state: State<'_, AppState>,
+    home_id: String,
+    name: String,
+) -> Result<Place> {
+    with(&state, |s| s.name_ground_floor(&home_id, &name))
 }
 
 #[tauri::command]

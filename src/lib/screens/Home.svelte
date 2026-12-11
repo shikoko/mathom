@@ -9,7 +9,7 @@
     type ItemSummary,
     type Overview,
     type Place,
-    type PlanInput,
+    type PlaceEdit,
     type Point,
     type Rect,
   } from "../api";
@@ -33,8 +33,6 @@
   import { firstRun } from "../firstRun.svelte";
   import { drawn } from "../motion";
   import {
-    clampToRoom,
-    collides,
     cornersOf,
     footprint,
     freeSpot,
@@ -48,6 +46,7 @@
     zoneSpot,
   } from "../plan";
   import { boxAround, isSimple, SHAPES, shapeIn, translate, withoutFolds, type ShapeKind } from "../shape";
+  import { adoptEdits, mergeEdits, pinEdit, reshapeEdits, showEdits, toLevelEdits } from "../planEdits";
   import { ariaShortcut, cap, keyName, modHeld, shortcut } from "../platform";
   import { paths } from "../router.svelte";
   import {
@@ -537,7 +536,7 @@
     async reshape(room, corners) {
       const { rect, outline } = footprint(withoutFolds(corners));
       moveRoom(room, rect, outline);
-      await Promise.all([...pending.keys()].map(flush));
+      await flush();
     },
     async addRoom(name, level, corners) {
       const fresh = await api.places();
@@ -714,7 +713,7 @@
       const place = places.find((p) => p.id === shape.id);
       if (place && !place.rect) {
         place.rect = shape.rect;
-        save(place.id, { rect: shape.rect });
+        save([{ id: place.id, plan: { rect: shape.rect } }]);
       }
     }
   }
@@ -727,69 +726,50 @@
     app.homeRoom = null;
   }
 
-  const pending = new Map<string, { plan: PlanInput; timer: ReturnType<typeof setTimeout> }>();
+  // Changes to the plan wait a moment, so a drag is saved once it settles,
+  // and then go together: all of them are saved, or none are.
+  const pending = new Map<string, PlaceEdit>();
+  let saving: ReturnType<typeof setTimeout> | undefined;
 
-  function save(id: string, plan: PlanInput) {
-    clearTimeout(pending.get(id)?.timer);
-    pending.set(id, { plan, timer: setTimeout(() => flush(id), 250) });
+  function save(edits: PlaceEdit[]) {
+    mergeEdits(pending, edits);
+    clearTimeout(saving);
+    saving = setTimeout(flush, 250);
   }
 
-  function flush(id: string): Promise<unknown> {
-    const job = pending.get(id);
-    if (!job) return Promise.resolve();
-    clearTimeout(job.timer);
-    pending.delete(id);
-    return api.setPlan(id, job.plan).catch((error) => {
+  function flush(): Promise<unknown> {
+    clearTimeout(saving);
+    if (!pending.size) return Promise.resolve();
+    const edits = [...pending.values()];
+    pending.clear();
+    return api.editPlaces(edits).catch((error) => {
       app.fail(error);
       app.changed();
     });
   }
 
   // Nothing waits behind the screen once it's gone.
-  $effect(() => () => [...pending.keys()].forEach(flush));
+  $effect(() => () => void flush());
 
-  /** A room or zone moved or reshaped on the plan. */
+  /** A room or zone moved or reshaped: its zones and furniture go with it, or stay inside it. */
   function moveRoom(id: string, rect: Rect, outline: Point[] | null) {
-    const place = places.find((p) => p.id === id);
     const area = rooms.find((r) => r.id === id) ?? zones.find((z) => z.id === id);
-    if (!place || !area) return;
-    place.rect = rect;
-    place.outline = outline;
-    save(id, { rect, outline });
-    // Furniture moves with its room or zone, and stays inside it when it's
-    // reshaped. A room's zones move with it.
-    const [before, after] = [cornersOf(area), cornersOf({ rect, outline })];
-    const [dx, dy] = [after[0].x - before[0].x, after[0].y - before[0].y];
-    const moved =
-      before.length === after.length &&
-      before.every((p, i) => Math.abs(after[i].x - p.x - dx) < 1e-9 && Math.abs(after[i].y - p.y - dy) < 1e-9);
-    if (moved && place.kind === "room") {
-      for (const zone of places.filter((p) => p.kind === "zone" && p.parentId === id && p.rect)) {
-        zone.rect = { ...zone.rect!, x: zone.rect!.x + dx, y: zone.rect!.y + dy };
-        zone.outline = zone.outline ? translate(zone.outline, dx, dy) : null;
-        save(zone.id, { rect: zone.rect, outline: zone.outline });
-      }
-    }
-    const inside = place.kind === "zone" ? (p: Place) => p.zoneId === id : (p: Place) => p.roomId === id;
-    for (const piece of places.filter((p) => p.kind === "furniture" && inside(p) && p.pin)) {
-      const pin = moved ? { x: piece.pin!.x + dx, y: piece.pin!.y + dy } : clampToRoom(piece.pin!, { rect, outline });
-      if (pin.x !== piece.pin!.x || pin.y !== piece.pin!.y) {
-        piece.pin = pin;
-        save(piece.id, { pin });
-      }
-    }
+    if (!area) return;
+    const edits = reshapeEdits(places, id, area, { rect, outline });
+    showEdits(places, edits);
+    save(edits);
   }
 
   /** Furniture dragged on the plan: dropped in a zone, it goes in that zone; outside them, in the room. */
   async function movePin(id: string, pin: Point) {
     const place = places.find((p) => p.id === id);
     if (!place) return;
-    place.pin = pin;
-    save(id, { pin });
-    const home = zoneAt(pin, zones.filter((z) => z.roomId === place.roomId))?.id ?? place.roomId;
-    if (home && home !== place.parentId) {
-      flush(id);
-      if (await attempt(() => api.updatePlace(id, { parentId: home }))) app.changed();
+    const edit = pinEdit(place, pin, zones);
+    showEdits(places, [edit]);
+    save([edit]);
+    if (edit.parentId) {
+      await flush();
+      app.changed();
     }
   }
 
@@ -806,14 +786,11 @@
     }
     const added = await attempt(async () => {
       const zone = await api.createPlace({ parentId: room.id, kind: "zone", name: `Zone ${taken.length + 1}` });
-      return api.setPlan(zone.id, { rect });
+      // Furniture already standing there goes into the zone.
+      await api.editPlaces([{ id: zone.id, plan: { rect } }, ...adoptEdits(places, { id: zone.id, roomId: room.id, rect })]);
+      return zone;
     });
     if (!added) return;
-    // Furniture already standing there goes into the zone.
-    const zone = { id: added.id, name: added.name, roomId: room.id, rect };
-    for (const piece of places.filter((p) => p.kind === "furniture" && p.parentId === room.id && p.pin)) {
-      if (zoneAt(piece.pin!, [zone])) await attempt(() => api.updatePlace(piece.id, { parentId: zone.id }));
-    }
     selected = added.id;
     naming = added.id;
     app.changed();
@@ -881,34 +858,15 @@
   }
 
   async function moveToLevel(place: Place, parentId: string) {
-    const moved = await attempt(async () => {
-      await api.updatePlace(place.id, { parentId });
-      // Its spot may be taken on the other level; then it goes beside the
-      // rooms there, keeping its size, and its furniture goes with it.
-      const there = layoutRooms(places, parentId).filter((r) => r.id !== place.id);
-      const from = place.rect;
-      if (from && collides({ rect: from, outline: place.outline }, there)) {
-        const rect = freeSpot(there, { w: from.w, h: from.h });
-        const [dx, dy] = [rect.x - from.x, rect.y - from.y];
-        const outline = place.outline ? translate(place.outline, dx, dy) : null;
-        await api.setPlan(place.id, { rect, outline });
-        for (const zone of places.filter((p) => p.kind === "zone" && p.parentId === place.id && p.rect)) {
-          await api.setPlan(zone.id, {
-            rect: { ...zone.rect!, x: zone.rect!.x + dx, y: zone.rect!.y + dy },
-            outline: zone.outline ? translate(zone.outline, dx, dy) : null,
-          });
-        }
-        for (const piece of places.filter((p) => p.kind === "furniture" && p.roomId === place.id && p.pin)) {
-          await api.setPlan(piece.id, { pin: { x: piece.pin!.x + rect.x - from.x, y: piece.pin!.y + rect.y - from.y } });
-        }
-      }
-      return true;
-    });
+    // Its spot may be taken on the other level; then it goes beside the
+    // rooms there, keeping its size, and its zones and furniture go with it.
+    const moved = await attempt(async () => (await api.editPlaces(toLevelEdits(places, place, parentId)), true));
     if (moved) {
       selected = null;
       app.changed();
     }
   }
+
 
   async function remove(place: Place) {
     // Deleting answers with nothing, so say when it worked.
@@ -948,23 +906,13 @@
   /**
    * Renames a level from the level stack. A home without levels shows its
    * rooms on a ground floor that isn't saved yet: naming it saves it as the
-   * home's first level. Adding a first level to a home with rooms makes a
-   * "Ground floor" for them too, so that one takes the name and the new,
-   * empty one goes.
+   * home's first level, holding those rooms.
    */
   async function renameLevel(id: string, name: string) {
     const saved = levels.find((l) => l.id === id);
     if (saved) return rename(saved, name);
     if (id !== "" || !home) return;
-    const named = await attempt(async () => {
-      const added = await api.createPlace({ parentId: home.id, kind: "level", name });
-      const ground = (await api.places()).find((p) => p.kind === "level" && p.parentId === home.id && p.id !== added.id);
-      if (ground) {
-        await api.deletePlace(added.id);
-        await api.updatePlace(ground.id, { name });
-      }
-      return ground?.id ?? added.id;
-    });
+    const named = await attempt(async () => (await api.nameGroundFloor(home.id, name)).id);
     if (!named) return;
     app.homeLevel = named;
     app.changed();

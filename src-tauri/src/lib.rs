@@ -62,6 +62,8 @@ pub fn run() {
             commands::create_place,
             commands::update_place,
             commands::set_place_plan,
+            commands::edit_places,
+            commands::name_ground_floor,
             commands::models,
             commands::stage_model,
             commands::discard_staged_model,
