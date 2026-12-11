@@ -37,7 +37,7 @@ export const OVER = {
   "src/lib/components/House.svelte": 2437,
   "src/lib/components/House3D.svelte": 665,
   "src/lib/components/LevelStack.svelte": 501,
-  "src/lib/house3d/stage.ts": 1849,
+  "src/lib/house3d/stage.ts": 726,
   "src/lib/models/ModelPanel.svelte": 504,
   "src/lib/models/models.svelte.ts": 507,
   "src/lib/models/read.ts": 427,

@@ -2,7 +2,7 @@
 // a disc of the theme's floor, turning while the panel is open.
 
 import * as THREE from "three";
-import { readTheme } from "../house3d/stage";
+import { readTheme } from "../house3d/theme";
 import { disposeModel, dress, loadLight } from "./light";
 
 export class Turntable {
