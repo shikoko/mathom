@@ -1,8 +1,7 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
   import { cubicOut } from "svelte/easing";
-  import { fade, scale } from "svelte/transition";
-  import { board, sayWay } from "../board.svelte";
+  import { board } from "../board.svelte";
   import {
     api,
     type HomeStats,
@@ -28,7 +27,7 @@
   import LevelStack from "../components/LevelStack.svelte";
   import RoomColour from "../components/RoomColour.svelte";
   import Thumb from "../components/Thumb.svelte";
-  import WidgetGallery from "../components/WidgetGallery.svelte";
+  import WidgetBoard from "../components/WidgetBoard.svelte";
   import { money, nameList, plural, withinRoom } from "../format";
   import { firstRun } from "../firstRun.svelte";
   import { drawn } from "../motion";
@@ -49,23 +48,7 @@
   import { adoptEdits, mergeEdits, pinEdit, reshapeEdits, showEdits, toLevelEdits } from "../planEdits";
   import { ariaShortcut, cap, keyName, modHeld, shortcut } from "../platform";
   import { paths } from "../router.svelte";
-  import {
-    COLS,
-    DEFAULT_BOARD,
-    ROWS,
-    WIDGETS,
-    bestWay,
-    fits,
-    makeWay,
-    moveCells,
-    resizeCells,
-    shrinkClear,
-    type Cells,
-    type Corner,
-    type Way,
-    type Widget,
-    type WidgetKind,
-  } from "../widgets";
+  import { WIDGETS, type WidgetKind } from "../widgets";
   import ByRoom from "../widgets/ByRoom.svelte";
   import Ending from "../widgets/Ending.svelte";
   import Figure from "../widgets/Figure.svelte";
@@ -101,216 +84,8 @@
   let newRoom = $state("");
   /** The level being renamed on the level stack, if any ("" for a home's unsaved ground floor). */
   let renamingLevel = $state<string | null>(null);
-  // The board: widgets on a fixed grid that stretches with the window.
-
-  const GAP = 12;
-  const CORNERS: Corner[] = ["nw", "ne", "sw", "se"];
-  let boardW = $state(0);
-  let boardH = $state(0);
-  let gallery = $state(false);
-  /** While the window is being resized, widgets keep up instead of easing. */
-  let resizing = $state(false);
-  let resized: ReturnType<typeof setTimeout> | undefined;
-
-  function onresize() {
-    resizing = true;
-    clearTimeout(resized);
-    resized = setTimeout(() => (resizing = false), 200);
-  }
-  const cellW = $derived(Math.max((boardW - GAP * (COLS - 1)) / COLS, 1));
-  const cellH = $derived(Math.max((boardH - GAP * (ROWS - 1)) / ROWS, 1));
-
-  interface Box {
-    left: number;
-    top: number;
-    width: number;
-    height: number;
-  }
-
-  function boxOf(c: Cells): Box {
-    return {
-      left: c.x * (cellW + GAP),
-      top: c.y * (cellH + GAP),
-      width: c.w * cellW + (c.w - 1) * GAP,
-      height: c.h * cellH + (c.h - 1) * GAP,
-    };
-  }
-
-  /** A widget being moved (no corner) or resized (by a corner). */
-  interface Grab {
-    kind: WidgetKind;
-    corner: Corner | null;
-    from: Cells;
-    start: { x: number; y: number };
-    dx: number;
-    dy: number;
-    to: Cells;
-    ok: boolean;
-  }
-  let grab = $state<Grab | null>(null);
-
-  // Arranging is something you do on Home; it ends when you leave.
-  $effect(() => () => {
-    board.arranging = false;
-  });
-
-  // Undo for the room made for a widget lasts while arranging.
-  $effect(() => {
-    if (!board.arranging) board.madeRoom = null;
-  });
-
-  function startGrab(event: PointerEvent, widget: Widget, corner: Corner | null) {
-    if (!board.arranging || event.button !== 0) return;
-    if (!corner && (event.target as HTMLElement).closest("button")) return;
-    event.preventDefault();
-    event.stopPropagation();
-    (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
-    const from = { x: widget.x, y: widget.y, w: widget.w, h: widget.h };
-    grab = { kind: widget.kind, corner, from, start: { x: event.clientX, y: event.clientY }, dx: 0, dy: 0, to: from, ok: true };
-  }
-
-  function moveGrab(event: PointerEvent) {
-    if (!grab) return;
-    grab.dx = event.clientX - grab.start.x;
-    grab.dy = event.clientY - grab.start.y;
-    const cx = Math.round(grab.dx / (cellW + GAP));
-    const cy = Math.round(grab.dy / (cellH + GAP));
-    grab.to = grab.corner
-      ? resizeCells(grab.from, grab.corner, cx, cy, WIDGETS[grab.kind])
-      : moveCells(grab.from, cx, cy);
-    grab.ok = fits(grab.to, board.others(grab.kind));
-  }
-
-  function endGrab() {
-    if (!grab) return;
-    if (grab.ok) board.place(grab.kind, grab.to);
-    grab = null;
-  }
-
-  /** Where a widget is drawn: its cells, or under the pointer while it's held. */
-  function boxFor(widget: Widget): Box {
-    if (editing && widget.kind === "house") return { left: 0, top: 0, width: boardW, height: boardH };
-    const at = boxOf(widget);
-    if (grab?.kind !== widget.kind) return at;
-    if (!grab.corner) return { ...at, left: at.left + grab.dx, top: at.top + grab.dy };
-    // Resizing follows the pointer, but no further than the widget can go.
-    const lo = boxOf({ ...grab.from, ...WIDGETS[grab.kind].min });
-    const hi = boxOf({ ...grab.from, ...WIDGETS[grab.kind].max });
-    const west = grab.corner.includes("w");
-    const north = grab.corner.includes("n");
-    const width = Math.min(Math.max(at.width + (west ? -grab.dx : grab.dx), lo.width), hi.width);
-    const height = Math.min(Math.max(at.height + (north ? -grab.dy : grab.dy), lo.height), hi.height);
-    return {
-      left: west ? at.left + at.width - width : at.left,
-      top: north ? at.top + at.height - height : at.top,
-      width,
-      height,
-    };
-  }
-
-  /** Arrow keys move the focused widget a cell; with Shift they resize it. */
-  function nudge(event: KeyboardEvent, widget: Widget) {
-    if (!board.arranging || event.target !== event.currentTarget) return;
-    if ((event.key === "Delete" || event.key === "Backspace") && widget.kind !== "house") {
-      event.preventDefault();
-      board.remove(widget.kind);
-      return;
-    }
-    const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
-    if (!step) return;
-    event.preventDefault();
-    const [dx, dy] = step;
-    const to = event.shiftKey ? resizeCells(widget, "se", dx, dy, WIDGETS[widget.kind]) : moveCells(widget, dx, dy);
-    board.place(widget.kind, to);
-  }
-
-  /** A widget dragged out of the gallery, on its way to the board. */
-  interface Incoming {
-    kind: WidgetKind;
-    x: number;
-    y: number;
-    to: Cells | null;
-    ok: boolean;
-    /** Over other widgets: how they'd make way for it. */
-    way: Way | null;
-  }
-
-  /**
-   * A widget added from the gallery while Home is full: room is made for it
-   * where that costs least, by shrinking what can shrink (see bestWay). The
-   * gallery goes first, so the board can be seen making room.
-   */
-  function makeRoomFor(kind: WidgetKind) {
-    const way = bestWay(kind, board.widgets);
-    if (!way) return app.toast(`${WIDGETS[kind].name} won't fit on Home, even with everything else smaller.`);
-    gallery = false;
-    setTimeout(() => board.makeRoom(way), 240);
-  }
-  let incoming = $state<Incoming | null>(null);
-  let boardEl = $state<HTMLElement>();
-
-  /** Its size as it comes out of the gallery: the size it's added at. */
-  const incomingBox = $derived(incoming ? boxOf({ x: 0, y: 0, ...WIDGETS[incoming.kind].size }) : null);
-
-  function bring(kind: WidgetKind, event: PointerEvent) {
-    gallery = false;
-    incoming = { kind, x: event.clientX, y: event.clientY, to: null, ok: false, way: null };
-    follow(event);
-  }
-
-  function follow(event: PointerEvent) {
-    if (!incoming || !boardEl || !incomingBox) return;
-    incoming.x = event.clientX;
-    incoming.y = event.clientY;
-    const at = boardEl.getBoundingClientRect();
-    const over = event.clientX >= at.left && event.clientX <= at.right && event.clientY >= at.top && event.clientY <= at.bottom;
-    const { w, h } = WIDGETS[incoming.kind].size;
-    // Held by the middle of its top edge, as it was picked up.
-    const left = event.clientX - incomingBox.width / 2 - at.left;
-    const top = event.clientY - 20 - at.top;
-    const to = moveCells({ x: 0, y: 0, w, h }, Math.round(left / (cellW + GAP)), Math.round(top / (cellH + GAP)));
-    incoming.to = over ? to : null;
-    incoming.ok = over && fits(to, board.widgets);
-    // Over other widgets, they make way for it when it's dropped.
-    incoming.way = over && !incoming.ok ? makeWay(incoming.kind, to, board.widgets) : null;
-  }
-
-  function land() {
-    if (!incoming) return;
-    const { kind, to, ok, way } = incoming;
-    incoming = null;
-    // Dropped where it can't go: back to the gallery to try again.
-    if (way) board.makeRoom(way);
-    else if (ok && to) board.add(kind, to);
-    else gallery = true;
-  }
-
-  /** Where a held widget will land, lit in the accent, or in red where it can't. */
-  const landing = $derived.by(() => {
-    if (grab) return { box: boxOf(grab.to), ok: grab.ok };
-    if (incoming?.to) return { box: boxOf(incoming.to), ok: incoming.ok || !!incoming.way };
-    return null;
-  });
-
-  /** How the others would make way for a widget dragged over them. */
-  const way = $derived(incoming?.way ?? null);
-  /** Widgets that would go back to the gallery: still shown, fading, where they are. */
-  const going = $derived(new Set(way?.removed ?? []));
-  /** The board as drawn: as it would be with the dragged widget dropped. */
-  const shown = $derived.by((): Widget[] => {
-    if (onboarding) return [startingHouse];
-    if (!way) return board.widgets;
-    return [...way.widgets.filter((w) => w.kind !== way.kind), ...board.widgets.filter((w) => going.has(w.kind))];
-  });
-
-  /** Where a widget that's going says so: the middle of the part of it still showing. */
-  function tagIn(widget: Widget): { left: number; top: number } | null {
-    const seen = incoming?.to ? shrinkClear(widget, incoming.to, { w: 1, h: 1 }) : widget;
-    if (!seen) return null;
-    const tile = boxOf(widget);
-    const part = boxOf(seen);
-    return { left: part.left - tile.left + part.width / 2, top: part.top - tile.top + part.height / 2 };
-  }
+  /** The board of widgets, for Escape to step back out of what it has open. */
+  let widgetBoard = $state<ReturnType<typeof WidgetBoard>>();
 
   function startArranging() {
     app.homeRoom = null;
@@ -884,10 +659,8 @@
   const onboarding = $derived(
     !!overview && overview.itemCount === 0 && !firstRun.stepsHidden && !board.arranging,
   );
-  const startingHouse = DEFAULT_BOARD.find((w) => w.kind === "house")!;
   /** Every room on every level: with only one, placing furniture starts in it. */
   const roomIds = $derived(places.filter((p) => p.kind === "room").map((p) => p.id));
-  const stepsCells: Cells = { x: startingHouse.w, y: 0, w: COLS - startingHouse.w, h: ROWS };
 
   async function addLevel(where: "above" | "below", name: string) {
     if (!home) return;
@@ -950,7 +723,7 @@
     if (event.key === "Escape") return stepBack(event);
     const target = event.target as HTMLElement;
     if (target.closest("input, textarea, select, [contenteditable]")) return;
-    if (gallery || incoming || grab || board.arranging) return;
+    if (widgetBoard?.busy() || board.arranging) return;
     const mod = modHeld(event);
     const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
     // Enter on a button or link is that button's own.
@@ -985,13 +758,8 @@
       scans.close();
     } else if (pickedPiece) {
       pickedPiece = null;
-    } else if (gallery) {
-      gallery = false;
-    } else if (incoming) {
-      incoming = null;
-      gallery = true;
-    } else if (grab) {
-      grab = null;
+    } else if (widgetBoard?.stepBack()) {
+      // The board closed what it had open.
     } else if (board.arranging) {
       board.arranging = false;
     } else if (editing) {
@@ -1014,129 +782,13 @@
     };
   }
 </script>
-<svelte:window {onkeydown} {onresize} onpointermove={(e) => incoming && follow(e)} onpointerup={land} />
+<svelte:window {onkeydown} />
 
-<div class="home" class:editing class:arranging={board.arranging} class:resizing>
+<div class="home" class:editing class:arranging={board.arranging}>
   {#if empty}
     <FirstRun ondraw={startEditing} onscans={chooseRoomScans} dropping={scansOver} making={scans.making} />
   {:else}
-    <div class="board" bind:this={boardEl} bind:clientWidth={boardW} bind:clientHeight={boardH}>
-      {#if board.arranging}
-        <!-- The grid's cells, so you can see where things will land. -->
-        <div class="slots" aria-hidden="true" transition:fade={{ duration: 200 }}>
-          {#each { length: ROWS } as _, y (y)}
-            {#each { length: COLS } as _, x (x)}
-              {@const box = boxOf({ x, y, w: 1, h: 1 })}
-              <span
-                class="slot"
-                style:left="{box.left}px"
-                style:top="{box.top}px"
-                style:width="{box.width}px"
-                style:height="{box.height}px"
-              ></span>
-            {/each}
-          {/each}
-        </div>
-      {/if}
-
-      {#if landing}
-        <div
-          class="landing"
-          class:blocked={!landing.ok}
-          style:left="{landing.box.left}px"
-          style:top="{landing.box.top}px"
-          style:width="{landing.box.width}px"
-          style:height="{landing.box.height}px"
-          aria-hidden="true"
-        ></div>
-      {/if}
-
-      {#each shown as widget (widget.kind)}
-        {#if !editing || widget.kind === "house"}
-          {@const box = boxFor(widget)}
-          <!-- While arranging, a widget is a thing you pick up: it takes focus,
-               the arrow keys and the pointer. -->
-          <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-          <section
-            class="tile kind-{widget.kind}"
-            class:held={grab?.kind === widget.kind}
-            class:going={going.has(widget.kind)}
-            class:giving={!!way?.shrunk.includes(widget.kind)}
-            class:card={widget.kind !== "house"}
-            style:left="{box.left}px"
-            style:top="{box.top}px"
-            style:width="{box.width}px"
-            style:height="{box.height}px"
-            aria-label={WIDGETS[widget.kind].name}
-            tabindex={board.arranging ? 0 : undefined}
-            onpointerdown={(e) => startGrab(e, widget, null)}
-            onpointermove={moveGrab}
-            onpointerup={endGrab}
-            onpointercancel={() => (grab = null)}
-            onkeydown={(e) => nudge(e, widget)}
-            in:scale={{ start: board.added === widget.kind ? 0.9 : 1, duration: 260, easing: cubicOut }}
-            out:fade={{ duration: 150 }}
-          >
-            {#if widget.kind === "house"}
-              {@render houseTile()}
-            {:else}
-              <div class="content">{@render widgetBody(widget.kind, box)}</div>
-            {/if}
-            {#if going.has(widget.kind)}
-              {@const tag = tagIn(widget)}
-              {#if tag}
-                <span
-                  class="going-tag label"
-                  style:left="{tag.left}px"
-                  style:top="{tag.top}px"
-                  transition:fade={{ duration: 120 }}><Icon name="close" size={11} stroke={2.4} />Back to the gallery</span
-                >
-              {/if}
-            {/if}
-            {#if board.arranging}
-              {#if widget.kind !== "house"}
-                <button
-                  class="remove"
-                  title="Remove {WIDGETS[widget.kind].name}"
-                  aria-label="Remove {WIDGETS[widget.kind].name}"
-                  onclick={() => board.remove(widget.kind)}><Icon name="close" size={12} stroke={2.4} /></button
-                >
-              {/if}
-              {#each CORNERS as corner (corner)}
-                <i
-                  class="grip {corner}"
-                  class:active={grab?.kind === widget.kind && grab.corner === corner}
-                  onpointerdown={(e) => startGrab(e, widget, corner)}
-                  aria-hidden="true"
-                ></i>
-              {/each}
-            {/if}
-          </section>
-        {/if}
-      {/each}
-
-      {#if onboarding && !editing}
-        {@const box = boxOf(stepsCells)}
-        <section
-          class="tile card"
-          aria-label="First steps"
-          style:left="{box.left}px"
-          style:top="{box.top}px"
-          style:width="{box.width}px"
-          style:height="{box.height}px"
-          in:fade={{ duration: 200 }}
-        >
-          <FirstSteps
-            rooms={overview?.roomCount ?? 0}
-            holders={places.filter((p) => p.kind === "furniture" || p.kind === "container").length}
-            items={overview?.itemCount ?? 0}
-            room={roomIds.length === 1 ? roomIds[0] : null}
-            ondraw={startEditing}
-            compact={box.height < 420}
-          />
-        </section>
-      {/if}
-    </div>
+    <WidgetBoard bind:this={widgetBoard} {editing} {onboarding} house={houseTile} body={widgetBody} steps={firstSteps} />
 
     {#if editing}
       <div class="toolbar">
@@ -1299,47 +951,9 @@
           >
         </p>
       </div>
-    {:else if board.arranging}
-      <div class="toolbar">
-        {#if incoming?.way}
-          <p class="hint now" role="status">
-            <strong>{WIDGETS[incoming.kind].name}</strong> goes here. {sayWay(incoming.way, false)}
-          </p>
-        {:else if board.madeRoom}
-          <p class="hint now" role="status">
-            Made room for <strong>{WIDGETS[board.madeRoom.way.kind].name}</strong>. {sayWay(board.madeRoom.way)}
-            <button class="undo" onclick={() => board.undoRoom()}>Undo</button>
-          </p>
-        {:else}
-          <p class="hint">
-            Drag widgets to move them, and their corners to resize them. They snap to the grid and can't overlap. Arrow
-            keys move the focused one; with {keyName("shift")} they resize it.
-          </p>
-        {/if}
-        <button class="btn" onclick={() => board.reset()}>Reset</button>
-        <button class="btn" onclick={() => (gallery = true)}><Icon name="plus" />Add widget</button>
-        <button class="btn primary" onclick={() => (board.arranging = false)}>Done</button>
-      </div>
     {/if}
   {/if}
 </div>
-
-{#if gallery}
-  <WidgetGallery onclose={() => (gallery = false)} ondrag={bring} onfull={makeRoomFor} preview={widgetBody} />
-{/if}
-
-{#if incoming && incomingBox}
-  <div
-    class="tile card held incoming"
-    style:left="{incoming.x - incomingBox.width / 2}px"
-    style:top="{incoming.y - 20}px"
-    style:width="{incomingBox.width}px"
-    style:height="{incomingBox.height}px"
-    aria-hidden="true"
-  >
-    <div class="content">{@render widgetBody(incoming.kind, incomingBox)}</div>
-  </div>
-{/if}
 
 <!-- The house, with its levels beside it and its name in the corner. -->
 {#snippet houseTile()}
@@ -1515,6 +1129,18 @@
   </div>
 {/snippet}
 
+<!-- The first steps, beside the house until the first thing is added. -->
+{#snippet firstSteps(box: { width: number; height: number })}
+  <FirstSteps
+    rooms={overview?.roomCount ?? 0}
+    holders={places.filter((p) => p.kind === "furniture" || p.kind === "container").length}
+    items={overview?.itemCount ?? 0}
+    room={roomIds.length === 1 ? roomIds[0] : null}
+    ondraw={startEditing}
+    compact={box.height < 420}
+  />
+{/snippet}
+
 <!-- What each widget shows. `box` is its size on screen, so lists show as many rows as fit. -->
 {#snippet widgetBody(kind: WidgetKind, box: { width: number; height: number })}
   {#if kind === "totals"}
@@ -1585,232 +1211,9 @@
     padding: 16px 24px 0;
   }
 
-  /* On very wide screens the board stops growing, so widgets keep their shape. */
-  .board {
-    position: relative;
-    flex: 1;
-    align-self: center;
-    width: 100%;
-    max-width: 1920px;
-    min-height: 360px;
-  }
-
-  .tile {
-    position: absolute;
-    min-width: 0;
-    transition:
-      left 260ms cubic-bezier(0.2, 0.8, 0.2, 1),
-      top 260ms cubic-bezier(0.2, 0.8, 0.2, 1),
-      width 260ms cubic-bezier(0.2, 0.8, 0.2, 1),
-      height 260ms cubic-bezier(0.2, 0.8, 0.2, 1),
-      box-shadow 200ms ease;
-  }
-
-  .resizing .tile {
-    transition: none;
-  }
-
-  /* A held widget follows the pointer and sits above the rest. */
-  .tile.held {
-    z-index: 5;
-    transition: box-shadow 200ms ease;
-    box-shadow: 0 18px 40px color-mix(in srgb, var(--shadow) 50%, transparent);
-    cursor: grabbing;
-  }
-
-  /* The content is clipped to the card, not the card itself: the corner grips
-     sit just outside it while arranging. */
-  .content {
-    height: 100%;
-    overflow: hidden;
-    border-radius: inherit;
-    container-type: size;
-  }
-
-  /* Arranging: every widget can be picked up, and nothing inside it reacts. */
-  .arranging .tile {
-    cursor: grab;
-    touch-action: none;
-    user-select: none;
-  }
-
-  .arranging .tile.kind-house {
-    border-radius: var(--radius-l);
-    background: var(--bg);
-  }
-
-  .arranging .tile .content,
-  .arranging .tile .stage {
+  /* While arranging, nothing on the house's tile reacts: the tile is picked up. */
+  .arranging .stage {
     pointer-events: none;
-  }
-
-  .arranging .tile:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 3px;
-  }
-
-  .slots {
-    position: absolute;
-    inset: 0;
-  }
-
-  /* A widget dragged over others: what would go back to the gallery fades
-     to red where it is, and what would get smaller lifts a shade. */
-  .tile.going {
-    background: color-mix(in srgb, var(--danger) 12%, var(--surface-2));
-  }
-
-  .tile.going .content {
-    opacity: 0.28;
-    filter: grayscale(1);
-  }
-
-  .tile.giving:not(.kind-house) {
-    background: var(--surface-3);
-  }
-
-  /* In the part of the widget still showing, above the one that's coming. */
-  .going-tag {
-    position: absolute;
-    z-index: 6;
-    translate: -50% -50%;
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 5px 9px;
-    border-radius: var(--radius);
-    background: var(--surface-4);
-    color: var(--danger);
-    white-space: nowrap;
-  }
-
-  .slot {
-    position: absolute;
-    border-radius: var(--radius);
-    background: var(--surface-1);
-    transition: background 120ms ease;
-  }
-
-  /* Drawn over the other widgets, so it shows even where it can't land. */
-  .landing {
-    position: absolute;
-    z-index: 4;
-    border-radius: var(--radius-l);
-    background: color-mix(in srgb, var(--accent) 14%, transparent);
-    pointer-events: none;
-    transition:
-      left 120ms ease,
-      top 120ms ease,
-      width 120ms ease,
-      height 120ms ease;
-  }
-
-  .landing.blocked {
-    background: color-mix(in srgb, var(--danger) 18%, transparent);
-  }
-
-  .tile.incoming {
-    position: fixed;
-    z-index: 50;
-    pointer-events: none;
-    transition: none;
-  }
-
-  /* The corners are the resize handles, drawn like the plan editor's: an L of
-     LED dots, lit in the accent under the pointer. */
-  .grip {
-    --ink: var(--text-strong);
-    position: absolute;
-    z-index: 2;
-    width: 26px;
-    height: 26px;
-    touch-action: none;
-  }
-
-  .grip:hover,
-  .grip.active {
-    --ink: var(--accent);
-  }
-
-  .grip::before,
-  .grip::after {
-    content: "";
-    position: absolute;
-    left: 5px;
-    top: 5px;
-    width: 13px;
-    height: 3px;
-    background: repeating-linear-gradient(90deg, var(--ink) 0 3px, transparent 3px 5px);
-  }
-
-  .grip::after {
-    width: 3px;
-    height: 13px;
-    background: repeating-linear-gradient(180deg, var(--ink) 0 3px, transparent 3px 5px);
-  }
-
-  .grip.nw {
-    top: -5px;
-    left: -5px;
-    cursor: nwse-resize;
-  }
-
-  .grip.ne {
-    top: -5px;
-    right: -5px;
-    transform: scaleX(-1);
-    cursor: nesw-resize;
-  }
-
-  .grip.sw {
-    bottom: -5px;
-    left: -5px;
-    transform: scaleY(-1);
-    cursor: nesw-resize;
-  }
-
-  .grip.se {
-    bottom: -5px;
-    right: -5px;
-    transform: scale(-1, -1);
-    cursor: nwse-resize;
-  }
-
-  .remove {
-    position: absolute;
-    z-index: 3;
-    top: 8px;
-    right: 8px;
-    display: grid;
-    place-items: center;
-    width: 24px;
-    height: 24px;
-    padding: 0;
-    border: 0;
-    border-radius: 50%;
-    background: var(--surface-4);
-    color: var(--text);
-  }
-
-  .remove:hover {
-    background: var(--danger);
-    color: var(--accent-ink);
-  }
-
-  /* It shows on the widget under the pointer or in focus, so it never sits
-     on a figure for long. */
-  .remove {
-    opacity: 0;
-    transition: opacity 120ms ease;
-  }
-
-  .tile:hover .remove,
-  .tile:focus-within .remove {
-    opacity: 1;
-  }
-
-  .tile.held .remove {
-    opacity: 0;
   }
 
   /* The house tile: the plan, its levels down the left, links in the top
@@ -2031,35 +1434,6 @@
     justify-content: center;
     gap: 12px;
     width: 100%;
-  }
-
-  .arranging .toolbar {
-    justify-content: flex-end;
-  }
-
-  .toolbar .hint.now {
-    color: var(--text);
-  }
-
-  .undo {
-    margin-left: 4px;
-    padding: 2px 6px;
-    border: 0;
-    border-radius: var(--radius-s);
-    background: transparent;
-    color: var(--accent);
-    font: inherit;
-    font-weight: 500;
-    cursor: pointer;
-  }
-
-  .undo:hover {
-    background: var(--surface-3);
-  }
-
-  .arranging .toolbar .hint {
-    flex: 1;
-    min-width: 280px;
   }
 
   .group {
