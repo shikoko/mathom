@@ -7,7 +7,7 @@ import { boxAround, isSimple, polygonArea } from "../shape";
 import { words } from "../search-words";
 import { os } from "../platform";
 import { provider as providerInfo } from "../assistant/catalogue";
-import { isModelFile, MODEL_TYPES } from "../scan/files";
+import { isModelFile, MODEL_TYPES } from "../models/files";
 import * as standIn from "./preview/scans";
 import { ENDING_SOON_DAYS, Library, drawn, isoDate, newId, now, type ItemRow } from "./preview/library";
 import type {
@@ -39,8 +39,8 @@ const lib = new Library();
 /** Files picked in the preview, by the URL handed out for them. */
 const picked = new Map<string, File>();
 
-/** 3D scans in the preview: files dropped or picked, by name, and the ones kept, by piece. */
-const scanFiles = new Map<string, File>();
+/** 3D models in the preview: files dropped or picked, by name, and the ones kept, by piece. */
+const modelFiles = new Map<string, File>();
 const stagedFiles = new Map<string, File>();
 const models = new Map<string, PlaceModel>();
 
@@ -559,7 +559,7 @@ export const mockApi: Api = {
       input.accept = MODEL_TYPES.map((t) => `.${t}`).join(",");
       input.addEventListener("change", () => {
         const file = input.files?.[0];
-        if (file) scanFiles.set(file.name, file);
+        if (file) modelFiles.set(file.name, file);
         resolve(file?.name ?? null);
       });
       input.addEventListener("cancel", () => resolve(null));
@@ -575,7 +575,7 @@ export const mockApi: Api = {
       input.accept = MODEL_TYPES.map((t) => `.${t}`).join(",");
       input.addEventListener("change", () => {
         const files = [...(input.files ?? [])];
-        for (const file of files) scanFiles.set(file.name, file);
+        for (const file of files) modelFiles.set(file.name, file);
         resolve(files.map((f) => f.name));
       });
       input.addEventListener("cancel", () => resolve([]));
@@ -584,7 +584,7 @@ export const mockApi: Api = {
   },
 
   async stageModel(path) {
-    const file = scanFiles.get(path);
+    const file = modelFiles.get(path);
     if (!file) throw `Couldn't find ${path}.`;
     if (!isModelFile(file.name)) throw `${file.name} isn't a 3D scan. Export the scan as GLB, glTF, OBJ or USDZ.`;
     const id = crypto.randomUUID();
@@ -880,7 +880,7 @@ export const mockApi: Api = {
       e.preventDefault();
       depth = 0;
       const dropped = [...(e.dataTransfer?.files ?? [])];
-      for (const f of dropped) if (isModelFile(f.name)) scanFiles.set(f.name, f);
+      for (const f of dropped) if (isModelFile(f.name)) modelFiles.set(f.name, f);
       handlers.drop(
         dropped.map((f) => f.name),
         at(e),

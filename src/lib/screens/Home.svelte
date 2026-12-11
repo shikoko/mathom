@@ -17,10 +17,10 @@
   import House3D from "../components/House3D.svelte";
   import type { Level3D, Overlay3D, Preview3D, RoomPreview3D } from "../house3d/stage";
   import { METRE, newPieceSpot } from "../house3d/set";
-  import { fileNameOf, isModelFile, matchPiece } from "../scan/files";
-  import { foundOnPlan, MATCHES } from "../scan/room";
-  import ScanPanel from "../scan/ScanPanel.svelte";
-  import { scans, type ScanHouse, type ScanTarget } from "../scan/scans.svelte";
+  import { fileNameOf, isModelFile, matchPiece } from "../models/files";
+  import { foundOnPlan, MATCHES } from "../models/room";
+  import ModelPanel from "../models/ModelPanel.svelte";
+  import { models, type ModelHouse, type ModelTarget } from "../models/models.svelte";
   import FirstRun from "../components/FirstRun.svelte";
   import FirstSteps from "../components/FirstSteps.svelte";
   import Icon from "../components/Icon.svelte";
@@ -110,7 +110,7 @@
 
   $effect(() => {
     void app.version;
-    void scans.load();
+    void models.load();
     Promise.all([api.overview(), api.places(), api.homeStats()]).then(([o, p, s]) => {
       overview = o;
       places = p;
@@ -219,8 +219,8 @@
   // can lift and settle as you move between them. Furniture that has been put
   // on the plan stands in its room; tapping a room opens it as a set.
   let no3d = $state(false);
-  /** Scans that wouldn't load: their pieces stay blocks. */
-  let brokenScans = $state<Set<string>>(new Set());
+  /** Models that wouldn't load: their pieces stay blocks. */
+  let brokenModels = $state<Set<string>>(new Set());
   const levels3d = $derived.by((): Level3D[] => {
     if (no3d) return [];
     const list = levels.length ? levels.map((l) => l.id) : [null];
@@ -230,48 +230,48 @@
       const ps = layoutPins(places, rs, zs).flatMap((pin) => {
         const place = places.find((p) => p.id === pin.id);
         if (!place || pin.placed === false) return [];
-        const model = brokenScans.has(pin.id) ? undefined : scans.models[pin.id];
-        const scanned = model
+        const model = brokenModels.has(pin.id) ? undefined : models.byPlace[pin.id];
+        const withModel = model
           ? {
               size: [model.width * METRE, model.depth * METRE, model.height * METRE] as [number, number, number],
-              scan: { url: api.fileUrl(model.light), turn: model.turn },
+              model: { url: api.fileUrl(model.light), turn: model.turn },
             }
           : {};
-        return [{ id: pin.id, roomId: pin.roomId, x: pin.x, y: pin.y, name: place.name, ...scanned }];
+        return [{ id: pin.id, roomId: pin.roomId, x: pin.x, y: pin.y, name: place.name, ...withModel }];
       });
-      // Rooms' scans, where they've been lined up on the plan.
-      const roomScans = rs.flatMap((r) => {
-        const model = brokenScans.has(r.id) ? undefined : scans.models[r.id];
+      // Rooms' models, where they've been lined up on the plan.
+      const roomModels = rs.flatMap((r) => {
+        const model = brokenModels.has(r.id) ? undefined : models.byPlace[r.id];
         if (!model?.outline || !model.at || model.ceiling == null) return [];
         const { at, turn, ceiling, outline } = model;
         return [{ room: r.id, url: api.fileUrl(model.light), at, turn, ceiling, outline }];
       });
-      return { id: id ?? "", rooms: rs, zones: zs, pins: ps, roomScans };
+      return { id: id ?? "", rooms: rs, zones: zs, pins: ps, roomModels };
     });
   });
-  const scannedPieces = $derived(new Set(Object.keys(scans.models)));
+  const piecesWithModels = $derived(new Set(Object.keys(models.byPlace)));
 
-  // 3D scans of furniture (scan/scans.svelte.ts): a piece tapped in the set
-  // offers "+ Scan"; a scan file dropped on a piece, the floor or a room opens
+  // 3D models of furniture (models/models.svelte.ts): a piece tapped in the set
+  // offers "+ Scan"; a model file dropped on a piece, the floor or a room opens
   // the panel with it.
   let pickedPiece = $state<string | null>(null);
-  let scanPanelW = $state(0);
-  let scanOverPanel = $state(false);
+  let modelPanelW = $state(0);
+  let modelOverPanel = $state(false);
   $effect(() => {
     // Another room, or none: what was picked in the last one goes.
     void focus;
     pickedPiece = null;
   });
   $effect(() => {
-    const p = scans.panel;
+    const p = models.panel;
     if (!p) return;
     // The panel belongs to its room; when that room closes, so does the panel.
-    const room = scanRoom(p.target);
-    if (room && room !== focus && p.step !== "kept") untrack(() => scans.close());
+    const room = modelRoom(p.target);
+    if (room && room !== focus && p.step !== "kept") untrack(() => models.close());
   });
 
   const level3dOf = (room: string) => levels3d.find((l) => l.rooms.some((r) => r.id === room));
-  function scanRoom(target: ScanTarget): string | null {
+  function modelRoom(target: ModelTarget): string | null {
     if (target.kind === "new-room") return null;
     if (target.kind !== "piece") return target.room;
     return levels3d.flatMap((l) => l.pins).find((p) => p.id === target.id)?.roomId ?? null;
@@ -300,8 +300,8 @@
     return null;
   }
 
-  // What room scans need to know of the plan, and do to it.
-  const scanHouse: ScanHouse = {
+  // What room models need to know of the plan, and do to it.
+  const modelHouse: ModelHouse = {
     corners: roomCorners,
     pieces: (room) => roomPieces(room).map((p) => ({ id: p.id, name: p.name })),
     roomOf: (piece) => levels3d.flatMap((l) => l.pins).find((p) => p.id === piece)?.roomId ?? null,
@@ -328,67 +328,67 @@
     },
   };
   $effect(() => {
-    scans.house = scanHouse;
+    models.house = modelHouse;
     return () => {
-      if (scans.house === scanHouse) scans.house = null;
+      if (models.house === modelHouse) models.house = null;
     };
   });
 
-  function dropScan(paths: string[], target: ScanTarget | { kind: "panel" } | null) {
+  function dropModel(paths: string[], target: ModelTarget | { kind: "panel" } | null) {
     const [path] = paths;
     // Several dropped off the rooms: each a room of its own.
-    if (paths.length > 1 && target?.kind === "new-room") return void scans.addRooms(paths, target.level);
+    if (paths.length > 1 && target?.kind === "new-room") return void models.addRooms(paths, target.level);
     if (paths.length > 1) app.toast(`One scan at a time: this is ${fileNameOf(path)}.`);
     if (!target) return app.toast("Drop a scan on a room, or on a piece in one.");
-    if (target.kind === "panel") return void scans.use(path);
+    if (target.kind === "panel") return void models.use(path);
     pickedPiece = null;
     if (target.kind === "room") {
       app.homeRoom = target.room;
       const piece = matchPiece(fileNameOf(path), roomPieces(target.room));
-      return scans.open(target, { path, piece, spot: spotOf(target.room) });
+      return models.open(target, { path, piece, spot: spotOf(target.room) });
     }
-    scans.open(target, { path });
+    models.open(target, { path });
   }
 
   /** "+ Scan" on a piece, or on the room open as a set. */
-  function scanOf(id: string) {
+  function modelOf(id: string) {
     pickedPiece = null;
-    if (rooms.some((r) => r.id === id)) scans.open({ kind: "room", room: id }, { whole: true });
-    else scans.open({ kind: "piece", id });
+    if (rooms.some((r) => r.id === id)) models.open({ kind: "room", room: id }, { whole: true });
+    else models.open({ kind: "piece", id });
   }
 
-  // Before there are rooms, room scans dropped on Home, or chosen, each make
+  // Before there are rooms, room models dropped on Home, or chosen, each make
   // their room, with the pieces they found.
   const empty = $derived(!!overview && !(rooms.length || editing || levels.length));
-  let scansOver = $state(false);
+  let modelsOver = $state(false);
   $effect(() => {
     if (!empty) return;
     return api.onFileDrop({
-      over: (paths) => (scansOver = !paths.length || paths.some(isModelFile)),
-      leave: () => (scansOver = false),
+      over: (paths) => (modelsOver = !paths.length || paths.some(isModelFile)),
+      leave: () => (modelsOver = false),
       drop: (paths) => {
-        scansOver = false;
+        modelsOver = false;
         const files = paths.filter(isModelFile);
-        if (files.length) void scans.addRooms(files, "");
+        if (files.length) void models.addRooms(files, "");
         else if (paths.length) app.toast("Drop room scans: GLB, glTF, OBJ or USDZ files.");
       },
     });
   });
-  async function chooseRoomScans() {
+  async function chooseRoomModels() {
     const files = await api.pickModelFiles();
-    if (files.length) await scans.addRooms(files, "");
+    if (files.length) await models.addRooms(files, "");
   }
 
-  /** The scan in the panel, shown in the room before it's kept. */
+  /** The model in the panel, shown in the room before it's kept. */
   const preview3d = $derived.by((): Preview3D | null => {
-    const p = scans.panel;
+    const p = models.panel;
     if (!p?.incoming || p.whole) return null;
-    const room = scanRoom(p.target);
+    const room = modelRoom(p.target);
     if (!room) return null;
     const { width, depth, height } = p.incoming.facts;
     return {
       glb: p.incoming.glb,
-      pin: scans.piece ?? p.made,
+      pin: models.piece ?? p.made,
       room,
       at: p.target.kind === "floor" ? p.target.at : p.spot,
       turn: p.turn,
@@ -396,33 +396,33 @@
       kept: p.step === "kept",
     };
   });
-  /** A room's scan in the panel, lined up with its room before it's kept. */
+  /** A room's model in the panel, lined up with its room before it's kept. */
   const roomPreview3d = $derived.by((): RoomPreview3D | null => {
-    const p = scans.panel;
+    const p = models.panel;
     const facts = p?.incoming?.facts;
     if (!p?.whole || !p.fit || !facts?.outline || facts.ceiling == null || p.target.kind !== "room") return null;
     const { x, y, turn } = p.fit;
     return { glb: p.incoming!.glb, room: p.target.room, at: { x, y }, turn, ceiling: facts.ceiling, outline: facts.outline, kept: p.step === "kept" };
   });
-  /** Over a room's scan: its walls, the drawn room's where they differ, the pieces it found that will be kept. */
+  /** Over a room's model: its walls, the drawn room's where they differ, the pieces it found that will be kept. */
   const overlay3d = $derived.by((): Overlay3D | null => {
-    const p = scans.panel;
-    const room = scans.room;
+    const p = models.panel;
+    const room = models.room;
     if (!p || !room || p.step === "kept") return null;
     const outline = p.incoming?.facts.outline;
     if (outline && p.fit) {
       const ghosts = p.found.filter((f) => f.take).map((f) => foundOnPlan(f.piece, p.fit!));
-      // Once the scan's shape is picked, the drawing's no longer the room's.
+      // Once the model's shape is picked, the drawing's no longer the room's.
       const drawn = p.fit.score < MATCHES && !p.reshape;
       return { room, outline, at: { x: p.fit.x, y: p.fit.y }, turn: p.fit.turn, drawn, ghosts };
     }
-    const kept = scans.models[room];
+    const kept = models.byPlace[room];
     if (p.incoming || !kept?.outline || !kept.at) return null;
-    return { room, outline: kept.outline, at: kept.at, turn: kept.turn, drawn: scans.keptMatch(room) < MATCHES, ghosts: [] };
+    return { room, outline: kept.outline, at: kept.at, turn: kept.turn, drawn: models.keptMatch(room) < MATCHES, ghosts: [] };
   });
-  const panelPiece = $derived(scans.piece ? (places.find((p) => p.id === scans.piece)?.name ?? null) : null);
+  const panelPiece = $derived(models.piece ? (places.find((p) => p.id === models.piece)?.name ?? null) : null);
   const panelRoom = $derived.by(() => {
-    const room = scans.panel ? scanRoom(scans.panel.target) : null;
+    const room = models.panel ? modelRoom(models.panel.target) : null;
     return room ? (rooms.find((r) => r.id === room)?.name ?? "") : "";
   });
   const pieceLinks = $derived(Object.fromEntries(levels3d.flatMap((l) => l.pins.map((p) => [p.id, paths.items(p.id)]))));
@@ -754,8 +754,8 @@
 
   function stepBack(event: KeyboardEvent) {
     if ((event.target as HTMLElement).closest("input, textarea, select")) return;
-    if (scans.panel) {
-      scans.close();
+    if (models.panel) {
+      models.close();
     } else if (pickedPiece) {
       pickedPiece = null;
     } else if (widgetBoard?.stepBack()) {
@@ -786,7 +786,7 @@
 
 <div class="home" class:editing class:arranging={board.arranging}>
   {#if empty}
-    <FirstRun ondraw={startEditing} onscans={chooseRoomScans} dropping={scansOver} making={scans.making} />
+    <FirstRun ondraw={startEditing} onmodels={chooseRoomModels} dropping={modelsOver} making={models.making} />
   {:else}
     <WidgetBoard bind:this={widgetBoard} {editing} {onboarding} house={houseTile} body={widgetBody} steps={firstSteps} />
 
@@ -971,24 +971,24 @@
           onfail={() => (no3d = true)}
           selected={pickedPiece}
           onselect={(id) => (pickedPiece = id)}
-          scanned={scannedPieces}
-          onscan={scans.panel ? undefined : scanOf}
+          withModels={piecesWithModels}
+          onmodel={models.panel ? undefined : modelOf}
           preview={preview3d}
           roomPreview={roomPreview3d}
           overlay={overlay3d}
-          aside={scans.panel && scans.panel.step !== "kept" ? scanPanelW + 12 : 0}
-          ondropscan={dropScan}
-          ondragpanel={(over) => (scanOverPanel = over)}
-          onscanfail={(id) => (brokenScans = new Set([...brokenScans, id]))}
+          aside={models.panel && models.panel.step !== "kept" ? modelPanelW + 12 : 0}
+          ondropmodel={dropModel}
+          ondragpanel={(over) => (modelOverPanel = over)}
+          onmodelfail={(id) => (brokenModels = new Set([...brokenModels, id]))}
         />
-        {#if scans.panel}
-          {@const target = scans.panel.target}
-          <ScanPanel
-            bind:width={scanPanelW}
+        {#if models.panel}
+          {@const target = models.panel.target}
+          <ModelPanel
+            bind:width={modelPanelW}
             pieceName={panelPiece}
             roomName={panelRoom}
             pieces={target.kind === "room" ? roomPieces(target.room) : []}
-            dropping={scanOverPanel}
+            dropping={modelOverPanel}
           />
         {/if}
       </div>

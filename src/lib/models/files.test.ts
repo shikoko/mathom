@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { bytes, hull, isModelFile, lieOf, matchPiece, metres, metresPerUnit, nameFromFile, triangles } from "./files";
 
-describe("scan files", () => {
-  it("knows a scan by its name", () => {
+describe("model files", () => {
+  it("knows a model file by its name", () => {
     expect(isModelFile("C:\\Users\\me\\Downloads\\couch.GLB")).toBe(true);
     expect(isModelFile("/home/me/chair.usdz")).toBe(true);
     expect(isModelFile("/home/me/IMG_2041.jpg")).toBe(false);
@@ -47,7 +47,7 @@ describe("scan files", () => {
     expect(ring).toHaveLength(4);
   });
 
-  it("finds which way a scan lies", () => {
+  it("finds which way a model lies", () => {
     // A 2 x 0.8 footprint turned 30°.
     const t = Math.PI / 6;
     const corners = [

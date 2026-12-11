@@ -1,7 +1,7 @@
 <script lang="ts">
   // Home before there are any rooms. First a welcome with the house on an
   // LED panel; "Get started" turns it into the three first steps, the first
-  // of which opens the plan, or makes the rooms from room scans (chosen, or
+  // of which opens the plan, or makes the rooms from room models (chosen, or
   // dropped anywhere on Home).
   import { cubicOut } from "svelte/easing";
   import { fade, fly } from "svelte/transition";
@@ -12,17 +12,17 @@
 
   let {
     ondraw,
-    onscans,
+    onmodels,
     dropping = false,
     making = null,
   }: {
     /** Opens the plan to draw the first room. */
     ondraw: () => void;
-    /** Asks for room scans, to make the rooms from. */
-    onscans?: () => void;
-    /** Scan files are being dragged over Home. */
+    /** Asks for room models, to make the rooms from. */
+    onmodels?: () => void;
+    /** Model files are being dragged over Home. */
     dropping?: boolean;
-    /** Room scans being made into rooms. */
+    /** Room models being made into rooms. */
     making?: { done: number; of: number; file: string } | null;
   } = $props();
 
@@ -80,8 +80,8 @@
             <div class="foot">
               {#if n === 0}
                 <button class="btn primary" onclick={ondraw}><Icon name="plan" />Draw rooms</button>
-                {#if onscans}
-                  <button class="btn" onclick={onscans} title="Make each room from its 3D scan: GLB, glTF, OBJ or USDZ"
+                {#if onmodels}
+                  <button class="btn" onclick={onmodels} title="Make each room from its 3D scan: GLB, glTF, OBJ or USDZ"
                     ><Icon name="scan" />From room scans…</button
                   >
                 {/if}
@@ -295,7 +295,7 @@
     }
   }
 
-  /* Scan files over Home: the whole of it takes them. */
+  /* Model files over Home: the whole of it takes them. */
   .first-run {
     position: relative;
   }

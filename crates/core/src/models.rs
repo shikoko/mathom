@@ -1,11 +1,11 @@
-//! 3D scans of furniture and rooms, made with a phone app and dropped on
+//! 3D models of furniture and rooms, made with a phone app and dropped on
 //! the house.
 //!
-//! A scan file is first copied in to wait while it's looked at ("staged"),
+//! A model file is first copied in to wait while it's looked at ("staged"),
 //! with the files it uses beside it, like a glTF's buffers or an OBJ's
 //! materials and pictures. Kept, it moves under its piece's own folder next to
 //! the light copy the house draws, which the UI makes. Each time a piece gets
-//! a scan it goes in a new folder, so nothing shows an old copy by mistake.
+//! a model it goes in a new folder, so nothing shows an old copy by mistake.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -14,38 +14,38 @@ use std::path::{Component, Path, PathBuf};
 
 use rusqlite::{OptionalExtension, Row, params};
 
-use crate::model::{ModelFacts, PlaceKind, PlaceModel, Point, StagedModel};
 use crate::store::{new_id, now};
+use crate::types::{ModelFacts, PlaceKind, PlaceModel, Point, StagedModel};
 use crate::{Error, Result, Store};
 
 pub(crate) const MODELS_DIR: &str = "models";
-/// Where scans wait while they're looked at, inside the models folder.
+/// Where models wait while they're looked at, inside the models folder.
 const INCOMING: &str = "incoming";
 const ORIGINAL: &str = "original";
 const LIGHT: &str = "light.glb";
 
-/// The scan files MATHOM reads, by extension.
+/// The model files MATHOM reads, by extension.
 pub const MODEL_TYPES: &[&str] = &["glb", "gltf", "obj", "usdz", "usd", "usda", "usdc"];
 
-/// Bigger than this, it's not a scan of one piece of furniture.
+/// Bigger than this, it's not a model of one piece of furniture.
 const MOST_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 /// The light copy is made small; one bigger than this didn't come from MATHOM.
 const MOST_LIGHT: usize = 64 * 1024 * 1024;
 /// Nothing in a home is bigger than this, in metres.
 const MOST_METRES: f64 = 100.0;
-/// Most corners a room scan's outline has.
+/// Most corners a room model's outline has.
 const MOST_CORNERS: usize = 256;
 
 const COLUMNS: &str = "place_id, file_name, original, light, size, light_size, triangles,
      light_triangles, width, depth, height, turn, updated_at, outline, ceiling, at_x, at_y";
 
 impl Store {
-    /// Where scans are kept.
+    /// Where models are kept.
     pub fn models_dir(&self) -> PathBuf {
         self.data_dir().join(MODELS_DIR)
     }
 
-    /// Every piece's scan.
+    /// Every piece's model.
     pub fn models(&self) -> Result<Vec<PlaceModel>> {
         let mut stmt = self.conn.prepare(&format!(
             "SELECT {COLUMNS} FROM place_models ORDER BY place_id"
@@ -54,7 +54,7 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// One piece's scan, if it has one.
+    /// One piece's model, if it has one.
     pub fn place_model(&self, place_id: &str) -> Result<Option<PlaceModel>> {
         Ok(self
             .conn
@@ -98,7 +98,7 @@ impl Store {
         })
     }
 
-    /// Copies a scan file in to be looked at, with the files it uses that sit
+    /// Copies a model file in to be looked at, with the files it uses that sit
     /// beside it. Nothing is kept until [`Store::keep_model`].
     pub fn stage_model(&self, source: &Path) -> Result<StagedModel> {
         let file_name = source
@@ -167,7 +167,7 @@ impl Store {
         }
     }
 
-    /// Lets go of a scan that was looked at and not kept.
+    /// Lets go of a model that was looked at and not kept.
     pub fn discard_staged_model(&self, id: &str) -> Result<()> {
         check_id(id)?;
         let dir = self.models_dir().join(INCOMING).join(id);
@@ -177,7 +177,7 @@ impl Store {
         Ok(())
     }
 
-    /// Clears scans left waiting when MATHOM last closed.
+    /// Clears models left waiting when MATHOM last closed.
     pub fn clear_staged_models(&self) -> Result<()> {
         let dir = self.models_dir().join(INCOMING);
         if dir.exists() {
@@ -186,8 +186,8 @@ impl Store {
         Ok(())
     }
 
-    /// Keeps a staged scan as a piece's or a room's, with the light copy the
-    /// house draws. A scan it had before goes; a room's new scan waits to be
+    /// Keeps a staged model as a piece's or a room's, with the light copy the
+    /// house draws. A model it had before goes; a room's new model waits to be
     /// put on the plan ([`Store::set_model_place`]).
     pub fn keep_model(
         &mut self,
@@ -204,7 +204,7 @@ impl Store {
             PlaceKind::Room => true,
             _ => return Err(Error::invalid("Scans go on furniture and rooms.")),
         };
-        // A room's scan says where its walls are and how high its ceiling.
+        // A room's model says where its walls are and how high its ceiling.
         let (outline, ceiling) = if room {
             let outline = facts.outline.as_deref().unwrap_or_default();
             if outline.len() < 3
@@ -292,7 +292,7 @@ impl Store {
             let _ = fs::remove_dir_all(&folder);
             return Err(error);
         }
-        // The scan it had before.
+        // The model it had before.
         if let Ok(entries) = fs::read_dir(self.models_dir().join(place_id)) {
             for entry in entries.flatten() {
                 if entry.file_name() != version.as_str() {
@@ -303,7 +303,7 @@ impl Store {
         self.place_model(place_id)?.ok_or(Error::NotFound("scan"))
     }
 
-    /// Turns a piece's scan where it stands (radians).
+    /// Turns a piece's model where it stands (radians).
     pub fn turn_model(&mut self, place_id: &str, turn: f64) -> Result<PlaceModel> {
         if !turn.is_finite() {
             return Err(Error::invalid("That isn't a turn."));
@@ -318,7 +318,7 @@ impl Store {
         self.place_model(place_id)?.ok_or(Error::NotFound("scan"))
     }
 
-    /// Puts a room's scan on the plan: its middle at `at` (plan units),
+    /// Puts a room's model on the plan: its middle at `at` (plan units),
     /// turned `turn` (radians).
     pub fn set_model_place(&mut self, place_id: &str, at: Point, turn: f64) -> Result<PlaceModel> {
         if ![at.x, at.y, turn].iter().all(|v| v.is_finite()) || at.x.abs() > 1e6 || at.y.abs() > 1e6
@@ -340,7 +340,7 @@ impl Store {
         self.place_model(place_id)?.ok_or(Error::NotFound("scan"))
     }
 
-    /// Takes a scan away; a piece goes back to being drawn as a block, a
+    /// Takes a model away; a piece goes back to being drawn as a block, a
     /// room as drawn.
     pub fn remove_model(&mut self, place_id: &str) -> Result<()> {
         self.conn
@@ -349,7 +349,7 @@ impl Store {
         Ok(())
     }
 
-    /// Deletes a piece's scan files, once its row has gone.
+    /// Deletes a piece's model files, once its row has gone.
     pub(crate) fn remove_model_files(&self, place_id: &str) {
         if check_id(place_id).is_ok() {
             let _ = fs::remove_dir_all(self.models_dir().join(place_id));
@@ -357,10 +357,10 @@ impl Store {
     }
 }
 
-/// A file a scan uses, by its path from the scan's folder.
+/// A file a model uses, by its path from the model's folder.
 struct Used {
     path: PathBuf,
-    /// Without it the scan can't be read at all.
+    /// Without it the model can't be read at all.
     needed: bool,
 }
 
@@ -381,8 +381,8 @@ fn check_id(id: &str) -> Result<()> {
     }
 }
 
-/// A path written inside a scan file, if it's one beside it or below; never
-/// one that climbs out of the scan's folder or starts somewhere else.
+/// A path written inside a model file, if it's one beside it or below; never
+/// one that climbs out of the model's folder or starts somewhere else.
 fn beside(written: &str) -> Option<PathBuf> {
     let written = percent_decoded(written.trim()).replace('\\', "/");
     let path = PathBuf::from(&written);
@@ -502,7 +502,7 @@ fn obj_uses(source: &Path) -> Vec<Used> {
     out
 }
 
-/// The scan file in a staged folder (the rest are files it uses).
+/// The model file in a staged folder (the rest are files it uses).
 fn main_file(dir: &Path) -> Option<String> {
     fs::read_dir(dir).ok()?.flatten().find_map(|entry| {
         let name = entry.file_name().into_string().ok()?;

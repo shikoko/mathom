@@ -464,7 +464,7 @@ pub struct PlacePath {
     pub path: String,
 }
 
-/// A 3D scan of a piece of furniture: the file as it came from the phone
+/// A 3D model of a piece of furniture: the file as it came from the phone
 /// app, and the light copy the house draws.
 #[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -487,17 +487,17 @@ pub struct PlaceModel {
     /// A piece's: how far it's turned from standing with its back to the
     /// nearest wall. A room's: how far it's turned on the plan. In radians.
     pub turn: f64,
-    /// A room's scan: the outline its walls make on the floor, in metres
+    /// A room's model: the outline its walls make on the floor, in metres
     /// round its own middle.
     pub outline: Option<Vec<Point>>,
-    /// A room's scan: its ceiling's height over its floor, in metres.
+    /// A room's model: its ceiling's height over its floor, in metres.
     pub ceiling: Option<f64>,
-    /// A room's scan: where its middle is on the plan, once it's been put there.
+    /// A room's model: where its middle is on the plan, once it's been put there.
     pub at: Option<Point>,
     pub updated_at: String,
 }
 
-/// A scan file copied in to be looked at before it's kept.
+/// A model file copied in to be looked at before it's kept.
 #[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct StagedModel {
@@ -509,7 +509,7 @@ pub struct StagedModel {
     pub size: i64,
 }
 
-/// What the UI worked out from a scan while making its light copy.
+/// What the UI worked out from a model while making its light copy.
 #[derive(Debug, Clone, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(optional_fields = nullable)]
@@ -519,10 +519,10 @@ pub struct ModelFacts {
     pub width: f64,
     pub depth: f64,
     pub height: f64,
-    /// A room's scan: the outline its walls make on the floor, in metres.
+    /// A room's model: the outline its walls make on the floor, in metres.
     #[serde(default)]
     pub outline: Option<Vec<Point>>,
-    /// A room's scan: its ceiling's height over its floor, in metres.
+    /// A room's model: its ceiling's height over its floor, in metres.
     #[serde(default)]
     pub ceiling: Option<f64>,
 }

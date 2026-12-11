@@ -1,9 +1,9 @@
-// A scan on a slow turntable, for the panel: its light copy as scanned, on
+// A model on a slow turntable, for the panel: its light copy as scanned, on
 // a disc of the theme's floor, turning while the panel is open.
 
 import * as THREE from "three";
 import { readTheme } from "../house3d/stage";
-import { disposeScan, dress, loadLight } from "./light";
+import { disposeModel, dress, loadLight } from "./light";
 
 export class Turntable {
   private renderer: THREE.WebGLRenderer;
@@ -61,7 +61,7 @@ export class Turntable {
     this.turn = turn;
     if (!glb) return this.put(null);
     const group = await loadLight(glb);
-    if (ticket !== this.ticket) return disposeScan(group);
+    if (ticket !== this.ticket) return disposeModel(group);
     const box = new THREE.Box3().setFromObject(group);
     const size = box.getSize(new THREE.Vector3());
     const p = readTheme(this.host).palette;
@@ -90,7 +90,7 @@ export class Turntable {
   private put(group: THREE.Group | null) {
     if (this.model) {
       this.scene.remove(this.model);
-      disposeScan(this.model);
+      disposeModel(this.model);
     }
     this.model = group;
     if (group) this.scene.add(group);

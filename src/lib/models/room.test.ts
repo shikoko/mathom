@@ -17,7 +17,7 @@ import {
   roomNameFromFile,
 } from "./room";
 
-/** A made-up room scan: a floor of these corners, walls round it, and a ceiling. */
+/** A made-up room model: a floor of these corners, walls round it, and a ceiling. */
 function room(corners: Point[], height = 2.5, extra: (b: Mesh) => void = () => {}) {
   const b = new Mesh();
   b.flat(corners, 0, true);
@@ -79,7 +79,7 @@ const box = (pts: Point[]) => ({
   y1: Math.max(...pts.map((p) => p.y)),
 });
 
-describe("room scans", () => {
+describe("room models", () => {
   it("tells a room from a piece of furniture by its size", () => {
     expect(looksLikeRoom({ width: 4.2, depth: 3.1, height: 2.5 })).toBe(true);
     expect(looksLikeRoom({ width: 2.2, depth: 0.9, height: 0.8 })).toBe(false);
@@ -148,26 +148,26 @@ describe("room scans", () => {
     expect(outline).toHaveLength(5);
   });
 
-  it("lines a scan up with the room drawn for it", () => {
-    // The scan is 4 by 3 m round its middle; the room is drawn 3 by 4, turned a quarter.
-    const scan = rect(-200, -150, 400, 300);
+  it("lines a model up with the room drawn for it", () => {
+    // The model is 4 by 3 m round its middle; the room is drawn 3 by 4, turned a quarter.
+    const model = rect(-200, -150, 400, 300);
     const drawn = rect(1000, 500, 300, 400);
-    const [best] = fitOutline(scan, drawn);
+    const [best] = fitOutline(model, drawn);
     expect(best.score).toBeGreaterThan(0.95);
     expect(Math.abs(Math.sin(best.turn))).toBeCloseTo(1, 5);
-    const c = centroid(scan.map((p) => placed(p, best)));
+    const c = centroid(model.map((p) => placed(p, best)));
     expect(c.x).toBeCloseTo(1150, -1);
     expect(c.y).toBeCloseTo(700, -1);
   });
 
-  it("says how far a scan is from the room drawn for it", () => {
-    const scan = rect(-200, -150, 400, 300);
-    const [best] = fitOutline(scan, rect(0, 0, 300, 300));
+  it("says how far a model is from the room drawn for it", () => {
+    const model = rect(-200, -150, 400, 300);
+    const [best] = fitOutline(model, rect(0, 0, 300, 300));
     expect(best.score).toBeGreaterThan(0.7);
     expect(best.score).toBeLessThan(0.8);
   });
 
-  it("lines a scan up with a room drawn at a slant", () => {
+  it("lines a model up with a room drawn at a slant", () => {
     const turn = 0.3;
     const drawn = rect(-150, -100, 300, 200).map((p) => placed(p, { x: 400, y: 400, turn }));
     const [best] = fitOutline(rect(-150, -100, 300, 200), drawn);
@@ -185,14 +185,14 @@ describe("room scans", () => {
     expect(pieceNameOf("Mesh_12")).toBeNull();
   });
 
-  it("names a room from its scan's file", () => {
+  it("names a room from its model's file", () => {
     expect(roomNameFromFile("Living room.glb")).toBe("Living room");
     expect(roomNameFromFile("bedroom_scan_2.usdz")).toBe("Bedroom");
     expect(roomNameFromFile("Room 3.glb")).toBeNull();
     expect(roomNameFromFile("Polycam export 2026-12-10.glb")).toBeNull();
   });
 
-  it("turns a scan a quarter at a time, square to the same wall", () => {
+  it("turns a model a quarter at a time, square to the same wall", () => {
     const fits = fitOutline(rect(-150, -100, 300, 200), rect(-150, -100, 300, 200).map((p) => placed(p, { x: 0, y: 0, turn: 0.3 })));
     expect(fits).toHaveLength(8);
     let turn = fits[0].turn;
@@ -205,7 +205,7 @@ describe("room scans", () => {
     expect(Math.abs(Math.sin(turn - fits[0].turn))).toBeLessThan(1e-9);
   });
 
-  it("puts a scan's walls and its pieces on the plan where it's lined up", () => {
+  it("puts a model's walls and its pieces on the plan where it's lined up", () => {
     const fit = { x: 500, y: 300, turn: Math.PI / 2 };
     const corners = cornersOnPlan(rect(-2, -1.5, 4, 3), fit);
     // 4 by 3 m turned a quarter: 3 m across, 4 m down, round (500, 300).
@@ -221,13 +221,13 @@ describe("room scans", () => {
     expect(sofa.angle).toBeCloseTo(Math.PI / 2, 5);
   });
 
-  it("says how much of a room a scan covers", () => {
+  it("says how much of a room a model covers", () => {
     expect(overlapOf(rect(0, 0, 100, 100), rect(0, 0, 100, 100))).toBeCloseTo(1, 5);
     expect(overlapOf(rect(0, 0, 100, 100), rect(50, 0, 100, 100))).toBeCloseTo(1 / 3, 5);
     expect(overlapOf(rect(0, 0, 100, 100), rect(200, 0, 100, 100))).toBe(0);
   });
 
-  it("knows which of a room's pieces a scan found, each once", () => {
+  it("knows which of a room's pieces a model found, each once", () => {
     const at = { x: 0, z: 0, width: 1, depth: 1, height: 1, angle: 0 };
     const found = [
       { name: "TV", ...at },

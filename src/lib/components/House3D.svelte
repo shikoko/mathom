@@ -11,8 +11,8 @@
   import { layoutRails, railLine, type RailSpot } from "../callouts";
   import "./callouts.css";
   import type { Anchor3D, HouseStage, Level3D, Overlay3D, Preview3D, RoomPreview3D, Theme } from "../house3d/stage";
-  import { isModelFile } from "../scan/files";
-  import type { ScanTarget } from "../scan/scans.svelte";
+  import { isModelFile } from "../models/files";
+  import type { ModelTarget } from "../models/models.svelte";
   import Icon from "./Icon.svelte";
   import { TILT_RANGE } from "../plan";
   import { theme } from "../theme.svelte";
@@ -32,27 +32,27 @@
     onclear: () => void;
     /** 3D can't be drawn here; the caller shows the SVG house instead. */
     onfail: () => void;
-    /** The piece picked in the set, which offers to take a scan. */
+    /** The piece picked in the set, which offers to take a model. */
     selected?: string | null;
     onselect?: (id: string | null) => void;
-    /** Pieces that have a scan. */
-    scanned?: Set<string>;
+    /** Pieces that have a model. */
+    withModels?: Set<string>;
     /** "+ Scan" on a piece. */
-    onscan?: (id: string) => void;
-    /** A scan shown before it's kept. */
+    onmodel?: (id: string) => void;
+    /** A model shown before it's kept. */
     preview?: Preview3D | null;
-    /** A room's scan shown before it's kept. */
+    /** A room's model shown before it's kept. */
     roomPreview?: RoomPreview3D | null;
-    /** Lines and boxes over a room's scan. */
+    /** Lines and boxes over a room's model. */
     overlay?: Overlay3D | null;
     /** Room kept clear on the right, for a panel over the house. */
     aside?: number;
-    /** A scan file dropped on the house: on a piece, its floor, a room, or the panel. */
-    ondropscan?: (paths: string[], target: ScanTarget | { kind: "panel" } | null) => void;
-    /** A scan file is over the panel. */
+    /** A model file dropped on the house: on a piece, its floor, a room, or the panel. */
+    ondropmodel?: (paths: string[], target: ModelTarget | { kind: "panel" } | null) => void;
+    /** A model file is over the panel. */
     ondragpanel?: (over: boolean) => void;
-    /** A piece's scan couldn't be loaded. */
-    onscanfail?: (id: string) => void;
+    /** A piece's model couldn't be loaded. */
+    onmodelfail?: (id: string) => void;
   }
 
   let {
@@ -66,15 +66,15 @@
     onfail,
     selected = null,
     onselect,
-    scanned = new Set(),
-    onscan,
+    withModels = new Set(),
+    onmodel,
     preview = null,
     roomPreview = null,
     overlay = null,
     aside = 0,
-    ondropscan,
+    ondropmodel,
     ondragpanel,
-    onscanfail,
+    onmodelfail,
   }: Props = $props();
 
   /** Narrower than this, the names stay off the stage. */
@@ -207,7 +207,7 @@
           settled = frame.settled;
           turning = frame.turning;
         };
-        made.onscanfail = (id) => onscanfail?.(id);
+        made.onmodelfail = (id) => onmodelfail?.(id);
         canvas.addEventListener("webglcontextlost", onfail);
         stage = made;
       })
@@ -312,16 +312,16 @@
     return a?.seen && chipFor && list.some((c) => c.key === chipFor) ? { id: chipFor, x: a.x, y: a.y } : null;
   });
 
-  // Scan files dragged over the house: what they'd land on.
+  // Model files dragged over the house: what they'd land on.
   let dragging = $state(false);
   let dropAt = $state<{ x: number; y: number } | null>(null);
-  let target = $state.raw<ScanTarget | { kind: "panel" } | null>(null);
+  let target = $state.raw<ModelTarget | { kind: "panel" } | null>(null);
   const dropOn = $derived(dragging && target?.kind === "piece" ? target.id : null);
   const dropRoom = $derived(dragging && target?.kind === "room" ? target.room : null);
 
-  function targetAt(p: { x: number; y: number }): ScanTarget | { kind: "panel" } | null {
+  function targetAt(p: { x: number; y: number }): ModelTarget | { kind: "panel" } | null {
     if (!stage || !canvas) return null;
-    if (document.elementFromPoint(p.x, p.y)?.closest("[data-scan-drop]")) return { kind: "panel" };
+    if (document.elementFromPoint(p.x, p.y)?.closest("[data-model-drop]")) return { kind: "panel" };
     const r = canvas.getBoundingClientRect();
     const [x, y] = [p.x - r.left, p.y - r.top];
     if (x < 0 || y < 0 || x > r.width || y > r.height) return null;
@@ -361,7 +361,7 @@
         const files = paths.filter(isModelFile);
         const on = targetAt(p);
         target = null;
-        if (files.length) ondropscan?.(files, on);
+        if (files.length) ondropmodel?.(files, on);
       },
     }),
   );
@@ -496,10 +496,10 @@
     {/each}
   {/if}
 
-  {#if chip && onscan}
-    {@const has = scanned.has(chip.id)}
+  {#if chip && onmodel}
+    {@const has = withModels.has(chip.id)}
     <button
-      class="scan-chip"
+      class="model-chip"
       style:left="{chip.x}px"
       style:top="{chip.y}px"
       onpointerenter={() => nameOver(chip.id)}
@@ -509,7 +509,7 @@
         // The chip goes with the panel, before the pointer can leave it.
         clearTimeout(linger);
         lingering = null;
-        onscan(id);
+        onmodel(id);
       }}
       title={has ? `See or replace ${nameOf(chip.id) || roomName(chip.id)}'s scan` : `Add a 3D scan of ${nameOf(chip.id) || roomName(chip.id)}`}
       ><Icon name={has ? "scan" : "plus"} size={12} stroke={2} />Scan</button
@@ -573,7 +573,7 @@
   }
 
   /* "+ Scan" over a piece in the set. */
-  .scan-chip {
+  .model-chip {
     position: absolute;
     z-index: 2;
     display: inline-flex;
@@ -595,7 +595,7 @@
     animation: chip-in 0.18s ease-out;
   }
 
-  .scan-chip:hover {
+  .model-chip:hover {
     background: var(--accent-hover);
   }
 
@@ -606,7 +606,7 @@
     }
   }
 
-  /* What a scan file being dragged would land on. */
+  /* What a model file being dragged would land on. */
   .drop-tag {
     position: absolute;
     z-index: 2;
@@ -628,7 +628,7 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .scan-chip {
+    .model-chip {
       animation: none;
     }
   }

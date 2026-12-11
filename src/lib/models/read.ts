@@ -1,4 +1,4 @@
-// A 3D scan from a phone app, read with three.js and made light enough for
+// A 3D model from a phone app, read with three.js and made light enough for
 // the house: stood up, brought to metres, turned to lie square, simplified,
 // its pictures made smaller, and written out as one GLB. Loaded with the
 // house (three.js comes in its chunk).
@@ -23,7 +23,7 @@ const LIGHT_PICTURE = 1024;
 const ROOM_TRIANGLES = 40000;
 const ROOM_PICTURE = 2048;
 
-/** The ways a scan can be stood up, tried in turn when it comes in lying down. */
+/** The ways a model can be stood up, tried in turn when it comes in lying down. */
 const UPRIGHT = [
   new THREE.Euler(0, 0, 0),
   new THREE.Euler(-Math.PI / 2, 0, 0),
@@ -34,30 +34,30 @@ const UPRIGHT = [
 ];
 export const UPRIGHTS = UPRIGHT.length;
 
-/** One piece of a scan with one look: its shape, and its picture or colours. */
+/** One piece of a model with one look: its shape, and its picture or colours. */
 interface Part {
   geometry: THREE.BufferGeometry;
   map: THREE.Texture | null;
   color: THREE.Color;
-  /** The names of the parts of the scan it's in, nearest first, like ["Sofa0", "Object_grp"]. */
+  /** The names of the parts of the model it's in, nearest first, like ["Sofa0", "Object_grp"]. */
   names: string[];
 }
 
-/** A read scan, before it's made light. */
-export interface ReadScan {
+/** A read model, before it's made light. */
+export interface ReadModel {
   parts: Part[];
   triangles: number;
 }
 
-/** Where files a scan uses are looked for: beside it, wherever it was copied. */
+/** Where files a model uses are looked for: beside it, wherever it was copied. */
 const BESIDE = "beside:";
 
 /**
- * Reads a scan file. `url` loads it; files it uses beside it (a glTF's
+ * Reads a model file. `url` loads it; files it uses beside it (a glTF's
  * buffers, an OBJ's materials) load through `besideUrl`, given their path
- * from the scan's folder.
+ * from the model's folder.
  */
-export async function readScan(url: string, fileName: string, besideUrl: (relative: string) => string): Promise<ReadScan> {
+export async function readModel(url: string, fileName: string, besideUrl: (relative: string) => string): Promise<ReadModel> {
   const manager = new THREE.LoadingManager();
   manager.setURLModifier((u) => (u.startsWith(BESIDE) ? besideUrl(decodeURIComponent(u.slice(BESIDE.length)).replace(/\\/g, "/")) : u));
   const kind = extensionOf(fileName);
@@ -96,7 +96,7 @@ export async function readScan(url: string, fileName: string, besideUrl: (relati
 
 const trianglesOf = (g: THREE.BufferGeometry) => (g.index ? g.index.count : g.getAttribute("position").count) / 3;
 
-/** Every mesh in a scan as plain parts, placed where they are in the scan. */
+/** Every mesh in a model as plain parts, placed where they are in the model. */
 function partsOf(root: THREE.Object3D): Part[] {
   root.updateMatrixWorld(true);
   const parts: Part[] = [];
@@ -125,7 +125,7 @@ function partsOf(root: THREE.Object3D): Part[] {
   return parts;
 }
 
-/** A copy with only what a scan needs (place, picture place, colour), as plain floats, with an index. */
+/** A copy with only what a model needs (place, picture place, colour), as plain floats, with an index. */
 function plain(source: THREE.BufferGeometry): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
   const copy = (name: string, size: number) => {
@@ -146,11 +146,11 @@ function plain(source: THREE.BufferGeometry): THREE.BufferGeometry {
   return g;
 }
 
-/** A scan's size in metres, stood up the `upright`th way: enough to tell a room from a piece before it's made light. */
-export function sizeOf(scan: ReadScan, upright = 0): { width: number; depth: number; height: number } {
+/** A model's size in metres, stood up the `upright`th way: enough to tell a room from a piece before it's made light. */
+export function sizeOf(model: ReadModel, upright = 0): { width: number; depth: number; height: number } {
   const turn = new THREE.Matrix4().makeRotationFromEuler(UPRIGHT[upright % UPRIGHT.length]);
   const box = new THREE.Box3();
-  for (const p of scan.parts) {
+  for (const p of model.parts) {
     p.geometry.computeBoundingBox();
     box.union(p.geometry.boundingBox!.clone().applyMatrix4(turn));
   }
@@ -168,14 +168,14 @@ export interface Light {
 }
 
 /**
- * Makes a scan's light copy: stood up the `upright`th way, in metres, lying
+ * Makes a model's light copy: stood up the `upright`th way, in metres, lying
  * square with its width across, standing on the floor at the middle, with
  * at most LIGHT_TRIANGLES triangles. A room's (`room`) stands on its floor,
  * not its lowest point, and comes with its walls' outline, its ceiling and
  * the pieces it names.
  */
-export async function makeLight(scan: ReadScan, upright = 0, room = false): Promise<Light> {
-  const parts = scan.parts.map((p) => ({ ...p, geometry: p.geometry.clone() }));
+export async function makeLight(model: ReadModel, upright = 0, room = false): Promise<Light> {
+  const parts = model.parts.map((p) => ({ ...p, geometry: p.geometry.clone() }));
   const all = (fn: (g: THREE.BufferGeometry) => void) => parts.forEach((p) => fn(p.geometry));
 
   all((g) => g.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(UPRIGHT[upright % UPRIGHT.length])));
@@ -251,7 +251,7 @@ export async function makeLight(scan: ReadScan, upright = 0, room = false): Prom
   return {
     glb,
     facts: {
-      triangles: Math.round(scan.triangles),
+      triangles: Math.round(model.triangles),
       lightTriangles: Math.round(parts.reduce((n, p) => n + trianglesOf(p.geometry), 0)),
       width: real.x,
       depth: real.z,
@@ -285,7 +285,7 @@ function joined(parts: Part[]): [Float32Array, Uint32Array] {
 }
 
 /**
- * The pieces of furniture a room scan names (RoomPlan's "Sofa0",
+ * The pieces of furniture a room model names (RoomPlan's "Sofa0",
  * "Storage1" and so on): each part goes with the nearest name that's a
  * piece, and each such name is one piece, with the box round it.
  */

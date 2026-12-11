@@ -2,7 +2,7 @@
 import type { Point } from "./Point";
 
 /**
- * What the UI worked out from a scan while making its light copy.
+ * What the UI worked out from a model while making its light copy.
  */
 export type ModelFacts = {
   triangles: number;
@@ -11,11 +11,11 @@ export type ModelFacts = {
   depth: number;
   height: number;
   /**
-   * A room's scan: the outline its walls make on the floor, in metres.
+   * A room's model: the outline its walls make on the floor, in metres.
    */
   outline?: Array<Point> | null;
   /**
-   * A room's scan: its ceiling's height over its floor, in metres.
+   * A room's model: its ceiling's height over its floor, in metres.
    */
   ceiling?: number | null;
 };

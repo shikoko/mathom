@@ -40,7 +40,7 @@ pub fn run() {
             store.clear_staged_models()?;
             std::fs::create_dir_all(store.models_dir())?;
             // Photos are shown straight from the library folder, scans from
-            // the inbox's, and furniture's 3D scans from theirs.
+            // the inbox's, and furniture's 3D models from theirs.
             app.asset_protocol_scope()
                 .allow_directory(store.files_dir(), true)?;
             app.asset_protocol_scope()

@@ -72,19 +72,19 @@ export interface Api {
   /** Colours a room on the plan; null takes the colour off. */
   setColor(id: string, color: string | null): Promise<Place>;
   deletePlace(id: string): Promise<void>;
-  /** Every piece's 3D scan. */
+  /** Every piece's 3D model. */
   models(): Promise<PlaceModel[]>;
-  /** Asks for a scan file. Null when the user cancels. */
+  /** Asks for a model file. Null when the user cancels. */
   pickModelFile(): Promise<string | null>;
-  /** Asks for scan files, as many as wanted. Empty when the user cancels. */
+  /** Asks for model files, as many as wanted. Empty when the user cancels. */
   pickModelFiles(): Promise<string[]>;
-  /** Copies a scan file in, with the files it uses, to look at before it's kept. */
+  /** Copies a model file in, with the files it uses, to look at before it's kept. */
   stageModel(path: string): Promise<StagedModel>;
   discardStagedModel(id: string): Promise<void>;
-  /** Keeps a staged scan as a piece's or a room's, with the light copy the house draws; one it had goes. */
+  /** Keeps a staged model as a piece's or a room's, with the light copy the house draws; one it had goes. */
   keepModel(staged: string, placeId: string, light: ArrayBuffer, facts: ModelFacts): Promise<PlaceModel>;
   turnModel(placeId: string, turn: number): Promise<PlaceModel>;
-  /** Puts a room's scan on the plan: its middle at `at`, turned `turn`. */
+  /** Puts a room's model on the plan: its middle at `at`, turned `turn`. */
   placeModel(placeId: string, at: Point, turn: number): Promise<PlaceModel>;
   removeModel(placeId: string): Promise<void>;
   items(filter?: ItemFilter): Promise<ItemSummary[]>;

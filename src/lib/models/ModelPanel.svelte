@@ -1,8 +1,8 @@
-<!-- The panel a 3D scan comes in through, over the side of the house: drop
+<!-- The panel a 3D model comes in through, over the side of the house: drop
      or choose the file, see it turn as it was scanned, then put it in. A
-     room's scan lines up with the room on the house: the panel says when its
-     walls don't match the drawing (and offers the scan's shape), and lists
-     the pieces it found. For a piece or room that has a scan, it shows that
+     room's model lines up with the room on the house: the panel says when its
+     walls don't match the drawing (and offers the model's shape), and lists
+     the pieces it found. For a piece or room that has a model, it shows that
      one, to turn, replace or remove. -->
 <script lang="ts">
   import { onMount } from "svelte";
@@ -10,16 +10,16 @@
   import { api } from "../api";
   import { bytes, metres, triangles } from "./files";
   import { MATCHES } from "./room";
-  import { scans } from "./scans.svelte";
+  import { models } from "./models.svelte";
   import type { Turntable } from "./turntable";
 
   interface Props {
     /** What the panel is about: the piece's name, or the room's for a new one. */
     pieceName: string | null;
     roomName: string;
-    /** For a scan dropped on a room: its pieces, to say which one it is. */
+    /** For a model dropped on a room: its pieces, to say which one it is. */
     pieces: { id: string; name: string }[];
-    /** A scan file is being dragged over the panel. */
+    /** A model file is being dragged over the panel. */
     dropping: boolean;
     /** How wide the panel is, so the house can keep clear of it. */
     width?: number;
@@ -27,12 +27,12 @@
 
   let { pieceName, roomName, pieces, dropping, width = $bindable(0) }: Props = $props();
 
-  const panel = $derived(scans.panel);
-  const subject = $derived(scans.room ?? scans.piece);
-  const kept = $derived(subject ? scans.models[subject] : undefined);
+  const panel = $derived(models.panel);
+  const subject = $derived(models.room ?? models.piece);
+  const kept = $derived(subject ? models.byPlace[subject] : undefined);
   const incoming = $derived(panel?.incoming ?? null);
   const newRoom = $derived(panel?.target.kind === "new-room");
-  const isNew = $derived(!!panel && !panel.whole && !scans.piece && panel.target.kind !== "piece");
+  const isNew = $derived(!!panel && !panel.whole && !models.piece && panel.target.kind !== "piece");
   const facts = $derived(incoming?.facts ?? kept ?? null);
   const fileName = $derived(incoming?.staged.fileName ?? kept?.fileName ?? "");
 
@@ -57,18 +57,18 @@
   });
 
   $effect(() => table?.resize(viewW, viewH));
-  // What turns: the scan just read, or the one the piece or room has.
+  // What turns: the model just read, or the one the piece or room has.
   const showing = $derived(incoming?.glb ?? (kept && panel?.step === "empty" ? api.fileUrl(kept.light) : null));
   $effect(() => void table?.show(showing));
-  // A room's own scan lines up on the house; here it just turns.
-  $effect(() => table?.setTurn(scans.room ? 0 : (panel?.turn ?? 0)));
+  // A room's own model lines up on the house; here it just turns.
+  $effect(() => table?.setTurn(models.room ? 0 : (panel?.turn ?? 0)));
 
   const title = $derived(newRoom ? "A new room" : panel?.whole ? roomName : isNew ? "A new piece" : (pieceName ?? "Scan"));
   const nameOf = (id: string) => pieces.find((p) => p.id === id)?.name ?? "";
 
-  // A room's scan that doesn't match how the room is drawn: why it can't take the scan's shape, if it can't.
-  const why = $derived(scans.room && scans.scanCorners ? (scans.house?.whyNot(scans.room, scans.scanCorners) ?? null) : null);
-  const keptOff = $derived(scans.room && kept && panel?.step === "empty" ? scans.keptMatch(scans.room) < MATCHES : false);
+  // A room's model that doesn't match how the room is drawn: why it can't take the model's shape, if it can't.
+  const why = $derived(models.room && models.modelCorners ? (models.house?.whyNot(models.room, models.modelCorners) ?? null) : null);
+  const keptOff = $derived(models.room && kept && panel?.step === "empty" ? models.keptMatch(models.room) < MATCHES : false);
 
   function size(f: { width: number; depth: number; height: number; ceiling?: number | null }) {
     if (panel?.whole && f.ceiling) return `${metres(f.width)} × ${metres(f.depth)}, ceiling ${metres(f.ceiling)}`;
@@ -77,10 +77,10 @@
 </script>
 
 {#if panel && panel.step !== "kept"}
-  <aside class="scan-panel" class:dropping data-scan-drop aria-label="3D scan of {title}" bind:offsetWidth={width}>
+  <aside class="model-panel" class:dropping data-model-drop aria-label="3D scan of {title}" bind:offsetWidth={width}>
     <header>
       <span class="label">{panel.whole ? "Room scan" : `3D scan · ${roomName}`}</span>
-      <button class="close" title="Close" aria-label="Close" onclick={() => scans.close()}><Icon name="close" size={14} /></button>
+      <button class="close" title="Close" aria-label="Close" onclick={() => models.close()}><Icon name="close" size={14} /></button>
     </header>
     <h2 class="one-line">{title}</h2>
 
@@ -88,15 +88,15 @@
       <div class="which" role="radiogroup" aria-label="What is it a scan of?">
         <span class="label">What is it?</span>
         <div class="choices">
-          <button class="chip" role="radio" aria-checked={panel.whole} onclick={() => scans.takeAs("room")}>
+          <button class="chip" role="radio" aria-checked={panel.whole} onclick={() => models.takeAs("room")}>
             <span class="one-line">The whole room</span>
           </button>
           {#each pieces as piece (piece.id)}
-            <button class="chip" role="radio" aria-checked={!panel.whole && panel.piece === piece.id} onclick={() => scans.takeAs(piece.id)}>
+            <button class="chip" role="radio" aria-checked={!panel.whole && panel.piece === piece.id} onclick={() => models.takeAs(piece.id)}>
               <span class="one-line">{piece.name}</span>
             </button>
           {/each}
-          <button class="chip" role="radio" aria-checked={!panel.whole && panel.piece === null} onclick={() => scans.takeAs(null)}>
+          <button class="chip" role="radio" aria-checked={!panel.whole && panel.piece === null} onclick={() => models.takeAs(null)}>
             <Icon name="plus" size={13} />A new piece
           </button>
         </div>
@@ -132,7 +132,7 @@
         <div class="drop">
           <Icon name="scan" size={28} stroke={1.4} />
           <p>Drop the scan file here</p>
-          <button class="btn" onclick={() => scans.choose()}>Choose a file…</button>
+          <button class="btn" onclick={() => models.choose()}>Choose a file…</button>
         </div>
       {/if}
     </div>
@@ -141,10 +141,10 @@
       <p class="error" role="alert">{panel.error}</p>
     {/if}
 
-    {#if (incoming && scans.mismatch) || keptOff}
+    {#if (incoming && models.mismatch) || keptOff}
       <div class="shape">
         <p class="note">
-          <span class="key scan" aria-hidden="true"></span>The scan's walls don't match how {roomName} is drawn<span
+          <span class="key model" aria-hidden="true"></span>The scan's walls don't match how {roomName} is drawn<span
             class="key drawn"
             aria-hidden="true"
           ></span>.
@@ -157,8 +157,8 @@
             >
           </div>
           {#if why}<p class="hint">It can't take the scan's shape. {why}.</p>{/if}
-        {:else if scans.room}
-          <button class="btn" onclick={() => scans.room && scans.useScanShape(scans.room)}>Use the scan's shape</button>
+        {:else if models.room}
+          <button class="btn" onclick={() => models.room && models.useModelShape(models.room)}>Use the scan's shape</button>
         {/if}
       </div>
     {/if}
@@ -196,17 +196,17 @@
 
     <div class="actions">
       {#if incoming}
-        <button class="btn" onclick={() => scans.turn()} title="Turn it a quarter"><Icon name="turn" size={15} />Turn</button>
-        <button class="btn" onclick={() => scans.standUp()} title="Lying on its side? Stand it up another way"
+        <button class="btn" onclick={() => models.turn()} title="Turn it a quarter"><Icon name="turn" size={15} />Turn</button>
+        <button class="btn" onclick={() => models.standUp()} title="Lying on its side? Stand it up another way"
           ><Icon name="upright" size={15} />Stand up</button
         >
-        <button class="btn primary end" disabled={panel.step === "saving"} onclick={() => scans.keep()}
+        <button class="btn primary end" disabled={panel.step === "saving"} onclick={() => models.keep()}
           >{newRoom ? "Add the room" : isNew ? "Add it" : "Put it in"}</button
         >
       {:else if kept && panel.step === "empty"}
-        <button class="btn" onclick={() => scans.turn()} title="Turn it a quarter"><Icon name="turn" size={15} />Turn</button>
-        <button class="btn" onclick={() => scans.choose()}>Replace…</button>
-        <button class="btn danger end" onclick={() => scans.remove(kept.placeId)}><Icon name="trash" size={15} />Remove</button>
+        <button class="btn" onclick={() => models.turn()} title="Turn it a quarter"><Icon name="turn" size={15} />Turn</button>
+        <button class="btn" onclick={() => models.choose()}>Replace…</button>
+        <button class="btn danger end" onclick={() => models.remove(kept.placeId)}><Icon name="trash" size={15} />Remove</button>
       {/if}
     </div>
 
@@ -220,7 +220,7 @@
 {/if}
 
 <style>
-  .scan-panel {
+  .model-panel {
     position: absolute;
     z-index: 3;
     /* Below the house's own buttons, and only as tall as it needs. */
@@ -239,7 +239,7 @@
     transition: background 0.2s ease;
   }
 
-  .scan-panel.dropping {
+  .model-panel.dropping {
     background: var(--surface-2);
   }
 
@@ -289,7 +289,7 @@
     line-height: 1.5;
   }
 
-  /* The two outlines on the house: the scan's in the accent, the drawing's in the text's colour. */
+  /* The two outlines on the house: the model's in the accent, the drawing's in the text's colour. */
   .key {
     display: inline-block;
     width: 14px;

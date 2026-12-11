@@ -5,11 +5,11 @@ use std::path::Path;
 use chrono::NaiveDate;
 use rusqlite::{Connection, OptionalExtension, Params, params};
 
-use crate::model::{
-    Attachment, AttachmentKind, FieldKind, Item, ItemField, ItemFilter, ItemInput, ItemSummary,
-};
 use crate::search;
 use crate::store::{FILES_DIR, PlaceIndex, clean, new_id, now};
+use crate::types::{
+    Attachment, AttachmentKind, FieldKind, Item, ItemField, ItemFilter, ItemInput, ItemSummary,
+};
 use crate::{Error, Result, Store};
 
 /// Columns for an [`ItemSummary`], selected from `items i`. Tags come back

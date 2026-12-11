@@ -97,13 +97,13 @@ pub async fn delete_place(state: State<'_, AppState>, id: String) -> Result<()> 
     with(&state, |s| s.delete_place(&id))
 }
 
-/// Every piece's 3D scan.
+/// Every piece's 3D model.
 #[tauri::command]
 pub async fn models(state: State<'_, AppState>) -> Result<Vec<PlaceModel>> {
     with(&state, |s| s.models())
 }
 
-/// Copies a scan file in, to be looked at before it's kept.
+/// Copies a model file in, to be looked at before it's kept.
 #[tauri::command]
 pub async fn stage_model(state: State<'_, AppState>, path: PathBuf) -> Result<StagedModel> {
     with(&state, |s| s.stage_model(&path))
@@ -114,7 +114,7 @@ pub async fn discard_staged_model(state: State<'_, AppState>, id: String) -> Res
     with(&state, |s| s.discard_staged_model(&id))
 }
 
-/// Keeps a staged scan as a piece's. The light copy the UI made comes as the
+/// Keeps a staged model as a piece's. The light copy the UI made comes as the
 /// request's body, the rest in its headers, so megabytes aren't sent as JSON.
 #[tauri::command]
 pub async fn keep_model(state: State<'_, AppState>, request: Request<'_>) -> Result<PlaceModel> {

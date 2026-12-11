@@ -32,10 +32,10 @@ use crate::items::{
     CleanItem, Source, guess_label, insert_item, remove_dir, stored_name, validate, write_fields,
     write_tags,
 };
-use crate::model::{
+use crate::store::{DB_FILE, FILES_DIR, PlaceIndex, new_id, now};
+use crate::types::{
     Attachment, AttachmentKind, Item, ItemField, ItemFilter, ItemInput, ItemSummary, Place,
 };
-use crate::store::{DB_FILE, FILES_DIR, PlaceIndex, new_id, now};
 use crate::{Error, Result, Store, db, search};
 
 /// Where encrypted photos and files live, inside the data folder.
