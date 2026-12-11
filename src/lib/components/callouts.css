@@ -1,0 +1,234 @@
+/*
+ * Callouts, on the house and on the 3D house alike: a thin line out from
+ * a room (or a zone or a piece) to a column at the side of the stage, and
+ * its number and name in mono capitals at the line's end. A line draws
+ * itself out when its callout shows and the name types in after it; both go
+ * back when it hides. Up close on a spot, they show one after another
+ * (--turn), the way down first.
+ *
+ * Imported by House.svelte and House3D.svelte, and only applied inside them.
+ * :where() keeps these as easy to override as the components' own styles.
+ */
+
+:where(.house, .house3d) .leaders {
+  overflow: visible;
+  pointer-events: none;
+}
+
+:where(.house, .house3d) .leader polyline {
+  fill: none;
+  stroke: color-mix(in srgb, var(--faint) 75%, transparent);
+  stroke-width: 1;
+  stroke-dasharray: 1 1;
+  stroke-dashoffset: 1;
+  opacity: 0;
+  transition:
+    stroke 0.2s ease,
+    stroke-dashoffset 0.25s ease,
+    opacity 0s linear 0.25s;
+}
+
+:where(.house, .house3d) :is(.leader circle, .leader .ring) {
+  opacity: 0;
+  transition:
+    opacity 0.15s ease,
+    stroke 0.2s ease;
+}
+
+:where(.house, .house3d) .leader circle {
+  fill: var(--faint);
+}
+
+/* A zone's diamond, a piece's square or a room's ring where the line starts. */
+:where(.house, .house3d) .leader .ring {
+  fill: none;
+  stroke: var(--text-2);
+  stroke-width: 1.2;
+}
+
+:where(.house, .house3d) .leader.shown polyline {
+  stroke-dashoffset: 0;
+  opacity: 1;
+  transition:
+    stroke 0.2s ease,
+    stroke-dashoffset 0.35s cubic-bezier(0.3, 0.7, 0.3, 1) calc(var(--turn, 0) * 90ms);
+  animation: draw-out 0.5s cubic-bezier(0.3, 0.7, 0.3, 1) calc(var(--turn, 0) * 90ms) backwards;
+}
+
+:where(.house, .house3d) :is(.leader.shown circle, .leader.shown .ring) {
+  opacity: 1;
+  transition-delay: calc(0.25s + var(--turn, 0) * 90ms);
+}
+
+/* Up close, what isn't on the way to the spot is quieter. */
+:where(.house, .house3d) .leader.dim polyline {
+  stroke: color-mix(in srgb, var(--faint) 45%, transparent);
+}
+
+@keyframes draw-out {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+
+:where(.house, .house3d) .leader.hot polyline {
+  stroke: var(--text-2);
+}
+
+:where(.house, .house3d) .leader.hot .ring {
+  stroke: var(--text-strong);
+}
+
+:where(.house, .house3d) .leader.lit polyline {
+  stroke: var(--accent);
+}
+
+:where(.house, .house3d) .leader.lit circle {
+  fill: var(--accent);
+}
+
+:where(.house, .house3d) .leader.lit .ring {
+  fill: none;
+  stroke: var(--accent);
+}
+
+/* The name sits on a row as tall as the leader's end is high above it,
+   so the line meets its middle; a note takes a row under it. */
+:where(.house, .house3d) .callout {
+  position: absolute;
+  z-index: 1;
+  display: grid;
+  grid-template-rows: 20px;
+  grid-template-columns: auto;
+  align-items: center;
+  column-gap: 10px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  text-decoration: none;
+  white-space: nowrap;
+  text-shadow:
+    0 0 3px var(--bg),
+    0 0 6px var(--bg);
+  transform: translateY(-10px);
+  /* Hidden, it's typed out of sight to the right; shown, it types in. */
+  clip-path: inset(-4px 100% -4px -4px);
+  pointer-events: none;
+  transition:
+    color 0.2s ease,
+    clip-path 0.2s steps(6, end);
+}
+
+:where(.house, .house3d) .callout.shown {
+  clip-path: inset(-4px -4px -4px -4px);
+  pointer-events: auto;
+  animation: type-in 0.4s steps(10, end) calc(0.2s + var(--turn, 0) * 90ms) both;
+}
+
+@keyframes type-in {
+  from {
+    clip-path: inset(-4px 100% -4px -4px);
+  }
+}
+
+/* In the left column it hangs from its line's end, number nearest the line. */
+:where(.house, .house3d) .callout.left {
+  transform: translate(-100%, -10px);
+}
+
+:where(.house, .house3d) .callout.coded {
+  grid-template-columns: auto auto;
+}
+
+:where(.house, .house3d) :is(.callout .code, .callout .label) {
+  grid-row: 1;
+}
+
+/* A room's number sits nearest its line. */
+:where(.house, .house3d) .callout.left .code {
+  grid-column: 2;
+}
+
+:where(.house, .house3d) .callout.left .label {
+  grid-column: 1;
+  justify-self: end;
+}
+
+/* The spot's place on the plan, on a line under the name of what's there,
+   against the leader's end. */
+:where(.house, .house3d) .callout .note {
+  grid-row: 2;
+  grid-column: 1 / -1;
+  justify-self: start;
+  margin-top: 1px;
+  color: var(--faint);
+  font-size: 10px;
+}
+
+:where(.house, .house3d) .callout.left .note {
+  justify-self: end;
+}
+
+:where(.house, .house3d) .callout.lit .note {
+  padding: 0 6px;
+  color: var(--accent);
+}
+
+/* Up close, the room and zone on the way to the spot are bright, the rest quiet. */
+:where(.house, .house3d) .callout.path {
+  color: var(--text-strong);
+}
+
+:where(.house, .house3d) .callout.dim {
+  color: var(--muted);
+}
+
+:where(.house, .house3d) .callout .code {
+  color: var(--faint);
+  font-size: 10px;
+}
+
+/* A zone's diamond or a piece's square, as on its mark where the line starts. */
+:where(.house, .house3d) .callout .mark {
+  display: block;
+  width: 9px;
+  height: 9px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.3;
+}
+
+:where(.house, .house3d) .callout.hot .code {
+  color: var(--text-2);
+}
+
+:where(.house, .house3d) .callout .label {
+  justify-self: start;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:where(.house, .house3d) :is(button.callout:hover, a.callout:hover, .callout.hot, .callout:focus-visible) {
+  color: var(--text-strong);
+  outline: none;
+}
+
+/* A lit room's name is a tag in the accent, like a lit room's floor. */
+:where(.house, .house3d) .callout.lit .code {
+  color: var(--accent);
+}
+
+:where(.house, .house3d) .callout.lit .label {
+  padding: 2px 6px;
+  border-radius: var(--radius-s);
+  background: var(--accent);
+  color: var(--accent-ink);
+  text-shadow: none;
+}

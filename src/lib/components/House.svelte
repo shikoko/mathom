@@ -22,8 +22,8 @@
   import type { Point, Rect } from "../api";
   import { app } from "../app.svelte";
   import { roomHue } from "../colours";
-  import { nameList } from "../format";
   import { layoutRails, railLine, type Anchor, type RailSpot } from "../callouts";
+  import "./callouts.css";
   import {
     SNAP,
     TILT_RANGE,
@@ -45,12 +45,10 @@
     moveRect,
     movingEdges,
     nameSpot,
-    overlapping,
     points,
     projector,
     resizeRect,
     snap,
-    type Footprint,
     type Guide,
     type Handle,
     type Label,
@@ -60,30 +58,45 @@
     union,
     type RoomShape,
     type ZoneShape,
-    zoneFits,
   } from "../plan";
   import {
+    type Drag,
+    type Floor,
+    type Grip,
+    type RoomDrag,
+    RECT_CORNERS,
+    RECT_WALLS,
+    areaOf as areaIn,
+    canvasOf,
+    check,
+    dragged,
+    drawnCorners,
+    freeOrSquare,
+    landing,
+    landingCorners,
+    neighbours,
+    reshaped,
+    roomDrag,
+    same,
+    stuck,
+    unchanged,
+    warning,
+    zonesOf as zonesIn,
+  } from "../editor/drag";
+  import { BRUSH, CELL, HOLE, brushAt, brushWhy as paintWhy, paintTo, stamp } from "../editor/paint";
+  import {
     addCorner,
-    brushCells,
     cellsOf,
-    distanceToWalls,
     insetPolygon,
     inside,
-    isSimple,
     middleOf,
     moveCorner,
     moveCornerSquare,
-    moveWallAt,
     nearestWall,
-    outlineOfCells,
-    outwardNormals,
-    pieceToKeep,
     rectCorners,
     removeCorner,
     translate,
-    holesIn,
     withoutFolds,
-    withoutSlivers,
   } from "../shape";
 
   interface Props {
@@ -188,9 +201,6 @@
   const DOT = { pitch: SNAP, r: 1.9 };
   /** How much closer than the whole house the camera may come on a zone in focus. */
   const ZONE_ZOOM = 4;
-  /** Painting floor: the grid squares a room is made of, and the brush, two of them across. */
-  const CELL = SNAP;
-  const BRUSH = SNAP * 2;
   /** Let go this many pixels short of another room's edge, a room is pulled onto it. */
   const MAGNET = 6;
   const PAD = 24;
@@ -208,61 +218,6 @@
   let height = $state(0);
   let svg = $state<SVGSVGElement>();
 
-  /** A corner, or a wall (from corner `wall` to the next), grabbed to reshape a room. */
-  type Grip = { corner: number } | { wall: number };
-
-  interface RoomDrag {
-    kind: "room";
-    id: string;
-    /**
-     * Moving the whole room (null), or resizing a rectangle the usual way:
-     * both go through the grid, the magnet and the guides.
-     */
-    handle: Handle | null;
-    /** Otherwise a corner or wall being dragged, which reshapes the room. */
-    grip: Grip | null;
-    /** A corner dragged with its walls kept square. */
-    square: boolean;
-    from: Rect;
-    /** Where the room is drawn: right under the pointer, off the grid. */
-    rect: Rect;
-    fromCorners: Point[];
-    /** Its corners as drawn, for a reshape, and where the wall being dragged is among them. */
-    corners: Point[];
-    wall: number | null;
-    start: Point;
-    dx: number;
-    dy: number;
-    moved: boolean;
-    /** For a zone, its room. */
-    parent: RoomShape | null;
-    /** The rooms, or zones of the same room, it would overlap if dropped now. */
-    blocked: RoomShape[];
-    /** Its walls would cross each other if dropped now. */
-    crossed: boolean;
-    /** A zone that would stick out of its room if dropped now. */
-    outside: boolean;
-    /** A room's zones that wouldn't fit in it if dropped now. */
-    strays: ZoneShape[];
-    /** How far the magnet would shift it on each axis, if at all, when let go. */
-    pull: { dx: number | null; dy: number | null };
-    /**
-     * Floor being added or taken away: its squares, where the brush was
-     * last, squares it went over that couldn't change yet, and why not.
-     */
-    paint: {
-      cells: Set<string>;
-      erase: boolean;
-      last: Point;
-      pending: Set<string>;
-      why: string | null;
-      /** Another room or zone the press was on, picked if this turns out to be a click that changed nothing. */
-      other: string | null;
-      /** How far the pointer has gone from where it was pressed, in pixels. */
-      travel: number;
-    } | null;
-  }
-  type Drag = RoomDrag | { kind: "pin"; id: string; room: Footprint; from: Point; point: Point; start: Point; moved: boolean };
   let drag = $state<Drag | null>(null);
   // Picking another room, or leaving the editor, lets go of the corner.
   $effect(() => {
@@ -439,10 +394,10 @@
       return { ...zone, corners: own };
     }),
   );
+  const floor = $derived<Floor>({ rooms, zones });
   /** A room or a zone, by id. */
-  const areaOf = (id: string | null): RoomShape | ZoneShape | undefined =>
-    id ? (rooms.find((r) => r.id === id) ?? zones.find((z) => z.id === id)) : undefined;
-  const zonesOf = (roomId: string) => zones.filter((z) => z.roomId === roomId);
+  const areaOf = (id: string | null) => areaIn(floor, id);
+  const zonesOf = (roomId: string) => zonesIn(floor, roomId);
   const selectedZone = $derived(zones.find((z) => z.id === selected) ?? null);
 
   /** A room rises when it, or one of its zones, is what the screen is about. */
@@ -1019,17 +974,17 @@
       const cells = cellsOf(cornersOf(area), CELL);
       const erase = erasing !== event.altKey;
       const paint = { cells, erase, last: start, pending: new Set<string>(), why: null, other, travel: 0 };
-      drag = { ...roomDrag(area, null, null, false, start), moved: true, paint };
-      stamp(drag, start);
+      drag = { ...startDrag(area, null, null, false, start), moved: true, paint };
+      stamp(floor, drag, start);
       picked = area.id;
     } else if (pin && room) {
       drag = { kind: "pin", id: pin.id, room, from: pin, point: pin, start, moved: false };
       picked = pin.zoneId && selectedZone?.id === pin.zoneId ? pin.zoneId : room.id;
     } else if (zone) {
-      drag = roomDrag(zone, null, null, false, start);
+      drag = startDrag(zone, null, null, false, start);
       picked = zone.id;
     } else if (room) {
-      drag = roomDrag(room, null, null, false, start);
+      drag = startDrag(room, null, null, false, start);
       picked = room.id;
     } else {
       onselect?.(null);
@@ -1041,280 +996,13 @@
     event.preventDefault();
   }
 
-  /** On a rectangle, the walls and corners in the order rectCorners gives them. */
-  const RECT_WALLS: Handle[] = ["n", "e", "s", "w"];
-  const RECT_CORNERS: Handle[] = ["nw", "ne", "se", "sw"];
-
-  function roomDrag(room: RoomShape, handle: Handle | null, grip: Grip | null, square: boolean, start: Point): RoomDrag {
+  /** A room or zone starts being dragged: one easing onto the grid stops where it is. */
+  function startDrag(area: RoomShape, handle: Handle | null, grip: Grip | null, square: boolean, start: Point): RoomDrag {
     settling = null;
-    const corners = cornersOf(room);
-    const parent = "roomId" in room ? (rooms.find((r) => r.id === room.roomId) ?? null) : null;
-    return {
-      kind: "room",
-      id: room.id,
-      handle,
-      grip,
-      square,
-      from: room.rect,
-      rect: room.rect,
-      fromCorners: corners,
-      corners,
-      wall: grip && "wall" in grip ? grip.wall : null,
-      start,
-      dx: 0,
-      dy: 0,
-      moved: false,
-      parent,
-      blocked: [],
-      crossed: false,
-      outside: false,
-      strays: [],
-      pull: { dx: null, dy: null },
-      paint: null,
-    };
+    return roomDrag(floor, area, handle, grip, square, start);
   }
-
-  /** A room or zone, and a zone's own room: what to check it against. */
-  type Canvas = Pick<RoomDrag, "id" | "parent">;
-  const canvasOf = (area: RoomShape): Canvas => ({
-    id: area.id,
-    parent: "roomId" in area ? (rooms.find((r) => r.id === area.roomId) ?? null) : null,
-  });
-  /** What a dragged room or zone can't overlap: the other rooms, or its room's other zones. */
-  const peers = (d: Canvas): RoomShape[] => (d.parent ? zonesOf(d.parent.id) : rooms).filter((r) => r.id !== d.id);
-  /** What it lines up with and is pulled onto: those, and a zone's own room. */
-  const neighbours = (d: RoomDrag): RoomShape[] => (d.parent ? [...peers(d), d.parent] : peers(d));
-  /** Whether it can't be dropped where it is. */
-  const stuck = (d: RoomDrag) => d.blocked.length > 0 || d.crossed || d.outside || d.strays.length > 0;
-
-  /** Why a room or zone can't go where it's dragged, for its name tag. */
-  function warning(d: RoomDrag): string {
-    if (d.crossed) return "Walls cross";
-    if (d.outside) return `Keep it in ${d.parent?.name}`;
-    if (d.blocked.length > 0) return `Overlaps ${nameList(d.blocked.map((r) => r.name))}`;
-    return `${nameList(d.strays.map((z) => z.name))} wouldn't fit`;
-  }
-
-  /** Whether some corners are a fine spot for a room or zone: walls not crossing, nothing overlapped, zones in their room. */
-  function check(area: RoomShape, corners: Point[]) {
-    const crossed = !isSimple(corners);
-    const fp = footprint(corners);
-    const parent = "roomId" in area ? rooms.find((r) => r.id === area.roomId) : undefined;
-    return {
-      crossed,
-      blocked: crossed ? [] : overlapping(fp, (parent ? zonesOf(parent.id) : rooms).filter((r) => r.id !== area.id), area.id),
-      outside: !crossed && !!parent && !zoneFits(fp, parent),
-      strays: crossed || parent ? [] : zonesOf(area.id).filter((z) => !zoneFits(z, fp)),
-    };
-  }
-
-  /** The room dragged by (dx, dy), on the grid, or off it with a step of 0. */
-  const dragged = (d: RoomDrag, dx: number, dy: number, step?: number) =>
-    d.handle ? resizeRect(d.from, d.handle, dx, dy, step) : moveRect(d.from, dx, dy, step);
-
-  /** Where a dragged room lands: on the grid, or on the edge the magnet pulls it to. */
-  function landing(d: RoomDrag): Rect {
-    const grid = dragged(d, d.dx, d.dy);
-    if (d.pull.dx === null && d.pull.dy === null) return grid;
-    const pulled = dragged(d, d.dx + (d.pull.dx ?? 0), d.dy + (d.pull.dy ?? 0), 0);
-    const x = d.pull.dx !== null ? pulled : grid;
-    const y = d.pull.dy !== null ? pulled : grid;
-    return { x: x.x, w: x.w, y: y.y, h: y.h };
-  }
-
-  /**
-   * A reshape: the corners with the grip moved by (dx, dy), with `fit`
-   * putting the moved part in place, and where the dragged wall ends up.
-   */
-  function reshaped(d: RoomDrag, dx: number, dy: number, fit: (p: Point) => Point): { corners: Point[]; wall: number | null } {
-    const from = d.fromCorners;
-    const grip = d.grip!;
-    if ("corner" in grip) {
-      const at = from[grip.corner];
-      const to = fit({ x: at.x + dx, y: at.y + dy });
-      const corners = d.square ? moveCornerSquare(from, grip.corner, to.x - at.x, to.y - at.y) : moveCorner(from, grip.corner, to);
-      return { corners, wall: null };
-    }
-    const n = outwardNormals(from)[grip.wall];
-    const by = dx * n.x + dy * n.y;
-    const a = from[grip.wall];
-    // A wall square to the plan lands on the grid; a slanted one moves in grid steps.
-    if (Math.abs(n.x) < 1e-9) return moveWallAt(from, grip.wall, fit({ x: 0, y: a.y + by * n.y }).y * n.y - a.y * n.y);
-    if (Math.abs(n.y) < 1e-9) return moveWallAt(from, grip.wall, fit({ x: a.x + by * n.x, y: 0 }).x * n.x - a.x * n.x);
-    return moveWallAt(from, grip.wall, fit === same ? by : snap(by));
-  }
-  const same = (p: Point) => p;
-
-  /**
-   * Where a dragged corner lands: on another room's corner or wall when it's
-   * let go just short of one, so slanted walls can meet; otherwise on the grid.
-   */
-  function cornerLanding(d: RoomDrag, p: Point): Point {
-    const reach = MAGNET * unit;
-    let best: { at: Point; distance: number } | null = null;
-    for (const room of neighbours(d)) {
-      for (const c of cornersOf(room)) {
-        const distance = Math.hypot(c.x - p.x, c.y - p.y);
-        if (distance <= reach && (!best || distance < best.distance)) best = { at: c, distance };
-      }
-    }
-    if (best) return best.at;
-    // Onto a wall, at the grid's point on it if there is one, so a corner
-    // slid along a wall square to the plan still lands on the grid.
-    const grid = { x: snap(p.x), y: snap(p.y) };
-    let wallOf: Point[] | null = null;
-    for (const room of neighbours(d)) {
-      const wall = nearestWall(cornersOf(room), p);
-      if (wall.distance <= reach && (!best || wall.distance < best.distance)) [best, wallOf] = [wall, cornersOf(room)];
-    }
-    if (!best || !wallOf) return grid;
-    return distanceToWalls(wallOf, grid) < 1e-6 ? grid : best.at;
-  }
-
-  // Painting floor on and off, a brush of squares at a time.
-
-  /** The brush's top-left corner for a point: on the grid, the brush as near centred on it as it goes. */
-  const brushAt = (p: Point): Point => ({
-    x: Math.round((p.x - BRUSH / 2) / CELL) * CELL,
-    y: Math.round((p.y - BRUSH / 2) / CELL) * CELL,
-  });
-  const middleOfCell = (key: string): Point => {
-    const [x, y] = key.split(",").map(Number);
-    return { x: x + CELL / 2, y: y + CELL / 2 };
-  };
-  /** Whether a square may be painted on: not in another room (or zone), and a zone's inside its room. */
-  function paintable(c: Canvas, key: string) {
-    const m = middleOfCell(key);
-    if (c.parent && !inside(cornersOf(c.parent), m)) return false;
-    return !peers(c).some((r) => inside(cornersOf(r), m));
-  }
-  /** Whether a square must stay: under one of a room's zones. */
-  const kept = (c: Canvas, key: string) => !c.parent && zonesOf(c.id).some((z) => inside(cornersOf(z), middleOfCell(key)));
-
-  /** Why floor can't be taken from the middle of a room. */
-  const HOLE = "Rooms can't have holes: start at a wall";
-
-  /**
-   * What a brush does: the squares after it and their outline (null when
-   * nothing changed), the squares it couldn't change yet, and why not.
-   */
-  type Painted = { cells: Set<string>; outline: Point[] | null; left: string[]; why: string | null };
-
-  /**
-   * Some squares added to a room or zone, or taken away: all at once, or
-   * failing that, one at a time while any will go. Adding floor round
-   * empty floor fills it in too. Taking floor away also takes the strips
-   * one square wide it leaves along a wall, and any piece it cuts off: the
-   * piece with the zones stays, or the biggest.
-   */
-  function painted(c: Canvas, cells: Set<string>, keys: string[], erase: boolean): Painted {
-    const area = areaOf(c.id);
-    const nothing = (why: string | null): Painted => ({ cells, outline: null, left: [], why });
-    if (!area) return nothing(null);
-    let want: string[];
-    if (erase) {
-      const mine = keys.filter((k) => cells.has(k));
-      want = mine.filter((k) => !kept(c, k));
-      if (want.length === 0) {
-        const under = zonesOf(c.id).filter((z) => mine.some((k) => inside(cornersOf(z), middleOfCell(k))));
-        if (under.length === 0) return nothing(null);
-        return nothing(`Under ${nameList(under.map((z) => z.name))}: move ${under.length > 1 ? "them" : "it"} first`);
-      }
-    } else {
-      const fresh = keys.filter((k) => !cells.has(k));
-      want = fresh.filter((k) => paintable(c, k));
-      if (want.length === 0) {
-        const there = peers(c).filter((r) => fresh.some((k) => inside(cornersOf(r), middleOfCell(k))));
-        if (there.length > 0) return nothing(`${nameList(there.map((r) => r.name))} ${there.length > 1 ? "are" : "is"} in the way`);
-        return nothing(fresh.length > 0 && c.parent ? `Keep it inside ${c.parent.name}` : null);
-      }
-    }
-    // Floor under zones stays, and so do strips that were thin already.
-    const zoneCells = new Set(erase ? [...cells].filter((k) => kept(c, k)) : []);
-    const solid = withoutSlivers(cells, CELL);
-    const stays = new Set([...zoneCells, ...[...cells].filter((k) => !solid.has(k))]);
-    const attempt = (from: Set<string>, some: string[]): { cells: Set<string>; outline: Point[] } | { why: string } => {
-      let next = new Set(from);
-      for (const k of some) {
-        if (erase) next.delete(k);
-        else next.add(k);
-      }
-      if (!erase) {
-        const closed = holesIn(next, CELL);
-        const there = peers(c).filter((r) => closed.some((k) => inside(cornersOf(r), middleOfCell(k))));
-        if (there.length > 0) return { why: `Would close in ${nameList(there.map((r) => r.name))}` };
-        if (closed.some((k) => !paintable(c, k))) return { why: `Keep it inside ${c.parent?.name ?? "its room"}` };
-        for (const k of closed) next.add(k);
-      }
-      if (erase) {
-        const piece = pieceToKeep(withoutSlivers(next, CELL, stays), CELL, zoneCells);
-        if (!piece) {
-          const zoneNames = nameList(zonesOf(c.id).map((z) => z.name));
-          return { why: zoneCells.size > 0 ? `Would cut ${zoneNames} apart` : `Can't take all of ${area.name}` };
-        }
-        next = piece;
-      }
-      const outline = outlineOfCells(next, CELL);
-      if (!outline) {
-        if (!erase && (pieceToKeep(next, CELL)?.size ?? 0) < next.size) return { why: `Not touching ${area.name}` };
-        return { why: erase ? HOLE : "Would only touch at a corner" };
-      }
-      const found = check(area, outline);
-      if (found.blocked.length > 0) return { why: `Overlaps ${nameList(found.blocked.map((r) => r.name))}` };
-      if (found.outside) return { why: `Keep it inside ${c.parent?.name ?? "its room"}` };
-      if (found.strays.length > 0) return { why: `${nameList(found.strays.map((z) => z.name))} wouldn't fit` };
-      if (found.crossed) return { why: "Walls would cross" };
-      return { cells: next, outline };
-    };
-    const whole = attempt(cells, want);
-    if ("cells" in whole) return { ...whole, left: [], why: null };
-    let now = cells;
-    let outline: Point[] | null = null;
-    let left = want;
-    let progress = true;
-    while (progress && left.length > 0) {
-      progress = false;
-      for (const k of left) {
-        if (now.has(k) !== erase) continue;
-        const one = attempt(now, [k]);
-        if ("cells" in one) [now, outline, progress] = [one.cells, one.outline, true];
-      }
-      left = left.filter((k) => now.has(k) === erase);
-    }
-    return { cells: now, outline, left, why: outline ? null : whole.why };
-  }
-
-  /**
-   * The brush put down at a point. Squares it went over earlier that
-   * couldn't change then are tried again once something has: so a stroke
-   * from the middle of a room out to a wall takes all it went over.
-   */
-  function stamp(d: RoomDrag, p: Point) {
-    const paint = d.paint;
-    if (!paint) return;
-    const corner = brushAt(p);
-    const done = painted(d, paint.cells, brushCells(corner.x, corner.y, BRUSH, CELL), paint.erase);
-    paint.why = done.why;
-    for (const k of done.left) paint.pending.add(k);
-    if (!done.outline) return;
-    let { cells, outline } = done;
-    if (paint.pending.size > 0) {
-      const again = painted(d, cells, [...paint.pending], paint.erase);
-      paint.pending = new Set(again.left);
-      if (again.outline) [cells, outline] = [again.cells, again.outline];
-    }
-    paint.cells = cells;
-    d.corners = outline;
-  }
-
-  /** The brush dragged from where it was to `to`, put down every half square on the way. */
-  function paintTo(d: RoomDrag, to: Point) {
-    const paint = d.paint!;
-    const from = paint.last;
-    const steps = Math.max(1, Math.ceil(Math.hypot(to.x - from.x, to.y - from.y) / (CELL / 2)));
-    for (let i = 1; i <= steps; i++) stamp(d, { x: from.x + ((to.x - from.x) * i) / steps, y: from.y + ((to.y - from.y) * i) / steps });
-    paint.last = to;
-  }
+  /** How far short of another room's edge or corner a dragged one is pulled onto it, on the plan. */
+  const reach = () => MAGNET * unit;
 
   /** The brush under the pointer while painting, and whether it takes floor away. */
   let brush = $state<{ at: Point; erase: boolean } | null>(null);
@@ -1326,8 +1014,7 @@
     if (drag?.kind === "room" && drag.paint) return drag.paint.why === HOLE ? "Keep going to a wall" : drag.paint.why;
     const area = areaOf(selected);
     if (!area) return null;
-    const keys = brushCells(brush.at.x, brush.at.y, BRUSH, CELL);
-    return painted(canvasOf(area), cellsOf(cornersOf(area), CELL), keys, brush.erase).why;
+    return paintWhy(floor, canvasOf(floor, area), cellsOf(cornersOf(area), CELL), brush.at, brush.erase);
   });
   function hover(event: PointerEvent) {
     brush = brushing && !turning ? { at: brushAt(toPlan(event)), erase: erasing !== event.altKey } : null;
@@ -1335,21 +1022,6 @@
   /** Alt pressed or let go turns the brush over without the pointer moving. */
   function altKey(event: KeyboardEvent) {
     if (event.key === "Alt" && brush) brush = { ...brush, erase: erasing !== (event.type === "keydown") };
-  }
-
-  /** Where a dragged room's corners are drawn: right under the pointer. */
-  function drawnCorners(d: RoomDrag): Point[] {
-    if (d.grip || d.paint) return d.corners;
-    if (d.handle) return rectCorners(d.rect);
-    return translate(d.fromCorners, d.rect.x - d.from.x, d.rect.y - d.from.y);
-  }
-
-  /** Where they land when let go. */
-  function landingCorners(d: RoomDrag): Point[] {
-    if (d.paint) return d.corners;
-    if (d.grip) return withoutFolds(reshaped(d, d.dx, d.dy, (p) => cornerLanding(d, p)).corners);
-    const r = landing(d);
-    return d.handle ? rectCorners(r) : translate(d.fromCorners, r.x - d.from.x, r.y - d.from.y);
   }
 
   function grabHandle(event: PointerEvent, grip: Grip) {
@@ -1361,7 +1033,7 @@
     const free = freeCorners !== event.altKey;
     const plain = !room.outline;
     const handle = !plain ? null : "wall" in grip ? RECT_WALLS[grip.wall] : free ? null : RECT_CORNERS[grip.corner];
-    drag = handle ? roomDrag(room, handle, null, false, toPlan(event)) : roomDrag(room, null, grip, !free, toPlan(event));
+    drag = handle ? startDrag(room, handle, null, false, toPlan(event)) : startDrag(room, null, grip, !free, toPlan(event));
     pickedCorner = "corner" in grip ? grip.corner : null;
     svg.setPointerCapture(event.pointerId);
     event.preventDefault();
@@ -1377,9 +1049,9 @@
       // Alt held or let go mid-stroke turns the brush over from there on.
       const erase = erasing !== event.altKey;
       if (erase !== drag.paint.erase) Object.assign(drag.paint, { erase, pending: new Set<string>(), why: null });
-      return paintTo(drag, at);
+      return paintTo(floor, drag, at);
     }
-    if (drag.kind === "room") freeOrSquare(drag, event.altKey);
+    if (drag.kind === "room") freeOrSquare(drag, freeCorners !== event.altKey, !!areaOf(drag.id)?.outline);
     const dx = at.x - drag.start.x;
     const dy = at.y - drag.start.y;
     if (!drag.moved && Math.hypot(dx, dy) / unit < 3) return;
@@ -1393,24 +1065,14 @@
         drag.wall = wall;
       } else {
         drag.rect = dragged(drag, dx, dy, 0);
-        const near = neighbours(drag);
-        drag.pull = magnet(drag.rect, dragged(drag, dx, dy), near, drag.id, MAGNET * unit, movingEdges(drag.handle));
+        const near = neighbours(floor, drag);
+        drag.pull = magnet(drag.rect, dragged(drag, dx, dy), near, drag.id, reach(), movingEdges(drag.handle));
       }
       const area = areaOf(drag.id);
-      if (area) Object.assign(drag, check(area, landingCorners(drag)));
+      if (area) Object.assign(drag, check(floor, area, landingCorners(floor, drag, reach())));
     } else {
       drag.point = clampToRoom({ x: drag.from.x + dx, y: drag.from.y + dy }, drag.room);
     }
-  }
-
-  /** A dragged corner let free or kept square, as Alt is held or let go. */
-  function freeOrSquare(d: RoomDrag, alt: boolean) {
-    const corner = d.grip && "corner" in d.grip ? d.grip.corner : d.handle ? RECT_CORNERS.indexOf(d.handle) : -1;
-    if (corner < 0) return;
-    const free = freeCorners !== alt;
-    if (areaOf(d.id)?.outline) d.square = !free;
-    else if (free && d.handle) Object.assign(d, { handle: null, grip: { corner }, square: false, corners: d.fromCorners });
-    else if (!free && d.grip) Object.assign(d, { handle: RECT_CORNERS[corner], grip: null, rect: d.from });
   }
 
   /** Saves a room's new corners, as a rectangle when they make one. */
@@ -1418,9 +1080,6 @@
     const { rect, outline } = footprint(corners);
     onmove?.(id, rect, outline);
   }
-
-  const unchanged = (a: Point[], b: Point[]) =>
-    a.length === b.length && a.every((p, i) => Math.abs(p.x - b[i].x) < 1e-9 && Math.abs(p.y - b[i].y) < 1e-9);
 
   function drop() {
     if (turning) return endTurn();
@@ -1437,7 +1096,7 @@
         settle(done.id, drawnCorners(done), done.fromCorners, reshape, 320);
         return;
       }
-      const lands = landingCorners(done);
+      const lands = landingCorners(floor, done, reach());
       settle(done.id, drawnCorners(done), lands, reshape, 160);
       if (!unchanged(lands, done.fromCorners)) save(done.id, lands);
     } else {
@@ -1448,7 +1107,7 @@
   /** A room reshaped from the keyboard, if its walls don't cross and it doesn't overlap another. */
   function reshape(room: RoomShape, to: Point[]): boolean {
     const corners = withoutFolds(to);
-    const found = check(room, corners);
+    const found = check(floor, room, corners);
     if (found.crossed || found.outside || found.blocked.length > 0 || found.strays.length > 0) return false;
     save(room.id, corners);
     return true;
@@ -1463,9 +1122,7 @@
     const area = areaOf(id);
     if (!area) return null;
     const corners = withoutFolds(to);
-    const found = check(area, corners);
-    const parent = "roomId" in area ? (rooms.find((r) => r.id === area.roomId) ?? null) : null;
-    const d = { ...roomDrag(area, null, null, false, corners[0]), ...found, parent };
+    const d = { ...startDrag(area, null, null, false, corners[0]), ...check(floor, area, corners) };
     if (stuck(d)) return warning(d);
     save(id, corners);
     pickedCorner = null;
@@ -1596,7 +1253,7 @@
   /** While a room is dragged, what it will line up with where it lands; nothing while it can't land. */
   const guides = $derived.by(() => {
     if (drag?.kind !== "room" || !drag.moved || drag.grip || drag.paint || stuck(drag)) return [];
-    return guidesFor(landing(drag), neighbours(drag), drag.id, movingEdges(drag.handle));
+    return guidesFor(landing(drag), neighbours(floor, drag), drag.id, movingEdges(drag.handle));
   });
   /** A guide's line, moved onto the tiles' drawn edges when both rooms line up on the same side. */
   function guideLine(g: Guide) {
@@ -2615,197 +2272,6 @@
     .mark-ping {
       animation: none;
     }
-  }
-
-  .leaders {
-    pointer-events: none;
-    overflow: visible;
-  }
-
-  .leader polyline {
-    fill: none;
-    stroke: color-mix(in srgb, var(--faint) 75%, transparent);
-    stroke-width: 1;
-    stroke-dasharray: 1 1;
-    stroke-dashoffset: 1;
-    opacity: 0;
-    transition:
-      stroke 0.2s ease,
-      stroke-dashoffset 0.25s ease,
-      opacity 0s linear 0.25s;
-  }
-
-  .leader circle {
-    fill: var(--faint);
-    opacity: 0;
-    transition: opacity 0.15s ease;
-  }
-
-  .leader.shown polyline {
-    stroke-dashoffset: 0;
-    opacity: 1;
-    transition:
-      stroke 0.2s ease,
-      stroke-dashoffset 0.35s cubic-bezier(0.3, 0.7, 0.3, 1) calc(var(--turn, 0) * 90ms);
-    animation: draw-out 0.5s cubic-bezier(0.3, 0.7, 0.3, 1) calc(var(--turn, 0) * 90ms) backwards;
-  }
-
-  .leader.shown circle {
-    opacity: 1;
-    transition-delay: calc(0.25s + var(--turn, 0) * 90ms);
-  }
-
-  /* Up close, what isn't on the way to the spot is quieter. */
-  .leader.dim polyline {
-    stroke: color-mix(in srgb, var(--faint) 45%, transparent);
-  }
-
-  @keyframes draw-out {
-    from {
-      stroke-dashoffset: 1;
-    }
-  }
-
-  .leader.hot polyline {
-    stroke: var(--text-2);
-  }
-
-  .leader.lit polyline {
-    stroke: var(--accent);
-  }
-
-  .leader.lit circle {
-    fill: var(--accent);
-  }
-
-  /* The name sits on a row as tall as the leader's end is high above it,
-     so the line meets its middle; a note takes a row under it. */
-  .callout {
-    position: absolute;
-    z-index: 1;
-    display: grid;
-    grid-template-rows: 20px;
-    grid-template-columns: auto;
-    align-items: center;
-    column-gap: 10px;
-    padding: 0;
-    border: 0;
-    background: none;
-    color: var(--text-2);
-    font-family: var(--mono);
-    font-size: 11px;
-    font-weight: 500;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    white-space: nowrap;
-    text-shadow:
-      0 0 3px var(--bg),
-      0 0 6px var(--bg);
-    transform: translateY(-10px);
-    /* Hidden, it's typed out of sight to the right; shown, it types in. */
-    clip-path: inset(-4px 100% -4px -4px);
-    pointer-events: none;
-    transition:
-      color 0.2s ease,
-      clip-path 0.2s steps(6, end);
-  }
-
-  .callout.shown {
-    clip-path: inset(-4px -4px -4px -4px);
-    pointer-events: auto;
-    animation: type-in 0.4s steps(10, end) calc(0.2s + var(--turn, 0) * 90ms) both;
-  }
-
-  @keyframes type-in {
-    from {
-      clip-path: inset(-4px 100% -4px -4px);
-    }
-  }
-
-  /* In the left column it hangs from its line's end, number nearest the line. */
-  .callout.left {
-    transform: translate(-100%, -10px);
-  }
-
-  .callout.coded {
-    grid-template-columns: auto auto;
-  }
-
-  .callout .code,
-  .callout .label {
-    grid-row: 1;
-  }
-
-  /* A room's number sits nearest its line. */
-  .callout.left .code {
-    grid-column: 2;
-  }
-
-  .callout.left .label {
-    grid-column: 1;
-    justify-self: end;
-  }
-
-  /* The spot's place on the plan, on a line under the name of what's there,
-     against the leader's end. */
-  .callout .note {
-    grid-row: 2;
-    grid-column: 1 / -1;
-    justify-self: start;
-    margin-top: 1px;
-    color: var(--faint);
-    font-size: 10px;
-  }
-
-  .callout.left .note {
-    justify-self: end;
-  }
-
-  .callout.lit .note {
-    padding: 0 6px;
-    color: var(--accent);
-  }
-
-  /* Up close, the room and zone on the way to the spot are bright, the rest quiet. */
-  .callout.path {
-    color: var(--text-strong);
-  }
-
-  .callout.dim {
-    color: var(--muted);
-  }
-
-  .callout .code {
-    flex: none;
-    color: var(--faint);
-    font-size: 10px;
-  }
-
-  .callout .label {
-    justify-self: start;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  button.callout:hover,
-  .callout.hot,
-  .callout:focus-visible {
-    color: var(--text-strong);
-    outline: none;
-  }
-
-  /* A lit room's name is a tag in the accent, like a lit room's floor. */
-  .callout.lit .code {
-    color: var(--accent);
-  }
-
-  .callout.lit .label {
-    padding: 2px 6px;
-    border-radius: var(--radius-s);
-    background: var(--accent);
-    color: var(--accent-ink);
-    text-shadow: none;
   }
 
   /* Up a narrow room, the name reads bottom to top, like on a drawn plan. */

@@ -230,6 +230,7 @@ src/                 Svelte interface
   lib/widgets/       Home's widgets, one component each
   lib/plan.ts        floor-plan layout and the isometric projection
   lib/planEdits.ts   what a change to the plan carries along with it
+  lib/editor/        the plan editor's rules: dragging, reshaping, painting floor
   lib/theming/       themes people make: colour maths, storage, the editor
   themes.css         the colour themes
 seed/sample.json     the sample home, for development builds and the browser
