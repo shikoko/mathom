@@ -6,6 +6,8 @@ mod commands;
 mod frame;
 mod look;
 mod platform;
+#[cfg(test)]
+mod same_windows;
 #[cfg(windows)]
 mod snap;
 mod updates;

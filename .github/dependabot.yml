@@ -33,6 +33,14 @@ updates:
     groups:
       rust:
         update-types: [minor, patch]
+    ignore:
+      # These stay on the release Tauri uses, so there's one copy of them to
+      # build, and move when an update to Tauri does (a test in
+      # src-tauri/src/same_windows.rs fails until they follow).
+      - dependency-name: windows
+        update-types: [version-update:semver-major]
+      - dependency-name: windows-registry
+        update-types: [version-update:semver-major]
 
   - package-ecosystem: github-actions
     directory: /
