@@ -6,578 +6,33 @@
 // Plan x is world X, plan y is world Z, and height is world Y. The camera
 // turns `spin` degrees around the house and tips `tilt` from overhead, as the
 // SVG house's projector does. It only draws while something moves.
+//
+// Each level is built in level.ts (with geometry.ts and shaders.ts), and the
+// models of furniture and rooms are shown by models.ts.
 
 import * as THREE from "three";
 import type { Point } from "../api";
-import { cornersOf, type Orbit, type RoomShape, type ZoneShape } from "../plan";
-import { roomHue } from "../colours";
-import { inside, insetPolygon, middleOf, outwardNormals, triangulate } from "../shape";
-import type * as Light from "../models/light";
-import {
-  backWall,
-  facing,
-  METRE,
-  pieceHeight,
-  pieceParts,
-  pieceSize,
-  placePiece,
-  setSides,
-  spreadPoint,
-  wallsOf,
-  type SetSide,
-  type SetWall,
-  type Taken,
-} from "./set";
+import type { Orbit } from "../plan";
+import { backWall, facing, setSides, spreadPoint, type SetSide, type Taken } from "./set";
+import { DOWN, GAP, SLAB, SMALL, STOREY, THICK, WALL } from "./geometry";
+import { buildLevel, ease, type Level } from "./level";
+import { Models } from "./models";
+import type { Theme } from "./theme";
+import type { Anchor3D, Frame3D, Level3D, Overlay3D, Preview3D, RoomPreview3D } from "./types";
 
-export interface Pin3D {
-  id: string;
-  roomId: string;
-  x: number;
-  y: number;
-  name: string;
-  /** Its real size, from its model: across, front to back and tall, in plan units. */
-  size?: [number, number, number];
-  /** Its model's light copy, and how far it's turned from facing into the room (radians). */
-  model?: { url: string; turn: number };
-}
+// House3D loads the stage on its own, with three.js, and reads the theme with
+// it. It takes the types from here too.
+export { readTheme, type Theme } from "./theme";
+export type * from "./types";
 
-/** A model shown before it's kept: on a piece, or on a spot on a room's floor for a new one. */
-export interface Preview3D {
-  glb: ArrayBuffer;
-  /** The piece it's for; null for a new piece. */
-  pin: string | null;
-  room: string;
-  /** For a new piece: where on the plan. */
-  at: Point | null;
-  turn: number;
-  /** In metres: across, front to back and tall. */
-  size: [number, number, number];
-  /** It's been kept: when it goes, it stays until the piece's own model takes over. */
-  kept: boolean;
-}
-
-/** A room's model as kept: its light copy, where its middle is on the plan and how it's turned. */
-export interface RoomModel3D {
-  room: string;
-  url: string;
-  at: Point;
-  /** Radians, as placed() in models/room.ts turns it. */
-  turn: number;
-  /** In metres over its floor. */
-  ceiling: number;
-  /** Its walls, in its own metres round its middle. */
-  outline: Point[];
-}
-
-/** A room's model shown before it's kept, lined up with the room. */
-export interface RoomPreview3D extends Omit<RoomModel3D, "url"> {
-  glb: ArrayBuffer;
-  /** It's been kept: when it goes, it stays until the room's own model takes over. */
-  kept: boolean;
-}
-
-/** A box where a room's model found a piece: middle, size and the way its width runs, on the plan. */
-export interface Ghost3D {
-  x: number;
-  y: number;
-  w: number;
-  d: number;
-  h: number;
-  angle: number;
-}
-
-/** Drawn over a room's model in its set: its walls, the drawn room's (when they differ), and pieces it found. */
-export interface Overlay3D {
-  room: string;
-  outline: Point[];
-  at: Point;
-  turn: number;
-  /** The drawn room's walls too: the model doesn't match them. */
-  drawn: boolean;
-  ghosts: Ghost3D[];
-}
-
-export interface Level3D {
-  id: string;
-  rooms: RoomShape[];
-  zones: ZoneShape[];
-  pins: Pin3D[];
-  /** Rooms with a model. */
-  roomModels?: RoomModel3D[];
-}
-
-/** Where a room, zone or piece of furniture is on the canvas. */
-export interface Anchor3D {
-  id: string;
-  x: number;
-  y: number;
-  /** In front of the camera and on the canvas. */
-  seen: boolean;
-}
-
-export interface Frame3D {
-  anchors: Map<string, Anchor3D>;
-  /** Nothing is moving: the camera is where it's headed. */
-  settled: boolean;
-  /** A room is open as a set, or opening. */
-  open: boolean;
-  /** The house is being turned by hand, from afar: names stay put and their lines follow. */
-  turning: boolean;
-}
-
-/** Floor to floor, floor thickness and wall height, in plan units. */
-const STOREY = 116;
-const SLAB = 8;
-const WALL = 104;
-/** A wall that's down sits just under the floor. */
-const DOWN = -0.3;
-/** Rooms are drawn this far in from their edges, and walls are this thick. */
-const GAP = 3;
-const THICK = 4;
 /** The house from afar: a long lens, nearly flat like the plan. */
 const HOUSE_FOV = 14;
 /** The set: tipped 73° from overhead (17° above level), a wider lens, a little room round it. */
 const SET = { tilt: 73, fov: 30, margin: 1.12 };
-/** Furniture from afar stands at this share of its height. */
-const SMALL = 0.35;
 const DEG = Math.PI / 180;
 
-export interface Palette {
-  bg: THREE.Vector3;
-  tile: THREE.Vector3;
-  tileHover: THREE.Vector3;
-  tileWall: THREE.Vector3;
-  tileWallDark: THREE.Vector3;
-  tileDot: THREE.Vector3;
-  accent: THREE.Vector3;
-  accentFloor: THREE.Vector3;
-  accentWall: THREE.Vector3;
-  accentWallDark: THREE.Vector3;
-  pin: THREE.Vector3;
-  text2: THREE.Vector3;
-}
-
-export interface Theme {
-  palette: Palette;
-  /** Any CSS colour, as the page shows it over the background. */
-  colour: (css: string) => THREE.Vector3;
-}
-
-/** The theme's colours, as the browser works them out (tokens may be color-mix()). */
-export function readTheme(host: HTMLElement): Theme {
-  const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 1;
-  const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
-  const resolve = (css: string) => {
-    const probe = document.createElement("span");
-    probe.style.color = css;
-    host.appendChild(probe);
-    const out = getComputedStyle(probe).color;
-    probe.remove();
-    return out;
-  };
-  const bg = resolve("var(--bg)");
-  const colour = (css: string) => {
-    // Painted over the background, so see-through colours come out as they look.
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, 1, 1);
-    ctx.fillStyle = resolve(css);
-    ctx.fillRect(0, 0, 1, 1);
-    const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
-    return new THREE.Vector3(r / 255, g / 255, b / 255);
-  };
-  const token = (name: string) => colour(`var(--${name})`);
-  return {
-    colour,
-    palette: {
-      bg: token("bg"),
-      tile: token("tile"),
-      tileHover: token("tile-hover"),
-      tileWall: token("tile-wall"),
-      tileWallDark: token("tile-wall-dark"),
-      tileDot: token("tile-dot"),
-      accent: token("accent"),
-      accentFloor: token("accent-floor"),
-      accentWall: token("accent-wall"),
-      accentWallDark: token("accent-wall-dark"),
-      pin: token("pin"),
-      text2: token("text-2"),
-    },
-  };
-}
-
-// Shaders. Colours are the theme's sRGB values as they are, so the canvas
-// matches the CSS around it. Every room carries its index (aRoom) and its own
-// colour, if it has one (aTint, with how much in w). One room can be on its
-// own (uSolo), with the rest sinking and fading (uOthers 1 to 0).
-
-const COMMON_VERT = /* glsl */ `
-  attribute float aRoom;
-  attribute vec4 aTint;
-  uniform float uSolo, uOthers;
-  varying float vRoom;
-  varying float vOther;
-  varying vec4 vTint;
-  varying vec3 vLocal;
-  float otherRoom() { return step(-0.5, uSolo) * step(0.5, abs(aRoom - uSolo)); }
-  float sink(inout vec3 p) {
-    float other = otherRoom();
-    p.y -= other * (1.0 - uOthers) * 24.0;
-    vRoom = aRoom;
-    vOther = other;
-    vTint = aTint;
-    vLocal = position;
-    return other;
-  }
-`;
-
-const COMMON_FRAG = /* glsl */ `
-  uniform vec3 uBg;
-  uniform float uLit, uHot, uDim, uFade, uOthers, uNoRoom, uNoRoomAmt;
-  varying float vRoom;
-  varying float vOther;
-  varying vec4 vTint;
-  varying vec3 vLocal;
-  float isRoom(float index) { return 1.0 - step(0.5, abs(vRoom - index)); }
-  // A room whose model stands in for its floor and walls.
-  float modelled() { return isRoom(uNoRoom) * uNoRoomAmt; }
-  vec4 finish(vec3 c) {
-    c = mix(c, uBg, uDim);
-    float a = uFade * mix(1.0, uOthers, vOther);
-    if (a < 0.01) discard;
-    return vec4(c, a);
-  }
-`;
-
-const FLOOR_VERT = /* glsl */ `
-  ${COMMON_VERT}
-  attribute float aKind;
-  attribute float aZone;
-  varying float vKind;
-  varying float vZone;
-  void main() {
-    vec3 p = position;
-    sink(p);
-    vKind = aKind;
-    vZone = aZone;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
-  }
-`;
-
-const FLOOR_FRAG = /* glsl */ `
-  ${COMMON_FRAG}
-  uniform vec3 uTile, uHover, uDot, uAccent, uAccentFloor;
-  uniform float uLitAmt, uHotZone;
-  varying float vKind;
-  varying float vZone;
-  void main() {
-    float lit = isRoom(uLit) * uLitAmt;
-    float hot = isRoom(uHot) * (1.0 - lit);
-    // Kinds: 0 a room's floor, 1 a zone's panel, 2 the line round a zone.
-    float edge = step(1.5, vKind);
-    float zone = step(0.5, vKind) * (1.0 - edge);
-    float hotZone = (1.0 - step(0.5, abs(vZone - uHotZone))) * step(-0.5, vZone);
-    // A coloured room: its colour mixed into the tile, a little more on hover.
-    vec3 tile = mix(uTile, vTint.rgb, 0.12 * vTint.a);
-    vec3 hover = mix(uHover, vTint.rgb, 0.18 * vTint.a);
-    vec3 base = mix(tile, hover, hot);
-    // Zones are panels a tone darker; in the lit room, an accent tint.
-    base = mix(base, mix(base, uBg, 0.45), zone);
-    base = mix(base, uAccentFloor, lit * (0.55 + 0.45 * zone));
-    // A zone's name pointed at lights its panel.
-    base = mix(base, uAccentFloor, hotZone * zone * 0.8);
-    // The line round a zone: the dots' colour, the accent in a lit room.
-    vec3 line = mix(mix(uTile, uDot, 0.85), uAccent, max(isRoom(uLit) * 0.55, hotZone));
-    base = mix(base, line, edge);
-    // The plan's dot grid, on the 10-unit snap.
-    vec2 g = mod(vLocal.xz + 5.0, 10.0) - 5.0;
-    float d = length(g);
-    float aa = fwidth(d) * 0.8;
-    float dotv = 1.0 - smoothstep(1.9 - aa, 1.9 + aa, d);
-    vec3 dotc = mix(uDot, mix(uTile, vTint.rgb, 0.45), vTint.a);
-    dotc = mix(dotc, uAccent, lit * 0.55);
-    vec4 o = finish(mix(base, dotc, dotv * (1.0 - 0.3 * zone) * (1.0 - edge)));
-    // Under a room's model only the lines round its zones stay.
-    o.a *= 1.0 - modelled() * (1.0 - edge);
-    if (o.a < 0.01) discard;
-    gl_FragColor = o;
-  }
-`;
-
-const SIDE_VERT = /* glsl */ `
-  ${COMMON_VERT}
-  attribute float aKind;
-  uniform float uGrow, uGrowRest, uFloorY;
-  // Pieces drawn as their models instead: one texel each, by piece index.
-  uniform sampler2D uHidden;
-  uniform float uHiddenSize;
-  varying vec3 vN;
-  varying float vUp;
-  varying float vKind;
-  varying float vHide;
-  void main() {
-    vHide = texture2D(uHidden, vec2((aKind + 0.5) / uHiddenSize, 0.5)).r;
-    vec3 p = position;
-    // Furniture grows up from the floor as its room opens.
-    p.y = uFloorY + (p.y - uFloorY) * mix(uGrow, uGrowRest, otherRoom());
-    sink(p);
-    vN = normalize(normalMatrix * normal);
-    vUp = normal.y;
-    vKind = aKind;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
-  }
-`;
-
-const SIDE_FRAG = /* glsl */ `
-  ${COMMON_FRAG}
-  uniform vec3 uWall, uWallDark, uCap, uAccentWall, uAccentWallDark, uSelColor;
-  uniform float uLitMix, uWallFade, uFloorY, uSel;
-  varying vec3 vN;
-  varying float vUp;
-  varying float vKind;
-  varying float vHide;
-  void main() {
-    // Faces turned to the left of the screen are in shade, as on the SVG house.
-    float side = smoothstep(-0.25, 0.25, vN.x);
-    vec3 wall = mix(uWallDark, uWall, side);
-    wall = mix(wall, vTint.rgb, 0.12 * vTint.a);
-    vec3 accent = mix(uAccentWallDark, uAccentWall, side);
-    vec3 c = mix(wall, accent, isRoom(uLit) * uLitMix);
-    float cap = step(0.5, vUp);
-    c = mix(c, uCap, cap);
-    // The piece of furniture pointed at.
-    float sel = 1.0 - step(0.5, abs(vKind - uSel));
-    c = mix(c, mix(uSelColor * 0.75, uSelColor, side), sel * 0.9);
-    // Walls fade up into the dark; their top edge stays crisp.
-    float up = clamp((vLocal.y - uFloorY) / ${WALL.toFixed(1)}, 0.0, 1.0);
-    c = mix(c, uBg, up * uWallFade * (1.0 - cap));
-    vec4 o = finish(c);
-    o.a *= (1.0 - vHide) * (1.0 - modelled());
-    if (o.a < 0.01) discard;
-    gl_FragColor = o;
-  }
-`;
-
-// Lines and boxes over a room's model, in one colour.
-
-const OVERLAY_VERT = /* glsl */ `
-  void main() {
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-  }
-`;
-
-const OVERLAY_FRAG = /* glsl */ `
-  uniform vec3 uColour;
-  uniform float uAlpha, uFade;
-  void main() {
-    if (uFade < 0.01) discard;
-    gl_FragColor = vec4(uColour, uAlpha * uFade);
-  }
-`;
-
-// Geometry.
-
-class Builder {
-  pos: number[] = [];
-  nor: number[] = [];
-  room: number[] = [];
-  kind: number[] = [];
-  tint: number[] = [];
-  zone: number[] = [];
-  /** The zone what's added now belongs to (-1 none). */
-  inZone = -1;
-
-  private vertex(v: number[], n: number[], room: number, kind: number, tint: number[]) {
-    this.pos.push(v[0], v[1], v[2]);
-    this.nor.push(n[0], n[1], n[2]);
-    this.room.push(room);
-    this.kind.push(kind);
-    this.tint.push(tint[0], tint[1], tint[2], tint[3]);
-    this.zone.push(this.inZone);
-  }
-
-  /** A quad, wound to face along n whichever way its corners came. */
-  quad(a: number[], b: number[], c: number[], d: number[], n: number[], room: number, kind: number, tint: number[]) {
-    const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-    const v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
-    const cr = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
-    const order = cr[0] * n[0] + cr[1] * n[1] + cr[2] * n[2] >= 0 ? [a, b, c, a, c, d] : [a, d, c, a, c, b];
-    for (const p of order) this.vertex(p, n, room, kind, tint);
-  }
-
-  /** A flat floor over `corners`, facing up. */
-  floor(corners: Point[], y: number, room: number, kind: number, tint: number[]) {
-    for (const [p, q, r] of triangulate(corners)) {
-      const cross = (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
-      for (const v of cross > 0 ? [p, r, q] : [p, q, r]) this.vertex([v.x, y, v.y], [0, 1, 0], room, kind, tint);
-    }
-  }
-
-  /** The sides of a prism over `corners`, from y0 to y1, facing out. */
-  sides(corners: Point[], y0: number, y1: number, room: number, kind: number, tint: number[]) {
-    corners.forEach((p, i) => {
-      const q = corners[(i + 1) % corners.length];
-      const n = outward(corners, i);
-      this.quad([p.x, y0, p.y], [q.x, y0, q.y], [q.x, y1, q.y], [p.x, y1, p.y], [n.x, 0, n.y], room, kind, tint);
-    });
-  }
-
-  /** A box w wide along `angle` (radians, in the plan) and d deep, with its top. */
-  block(x: number, z: number, w: number, d: number, angle: number, y0: number, h: number, room: number, kind: number, tint: number[]) {
-    const ux = Math.cos(angle);
-    const uz = Math.sin(angle);
-    const at = (a: number, b: number) => ({ x: x + ux * a - uz * b, y: z + uz * a + ux * b });
-    const corners = [at(-w / 2, -d / 2), at(w / 2, -d / 2), at(w / 2, d / 2), at(-w / 2, d / 2)];
-    this.sides(corners, y0, y0 + h, room, kind, tint);
-    this.floor(corners, y0 + h, room, kind, tint);
-  }
-
-  get count(): number {
-    return this.pos.length / 3;
-  }
-
-  geometry(): THREE.BufferGeometry {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.Float32BufferAttribute(this.pos, 3));
-    g.setAttribute("normal", new THREE.Float32BufferAttribute(this.nor, 3));
-    g.setAttribute("aRoom", new THREE.Float32BufferAttribute(this.room, 1));
-    g.setAttribute("aKind", new THREE.Float32BufferAttribute(this.kind, 1));
-    g.setAttribute("aTint", new THREE.Float32BufferAttribute(this.tint, 4));
-    g.setAttribute("aZone", new THREE.Float32BufferAttribute(this.zone, 1));
-    g.computeBoundingSphere();
-    return g;
-  }
-}
-
-/** The outward normal of edge i of a polygon, either winding. */
-function outward(corners: Point[], i: number): Point {
-  let area = 0;
-  corners.forEach((p, k) => {
-    const q = corners[(k + 1) % corners.length];
-    area += p.x * q.y - q.x * p.y;
-  });
-  const p = corners[i];
-  const q = corners[(i + 1) % corners.length];
-  const len = Math.hypot(q.x - p.x, q.y - p.y) || 1;
-  const s = area > 0 ? 1 : -1;
-  return { x: (s * (q.y - p.y)) / len, y: (-s * (q.x - p.x)) / len };
-}
-
-interface Wall extends SetWall {
-  room: number;
-  h: number;
-  /** Vertex indices of its top corners. */
-  tops: number[];
-}
-
-/** Where a piece stands: its middle, the way its width runs and its back (as Placement), and its room. */
-interface Spot {
-  x: number;
-  z: number;
-  angle: number;
-  back: 1 | -1;
-  room: number;
-}
-
-/**
- * Where a piece stands, turned `turn` from facing into the room. It's
- * pulled out from the wall by as much of its size as is then front to back.
- */
-function spotFor(at: Point, corners: Point[], size: [number, number, number], turn: number, room: number): Spot {
-  const [w, d] = size;
-  const deep = Math.abs(w * Math.sin(turn)) + Math.abs(d * Math.cos(turn));
-  const p = placePiece(at, corners, deep, GAP + THICK);
-  return { x: p.x, z: p.y, angle: p.angle + turn, back: p.back, room };
-}
-
-/** A point of a room model (its own metres, round its middle) on the plan, where it's put. */
-function placedOnPlan(q: Point, where: { at: Point; turn: number }): Point {
-  const [c, s] = [Math.cos(where.turn), Math.sin(where.turn)];
-  return { x: where.at.x + (q.x * c - q.y * s) * METRE, y: where.at.y + (q.x * s + q.y * c) * METRE };
-}
-
-/** How a model stands at a spot: turned so its front (+Z) faces away from the wall, in plan units. */
-function standModel(group: THREE.Object3D, spot: Spot) {
-  group.position.set(spot.x, SLAB, spot.z);
-  group.rotation.set(0, -spot.angle + (spot.back > 0 ? Math.PI : 0), 0);
-  group.scale.setScalar(METRE);
-}
-
-/** A model the house is showing, or about to: loading, ready, or failed to load. */
-interface Shown {
-  url: string;
-  group: THREE.Group | null;
-  mats: THREE.ShaderMaterial[];
-  /** Tall, in metres. */
-  height: number;
-  failed: boolean;
-  /** 0 to 1, as it's drawn up from the floor the first time it shows. */
-  reveal: number;
-}
-
-/** A room's model the house is showing: where it stands, and its walls as they go up and down. */
-interface ShownRoom extends Shown {
-  at: Point;
-  turn: number;
-  ceiling: number;
-  /** In its own metres: from, to, outward, and how high it stands now. */
-  walls: [THREE.Vector2, THREE.Vector2, THREE.Vector2, number][];
-}
-
-function roomWalls(outline: Point[]): ShownRoom["walls"] {
-  const normals = outwardNormals(outline);
-  return outline.map((a, i) => {
-    const b = outline[(i + 1) % outline.length];
-    return [new THREE.Vector2(a.x, a.y), new THREE.Vector2(b.x, b.y), new THREE.Vector2(normals[i].x, normals[i].y), 0];
-  });
-}
-
-interface Eased {
-  now: number;
-  target: number;
-}
-
-interface Level {
-  id: string;
-  index: number;
-  data: Level3D;
-  group: THREE.Group;
-  roomIndex: Map<string, number>;
-  corners: Point[][];
-  walls: Wall[];
-  wallGeo: THREE.BufferGeometry;
-  mats: THREE.ShaderMaterial[];
-  pieceMat: THREE.ShaderMaterial;
-  pieceMesh: THREE.Mesh;
-  /** How far each piece's blocks are hidden by its model, by piece index (red, 0 to 255). */
-  hidden: THREE.DataTexture;
-  /** The room (index) whose model is showing in its set, standing in for its floor, walls and furniture; -1 none. */
-  covered: number;
-  wallMat: THREE.ShaderMaterial;
-  pick: THREE.Mesh[];
-  /** Where each room's, zone's and piece's callout starts, on the floor (pieces: at their foot). */
-  marks: Map<string, THREE.Vector3>;
-  /** How tall each piece stands. */
-  heights: Map<string, number>;
-  /** The piece index each piece of furniture is drawn with (from 1). */
-  pieces: Map<string, number>;
-  /** Where each piece stands, and its model with it. */
-  spots: Map<string, Spot>;
-  /** Each zone's index, as its floor is drawn with, and its area. */
-  zoneIndex: Map<string, number>;
-  zoneAreas: Map<string, Point[]>;
-  lift: Eased;
-  fade: Eased;
-  dim: Eased;
-}
-
-const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const wrap = (d: number) => ((((d + 180) % 360) + 360) % 360) - 180;
-const NO_TINT = [0, 0, 0, 0];
-/** No piece hidden. */
-const NONE_HIDDEN = new THREE.DataTexture(new Uint8Array(4), 1, 1);
-NONE_HIDDEN.needsUpdate = true;
 
 export class HouseStage {
   renderer: THREE.WebGLRenderer;
@@ -593,18 +48,6 @@ export class HouseStage {
   hotPart: string | null = null;
   /** The piece of furniture picked in the set. */
   selected: string | null = null;
-  /** Models shown in a set, by piece; each loaded the first time its room opens. */
-  private shown = new Map<string, Shown>();
-  /** A model shown before it's kept. */
-  private preview: (Preview3D & Shown) | null = null;
-  /** Rooms' models shown in their sets, by room, and one shown before it's kept. */
-  private roomShown = new Map<string, ShownRoom>();
-  private roomPreview: (RoomPreview3D & ShownRoom) | null = null;
-  /** Lines and boxes over a room's model. */
-  private overlay: { data: Overlay3D; group: THREE.Group; mats: THREE.ShaderMaterial[] } | null = null;
-  private light: Promise<typeof Light> | null = null;
-  /** The model module, once it's loaded. */
-  private lit: typeof Light | null = null;
   /** A model couldn't be loaded; its piece goes back to its blocks. */
   onmodelfail: ((pin: string) => void) | null = null;
   rails = 0;
@@ -640,6 +83,8 @@ export class HouseStage {
   private lastPose = { spin: NaN, tilt: NaN };
   private raf = 0;
   private last = 0;
+  /** Models of furniture and rooms, previews, and the overlay over a room's. */
+  private models = new Models(this);
 
   constructor(canvas: HTMLCanvasElement, theme: Theme, still: boolean) {
     this.theme = theme;
@@ -655,13 +100,11 @@ export class HouseStage {
   setLevels(levels: Level3D[], current: string | null) {
     this.data = levels;
     this.clear();
-    this.syncModels();
-    this.levels = levels.map((data, index) => this.build(data, index));
+    this.models.sync();
+    this.levels = levels.map((data, index) => buildLevel(data, index, this.theme));
     for (const l of this.levels) this.scene.add(l.group);
     // The overlay draws the room as it's drawn now.
-    const overlay = this.overlay?.data ?? null;
-    this.setOverlay(null);
-    this.setOverlay(overlay);
+    this.models.redrawOverlay();
     this.current = current ?? this.levels[0]?.id ?? null;
     if (this.setRoom && !this.find(this.setRoom)) this.setFocus(null);
     else this.spread();
@@ -673,17 +116,13 @@ export class HouseStage {
   /** A new theme: everything is drawn again in its colours. */
   setTheme(theme: Theme) {
     this.theme = theme;
-    for (const m of this.modelMats()) {
-      m.uniforms.uBg.value = theme.palette.bg;
-      m.uniforms.uAccent.value = theme.palette.accent;
-    }
+    this.models.setTheme(theme);
     this.setLevels(this.data, this.current);
   }
 
   private clear() {
     // Models are kept from one build to the next.
-    for (const s of this.allShown()) s.group?.removeFromParent();
-    this.overlay?.group.removeFromParent();
+    this.models.detach();
     for (const l of this.levels) {
       l.hidden.dispose();
       this.scene.remove(l.group);
@@ -693,585 +132,25 @@ export class HouseStage {
     this.levels = [];
   }
 
-  private uniforms(extra: Record<string, THREE.Vector3>) {
-    const p = this.theme.palette;
-    const base: Record<string, THREE.IUniform> = {
-      uBg: { value: p.bg },
-      uLit: { value: -1 },
-      uHot: { value: -1 },
-      uHotZone: { value: -1 },
-      uDim: { value: 0 },
-      uFade: { value: 1 },
-      uLitAmt: { value: 1 },
-      uLitMix: { value: 0.8 },
-      uSolo: { value: -1 },
-      uOthers: { value: 1 },
-      uGrow: { value: 1 },
-      uGrowRest: { value: 1 },
-      uFloorY: { value: SLAB },
-      uWallFade: { value: 0 },
-      uSel: { value: -1 },
-      uSelColor: { value: p.accent },
-      uHidden: { value: NONE_HIDDEN },
-      uHiddenSize: { value: 1 },
-      uNoRoom: { value: -1 },
-      uNoRoomAmt: { value: 0 },
-    };
-    for (const [k, v] of Object.entries(extra)) base[k] = { value: v };
-    return base;
-  }
-
-  private material(vertexShader: string, fragmentShader: string, extra: Record<string, THREE.Vector3>) {
-    return new THREE.ShaderMaterial({ vertexShader, fragmentShader, transparent: true, uniforms: this.uniforms(extra) });
-  }
-
-  private tintOf(color: string | null | undefined): number[] {
-    const css = roomHue(color);
-    if (!css) return NO_TINT;
-    const c = this.theme.colour(css);
-    return [c.x, c.y, c.z, 1];
-  }
-
-  private build(data: Level3D, index: number): Level {
-    const p = this.theme.palette;
-    const group = new THREE.Group();
-    group.position.y = index * STOREY;
-    const roomIndex = new Map(data.rooms.map((r, i) => [r.id, i]));
-    const corners = data.rooms.map((r) => cornersOf(r));
-    const tints = data.rooms.map((r) => this.tintOf(r.color));
-    const marks = new Map<string, THREE.Vector3>();
-    const pick: THREE.Mesh[] = [];
-
-    // What a tap lands on: each room's floor.
-    data.rooms.forEach((room, i) => {
-      const b = new Builder();
-      b.floor(insetPolygon(corners[i], GAP), SLAB, i, 0, NO_TINT);
-      const mesh = new THREE.Mesh(b.geometry(), new THREE.MeshBasicMaterial());
-      mesh.userData.room = room.id;
-      mesh.visible = false;
-      group.add(mesh);
-      pick.push(mesh);
-      const mid = middleOf(corners[i]);
-      marks.set(room.id, new THREE.Vector3(mid.x, SLAB, mid.y));
-    });
-
-    // Floors, with zones as panels on them.
-    const fb = new Builder();
-    data.rooms.forEach((_, i) => fb.floor(insetPolygon(corners[i], GAP), SLAB, i, 0, tints[i]));
-    const zoneIndex = new Map<string, number>();
-    const zoneAreas = new Map<string, Point[]>();
-    data.zones.forEach((zone, z) => {
-      const i = roomIndex.get(zone.roomId);
-      if (i == null) return;
-      const zc = cornersOf(zone);
-      const area = insetPolygon(zc, GAP);
-      fb.inZone = z;
-      fb.floor(area, SLAB + 0.4, i, 1, zone.color ? this.tintOf(zone.color) : tints[i]);
-      // A line round it, so it reads as its own place on the floor: flat,
-      // and a low strip standing up, as seen from low down in a set.
-      const inner = insetPolygon(area, 1.6);
-      const normals = outwardNormals(area);
-      area.forEach((a, k) => {
-        const b = area[(k + 1) % area.length];
-        fb.floor([a, b, inner[(k + 1) % area.length], inner[k]], SLAB + 0.8, i, 2, NO_TINT);
-        const [y0, y1] = [SLAB + 0.4, SLAB + 2.2];
-        for (const n of [normals[k], { x: -normals[k].x, y: -normals[k].y }])
-          fb.quad([a.x, y0, a.y], [b.x, y0, b.y], [b.x, y1, b.y], [a.x, y1, a.y], [n.x, 0, n.y], i, 2, NO_TINT);
-      });
-      fb.inZone = -1;
-      zoneIndex.set(zone.id, z);
-      zoneAreas.set(zone.id, area);
-      const mid = middleOf(zc);
-      marks.set(zone.id, new THREE.Vector3(mid.x, SLAB + 0.5, mid.y));
-    });
-    const floorMat = this.material(FLOOR_VERT, FLOOR_FRAG, {
-      uTile: p.tile,
-      uHover: p.tileHover,
-      uDot: p.tileDot,
-      uAccent: p.accent,
-      uAccentFloor: p.accentFloor,
-    });
-    floorMat.polygonOffset = true;
-    floorMat.polygonOffsetFactor = -1;
-    floorMat.polygonOffsetUnits = -1;
-    const floor = new THREE.Mesh(fb.geometry(), floorMat);
-    floor.renderOrder = 1;
-    group.add(floor);
-
-    // The slab's edges.
-    const sb = new Builder();
-    data.rooms.forEach((_, i) => sb.sides(insetPolygon(corners[i], GAP), 0, SLAB, i, 0, tints[i]));
-    const sideMat = this.material(SIDE_VERT, SIDE_FRAG, {
-      uWall: p.tileWall,
-      uWallDark: p.tileWallDark,
-      uCap: p.tile,
-      uAccentWall: p.accentWall,
-      uAccentWallDark: p.accentWallDark,
-    });
-    group.add(new THREE.Mesh(sb.geometry(), sideMat));
-
-    // Furniture as set pieces, back to the nearest wall. A scanned piece's
-    // blocks are its real size, and its model stands where they do.
-    const pb = new Builder();
-    const heights = new Map<string, number>();
-    const pieces = new Map<string, number>();
-    const spots = new Map<string, Spot>();
-    data.pins.forEach((pin, n) => {
-      const i = roomIndex.get(pin.roomId);
-      if (i == null) return;
-      const guess = pieceSize(pin.name);
-      const [sw, sd, sh] = pin.size ? pin.size.map((v, k) => v / guess[k]) : [1, 1, 1];
-      const spot = spotFor(pin, corners[i], pin.size ?? guess, pin.model?.turn ?? 0, i);
-      const ux = Math.cos(spot.angle);
-      const uz = Math.sin(spot.angle);
-      for (const [a, back, w, d, y, h] of pieceParts(pin.name)) {
-        const x = spot.x + ux * a * sw - uz * back * sd * spot.back;
-        const z = spot.z + uz * a * sw + ux * back * sd * spot.back;
-        pb.block(x, z, w * sw, d * sd, spot.angle, SLAB + y * sh, h * sh, i, n + 1, NO_TINT);
-      }
-      heights.set(pin.id, pin.size ? pin.size[2] : pieceHeight(pin.name));
-      pieces.set(pin.id, n + 1);
-      spots.set(pin.id, spot);
-      marks.set(pin.id, new THREE.Vector3(spot.x, SLAB, spot.z));
-    });
-    const hidden = new THREE.DataTexture(new Uint8Array((data.pins.length + 1) * 4), data.pins.length + 1, 1);
-    hidden.needsUpdate = true;
-    const pieceMat = this.material(SIDE_VERT, SIDE_FRAG, {
-      uWall: p.pin,
-      uWallDark: p.pin.clone().multiplyScalar(0.62),
-      uCap: p.pin.clone().lerp(p.text2, 0.25),
-      uAccentWall: p.text2,
-      uAccentWallDark: p.text2.clone().multiplyScalar(0.7),
-    });
-    pieceMat.uniforms.uGrow.value = SMALL;
-    pieceMat.uniforms.uGrowRest.value = SMALL;
-    pieceMat.uniforms.uHidden.value = hidden;
-    pieceMat.uniforms.uHiddenSize.value = data.pins.length + 1;
-    const pieceMesh = new THREE.Mesh(pb.geometry(), pieceMat);
-    pieceMesh.renderOrder = 2;
-    group.add(pieceMesh);
-
-    // Walls: one block per edge, standing up or down. Down, they're tucked
-    // under the floor; the plan from afar has none.
-    const wb = new Builder();
-    const walls: Wall[] = [];
-    data.rooms.forEach((_, i) => {
-      const outer = insetPolygon(corners[i], GAP);
-      const inner = insetPolygon(corners[i], GAP + THICK);
-      const others = (pt: Point) => corners.some((c, o) => o !== i && inside(c, pt));
-      wallsOf(corners[i], others).forEach((w, j) => {
-        const k = (j + 1) % corners[i].length;
-        const [oa, ob, ia, ib] = [outer[j], outer[k], inner[j], inner[k]];
-        const n = [w.normal.x, 0, w.normal.y];
-        const y0 = SLAB;
-        const y1 = SLAB + WALL;
-        const start = wb.count;
-        const t = tints[i];
-        wb.quad([oa.x, y0, oa.y], [ob.x, y0, ob.y], [ob.x, y1, ob.y], [oa.x, y1, oa.y], n, i, 0, t);
-        wb.quad([ia.x, y0, ia.y], [ib.x, y0, ib.y], [ib.x, y1, ib.y], [ia.x, y1, ia.y], [-n[0], 0, -n[2]], i, 0, t);
-        wb.quad([oa.x, y1, oa.y], [ob.x, y1, ob.y], [ib.x, y1, ib.y], [ia.x, y1, ia.y], [0, 1, 0], i, 0, t);
-        // Ends, so a wall standing next to one that's down isn't hollow.
-        const el = Math.hypot(oa.x - ob.x, oa.y - ob.y) || 1;
-        const e = [(oa.x - ob.x) / el, 0, (oa.y - ob.y) / el];
-        wb.quad([oa.x, y0, oa.y], [ia.x, y0, ia.y], [ia.x, y1, ia.y], [oa.x, y1, oa.y], e, i, 0, t);
-        wb.quad([ob.x, y0, ob.y], [ib.x, y0, ib.y], [ib.x, y1, ib.y], [ob.x, y1, ob.y], [-e[0], 0, -e[2]], i, 0, t);
-        const tops: number[] = [];
-        for (let v = start; v < wb.count; v++) if (wb.pos[v * 3 + 1] > y0 + 1) tops.push(v);
-        walls.push({ ...w, room: i, h: DOWN, tops });
-      });
-    });
-    const wallGeo = wb.geometry();
-    const pos = wallGeo.getAttribute("position") as THREE.BufferAttribute;
-    for (const w of walls) for (const v of w.tops) pos.setY(v, SLAB + w.h);
-    const wallMat = this.material(SIDE_VERT, SIDE_FRAG, {
-      // A set's walls: a shade lighter than the floor, so the room reads as a room.
-      uWall: p.tileHover.clone().lerp(p.text2, 0.05),
-      uWallDark: p.tile.clone().lerp(p.bg, 0.15),
-      uCap: p.pin.clone().lerp(p.tileHover, 0.35),
-      uAccentWall: p.accentWall,
-      uAccentWallDark: p.accentWallDark,
-    });
-    wallMat.uniforms.uLitMix.value = 0.08;
-    const wallMesh = new THREE.Mesh(wallGeo, wallMat);
-    wallMesh.renderOrder = 3;
-    group.add(wallMesh);
-
-    return {
-      id: data.id,
-      index,
-      data,
-      group,
-      roomIndex,
-      corners,
-      walls,
-      wallGeo,
-      mats: [floorMat, sideMat, pieceMat, wallMat],
-      pieceMat,
-      pieceMesh,
-      hidden,
-      covered: -1,
-      wallMat,
-      pick,
-      marks,
-      heights,
-      pieces,
-      spots,
-      zoneIndex,
-      zoneAreas,
-      lift: { now: 0, target: 0 },
-      fade: { now: 1, target: 1 },
-      dim: { now: 0, target: 0 },
-    };
-  }
-
-  // Models. A piece with a model is drawn as scanned once its room opens as a
-  // set; until its model has loaded, and from afar, it keeps its blocks.
-
-  private lightModule(): Promise<typeof Light> {
-    this.light ??= import("../models/light").then((m) => (this.lit = m));
-    return this.light;
-  }
-
-  private allShown(): Shown[] {
-    return [...this.shown.values(), ...this.roomShown.values(), ...(this.preview ? [this.preview] : []), ...(this.roomPreview ? [this.roomPreview] : [])];
-  }
-
-  private colours() {
-    return { bg: this.theme.palette.bg, accent: this.theme.palette.accent };
-  }
-
-  private *modelMats(): Generator<THREE.ShaderMaterial> {
-    for (const s of this.allShown()) yield* s.mats;
-  }
-
-  /** Keeps the models shown in step with the pieces that have them. */
-  private syncModels() {
-    const wanted = new Map<string, Pin3D>();
-    for (const l of this.data) for (const pin of l.pins) if (pin.model) wanted.set(pin.id, pin);
-    for (const [id, s] of this.shown) {
-      if (wanted.get(id)?.model?.url === s.url) continue;
-      this.shown.delete(id);
-      this.drop(s);
-    }
-    // A preview that's been kept carries on as the piece's model, so it doesn't blink.
-    const p = this.preview;
-    const pin = p?.pin ? wanted.get(p.pin) : undefined;
-    if (p && pin?.model && p.group && !this.shown.has(pin.id)) {
-      this.shown.set(pin.id, { url: pin.model.url, group: p.group, mats: p.mats, height: p.height, failed: false, reveal: 1 });
-      this.preview = null;
-    }
-    // Rooms' models the same way.
-    const rooms = new Map<string, RoomModel3D>();
-    for (const l of this.data) for (const r of l.roomModels ?? []) rooms.set(r.room, r);
-    for (const [id, s] of this.roomShown) {
-      const want = rooms.get(id);
-      if (want?.url === s.url) {
-        Object.assign(s, { at: want.at, turn: want.turn });
-        continue;
-      }
-      this.roomShown.delete(id);
-      this.drop(s);
-    }
-    const rp = this.roomPreview;
-    const room = rp ? rooms.get(rp.room) : undefined;
-    if (rp?.kept && room && rp.group && !this.roomShown.has(room.room)) {
-      this.roomShown.set(room.room, { ...rp, url: room.url, at: room.at, turn: room.turn, reveal: 1 });
-      this.roomPreview = null;
-    }
-    if (this.open) this.loadModels();
-  }
-
-  private drop(s: Shown) {
-    const group = s.group;
-    if (!group) return;
-    group.removeFromParent();
-    void this.lightModule().then((light) => light.disposeModel(group));
-  }
-
-  /** Loads the models in the room open as a set. */
-  private loadModels() {
-    const found = this.find(this.setRoom);
-    if (!found) return;
-    const room = found.level.data.roomModels?.find((r) => r.room === this.setRoom);
-    if (room && !this.roomShown.has(room.room)) {
-      const s: ShownRoom = { ...this.roomOf(room), url: room.url, reveal: 1 };
-      this.roomShown.set(room.room, s);
-      void this.lightModule()
-        .then(async (light) => {
-          const group = await light.loadLight(room.url);
-          if (this.roomShown.get(room.room) !== s) return light.disposeModel(group);
-          s.mats = light.dressRoom(group, this.colours(), room.ceiling);
-          s.group = group;
-          this.invalidate();
-        })
-        .catch(() => {
-          s.failed = true;
-          this.onmodelfail?.(room.room);
-          this.invalidate();
-        });
-    }
-    for (const pin of found.level.data.pins) {
-      if (pin.roomId !== this.setRoom || !pin.model || this.shown.has(pin.id)) continue;
-      const url = pin.model.url;
-      const height = (pin.size?.[2] ?? 0) / METRE;
-      const s: Shown = { url, group: null, mats: [], height, failed: false, reveal: 1 };
-      this.shown.set(pin.id, s);
-      void this.lightModule()
-        .then(async (light) => {
-          const group = await light.loadLight(url);
-          if (this.shown.get(pin.id) !== s) return light.disposeModel(group);
-          s.mats = light.dress(group, this.colours(), height);
-          group.userData.pin = pin.id;
-          s.group = group;
-          this.invalidate();
-        })
-        .catch(() => {
-          s.failed = true;
-          this.onmodelfail?.(pin.id);
-          this.invalidate();
-        });
-    }
-  }
-
   /** Shows a model before it's kept, on its piece or on a spot for a new one; null takes it away. */
   setPreview(preview: Preview3D | null) {
-    const old = this.preview;
-    if (old && preview && old.glb === preview.glb) {
-      // The same model, turned or moved to another piece.
-      Object.assign(old, { pin: preview.pin, room: preview.room, at: preview.at, turn: preview.turn, size: preview.size, kept: preview.kept });
-      this.invalidate();
-      return;
-    }
-    if (!preview && old?.kept && old.pin && old.group) {
-      // Kept: it stays until the piece's own model takes over (syncModels), so it doesn't blink.
-      setTimeout(() => {
-        if (this.preview !== old) return;
-        this.drop(old);
-        this.preview = null;
-        this.invalidate();
-      }, 4000);
-      return;
-    }
-    if (old) this.drop(old);
-    this.preview = null;
-    if (!preview) return this.invalidate();
-    const s: Preview3D & Shown = { ...preview, url: "", group: null, mats: [], height: preview.size[2], failed: false, reveal: this.still ? 1 : 0 };
-    this.preview = s;
-    void this.lightModule().then(async (light) => {
-      const group = await light.loadLight(preview.glb);
-      if (this.preview !== s) return light.disposeModel(group);
-      s.mats = light.dress(group, this.colours(), s.height);
-      group.userData.pin = preview.pin ?? "";
-      s.group = group;
-      this.invalidate();
-    });
-  }
-
-  private roomOf(r: Omit<RoomModel3D, "url">): Omit<ShownRoom, "url" | "reveal"> {
-    return { group: null, mats: [], height: r.ceiling, failed: false, at: r.at, turn: r.turn, ceiling: r.ceiling, walls: roomWalls(r.outline) };
+    this.models.setPreview(preview);
   }
 
   /** Shows a room's model before it's kept, lined up with its room; null takes it away. */
   setRoomPreview(preview: RoomPreview3D | null) {
-    const old = this.roomPreview;
-    if (old && preview && old.glb === preview.glb) {
-      Object.assign(old, { room: preview.room, at: preview.at, turn: preview.turn, kept: preview.kept });
-      this.invalidate();
-      return;
-    }
-    if (!preview && old?.kept && old.group) {
-      setTimeout(() => {
-        if (this.roomPreview !== old) return;
-        this.drop(old);
-        this.roomPreview = null;
-        this.invalidate();
-      }, 4000);
-      return;
-    }
-    if (old) this.drop(old);
-    this.roomPreview = null;
-    if (!preview) return this.invalidate();
-    const s: RoomPreview3D & ShownRoom = { ...preview, ...this.roomOf(preview), url: "", reveal: this.still ? 1 : 0 };
-    this.roomPreview = s;
-    void this.lightModule().then(async (light) => {
-      const group = await light.loadLight(preview.glb);
-      if (this.roomPreview !== s) return light.disposeModel(group);
-      s.mats = light.dressRoom(group, this.colours(), preview.ceiling);
-      s.group = group;
-      this.invalidate();
-    });
+    this.models.setRoomPreview(preview);
   }
 
   /** Lines and boxes over a room's model in its set: its walls, the drawn room's, the pieces it found. */
   setOverlay(overlay: Overlay3D | null) {
-    const old = this.overlay;
-    if (old && overlay && JSON.stringify(old.data) === JSON.stringify(overlay)) return;
-    if (old) {
-      old.group.removeFromParent();
-      old.group.traverse((o) => o instanceof THREE.Mesh && o.geometry.dispose());
-      old.mats.forEach((m) => m.dispose());
-    }
-    this.overlay = null;
-    if (overlay) this.overlay = this.buildOverlay(overlay);
-    this.invalidate();
-  }
-
-  private buildOverlay(data: Overlay3D): { data: Overlay3D; group: THREE.Group; mats: THREE.ShaderMaterial[] } {
-    const p = this.theme.palette;
-    const group = new THREE.Group();
-    const mats: THREE.ShaderMaterial[] = [];
-    const mesh = (b: Builder, colour: THREE.Vector3, alpha: number, onTop: boolean) => {
-      const m = new THREE.ShaderMaterial({
-        vertexShader: OVERLAY_VERT,
-        fragmentShader: OVERLAY_FRAG,
-        transparent: true,
-        depthWrite: false,
-        depthTest: !onTop,
-        side: THREE.DoubleSide,
-        uniforms: { uColour: { value: colour }, uAlpha: { value: alpha }, uFade: { value: 1 } },
-      });
-      mats.push(m);
-      const o = new THREE.Mesh(b.geometry(), m);
-      o.renderOrder = onTop ? 12 : 11;
-      group.add(o);
-    };
-    // A line round an outline, on the floor.
-    const line = (corners: Point[], width: number) => {
-      const b = new Builder();
-      const inner = insetPolygon(corners, width);
-      corners.forEach((a, k) => {
-        const n = (k + 1) % corners.length;
-        b.floor([a, corners[n], inner[n], inner[k]], SLAB + 1.2, 0, 0, NO_TINT);
-      });
-      return b;
-    };
-    const model = data.outline.map((q) => placedOnPlan(q, data));
-    if (data.drawn) {
-      const found = this.find(data.room);
-      const drawn = found?.level.corners[found.index];
-      if (drawn) mesh(line(insetPolygon(drawn, GAP), 1.6), p.text2, 0.9, true);
-    }
-    mesh(line(model, data.drawn ? 2.2 : 1.4), p.accent, data.drawn ? 1 : 0.55, true);
-    if (data.ghosts.length) {
-      const b = new Builder();
-      for (const g of data.ghosts) b.block(g.x, g.y, g.w, g.d, g.angle, SLAB, g.h, 0, 0, NO_TINT);
-      mesh(b, p.accent, 0.2, false);
-    }
-    return { data, group, mats };
+    this.models.setOverlay(overlay);
   }
 
   setSelected(id: string | null) {
     if (id === this.selected) return;
     this.selected = id;
     this.invalidate();
-  }
-
-  /** Stands each model in the set where its piece is, fades it in with the set, and hides its blocks. */
-  private tickModels(dt: number): boolean {
-    let moving = false;
-    const b = this.blend.now;
-    const found = this.find(this.setRoom);
-    const picked = this.hotPart ?? this.selected;
-    const previewFor = this.preview?.pin ?? null;
-    // Rooms' models: only the one of the room on show.
-    const rp = this.roomPreview;
-    const roomModel = !this.setRoom ? null : rp?.room === this.setRoom ? rp : (this.roomShown.get(this.setRoom) ?? null);
-    for (const s of [...this.roomShown.values(), ...(rp ? [rp] : [])]) if (s !== roomModel && s.group) s.group.visible = false;
-    if (this.overlay && this.overlay.data.room !== this.setRoom) this.overlay.group.visible = false;
-    for (const l of this.levels) {
-      const solo = found && found.level === l ? found.index : -1;
-      const data = l.hidden.image.data as Uint8Array;
-      let changed = false;
-      const hide = (index: number | undefined, amount: number) => {
-        if (index == null) return;
-        const v = Math.round(255 * amount);
-        if (data[index * 4] !== v) {
-          data[index * 4] = v;
-          changed = true;
-        }
-      };
-      // A room's model stands in for its floor, walls and furniture.
-      const covering = solo >= 0 && !!roomModel?.group && b > 0.001;
-      l.covered = covering ? solo : -1;
-      if (covering) moving = this.tickRoom(l, roomModel!, b, dt) || moving;
-      for (const m of [l.mats[0], l.mats[1], l.wallMat]) {
-        m.uniforms.uNoRoom.value = covering ? solo : -1;
-        m.uniforms.uNoRoomAmt.value = covering ? Math.min(1, b * 1.6) : 0;
-      }
-      for (const pin of l.data.pins) {
-        const spot = l.spots.get(pin.id);
-        const s = pin.id === previewFor ? this.preview : this.shown.get(pin.id);
-        const kept = this.shown.get(pin.id);
-        if (kept?.group && kept !== s) kept.group.visible = false;
-        if (covering && spot?.room === solo) {
-          // Picked, its blocks show through faintly, to see which it is.
-          hide(l.pieces.get(pin.id), Math.min(1, b * 1.6) * (pin.id === picked ? 0.62 : 1));
-          if (s?.group) s.group.visible = false;
-          continue;
-        }
-        const showing = !!(spot && s?.group && spot.room === solo && b > 0.001);
-        hide(l.pieces.get(pin.id), showing ? Math.min(1, b * 1.6) : 0);
-        if (!s?.group || !spot) continue;
-        if (s.group.parent !== l.group) l.group.add(s.group);
-        standModel(s.group, spot);
-        s.group.visible = showing;
-        if (showing) moving = this.paintModel(s, l, b, pin.id === picked, dt) || moving;
-      }
-      // A new piece's model, on its spot on the floor.
-      const p = this.preview;
-      if (p && !p.pin && p.group && p.at && solo >= 0 && l.data.rooms[solo]?.id === p.room) {
-        const size: [number, number, number] = [p.size[0] * METRE, p.size[1] * METRE, p.size[2] * METRE];
-        if (p.group.parent !== l.group) l.group.add(p.group);
-        standModel(p.group, spotFor(p.at, l.corners[solo], size, p.turn, solo));
-        p.group.visible = b > 0.001;
-        moving = this.paintModel(p, l, b, false, dt) || moving;
-      } else if (p && !p.pin && p.group) p.group.visible = false;
-      if (changed) l.hidden.needsUpdate = true;
-    }
-    return moving;
-  }
-
-  /** A room's model in its set: where it stands, how it fades in, and its walls on the audience's side down. */
-  private tickRoom(l: Level, s: ShownRoom, b: number, dt: number): boolean {
-    const group = s.group!;
-    if (group.parent !== l.group) l.group.add(group);
-    group.position.set(s.at.x, SLAB, s.at.y);
-    group.rotation.set(0, -s.turn, 0);
-    group.scale.setScalar(METRE);
-    group.visible = true;
-    let moving = this.paintModel(s, l, b, false, dt);
-    const [c, sn] = [Math.cos(s.turn), Math.sin(s.turn)];
-    for (const w of s.walls) {
-      const n = w[2];
-      const out = { x: n.x * c - n.y * sn, y: n.x * sn + n.y * c };
-      const target = this.open && !facing(out, this.pose.spin) ? s.ceiling + 0.2 : 0;
-      const d = target - w[3];
-      if (Math.abs(d) > 0.002 && !this.still) {
-        w[3] += d * (1 - Math.exp(-dt * 5.5));
-        moving = true;
-      } else w[3] = target;
-    }
-    this.lit?.setRoomWalls(s.mats, s.walls);
-    const o = this.overlay;
-    if (o && o.data.room === this.setRoom) {
-      if (o.group.parent !== l.group) l.group.add(o.group);
-      o.group.visible = true;
-      for (const m of o.mats) m.uniforms.uFade.value = Math.min(1, Math.max(0, b * 1.6 - 0.3));
-    }
-    return moving;
-  }
-
-  /** A model's look for this frame; true while it's still being drawn up. */
-  private paintModel(s: Shown, l: Level, b: number, picked: boolean, dt: number): boolean {
-    if (s.reveal < 1) s.reveal = Math.min(1, s.reveal + dt / 1.3);
-    for (const m of s.mats) {
-      const u = m.uniforms;
-      u.uFade.value = Math.min(1, Math.max(0, b * 1.6 - 0.3));
-      u.uDim.value = l.dim.now;
-      u.uSel.value = picked ? 1 : 0;
-      u.uReveal.value = ease(s.reveal);
-    }
-    return s.reveal < 1;
   }
 
   /** The piece under a point in the set: its blocks, or its model. */
@@ -1281,7 +160,7 @@ export class HouseStage {
     const { level, index } = found;
     const ray = this.ray(x, y);
     level.group.updateMatrixWorld(true);
-    const models = [...this.shown.values(), this.preview].flatMap((s) => (s?.group?.visible ? [s.group] : []));
+    const models = this.models.pickable();
     const ids = new Map([...level.pieces].map(([id, n]) => [n, id]));
     const data = level.hidden.image.data as Uint8Array;
     for (const hit of ray.intersectObjects([level.pieceMesh, ...models], true)) {
@@ -1333,7 +212,7 @@ export class HouseStage {
     return this.levels.find((l) => l.id === this.current) ?? this.levels[0];
   }
 
-  private find(roomId: string | null): { level: Level; index: number } | null {
+  find(roomId: string | null): { level: Level; index: number } | null {
     if (!roomId) return null;
     for (const level of this.levels) {
       const index = level.roomIndex.get(roomId);
@@ -1342,7 +221,8 @@ export class HouseStage {
     return null;
   }
 
-  private get open(): boolean {
+  /** A room is open as a set, or opening. */
+  get open(): boolean {
     return this.blend.to > 0.5;
   }
 
@@ -1391,7 +271,7 @@ export class HouseStage {
       this.setRoom = id;
       this.spread();
       this.blendTo(1);
-      this.loadModels();
+      this.models.load();
     } else {
       this.returning = true;
       this.blendTo(0);
@@ -1645,7 +525,7 @@ export class HouseStage {
       this.paint(l, l === cur);
       if (this.raiseWalls(l, l === cur, dt)) moving = true;
     }
-    if (this.tickModels(dt)) moving = true;
+    if (this.models.tick(dt, this.blend.now, this.hotPart ?? this.selected)) moving = true;
 
     this.place();
     this.renderer.render(this.scene, this.camera);
@@ -1840,10 +720,7 @@ export class HouseStage {
     cancelAnimationFrame(this.raf);
     this.raf = 0;
     this.clear();
-    void this.light?.then((light) => {
-      for (const s of this.allShown()) if (s.group) light.disposeModel(s.group);
-    });
-    this.setOverlay(null);
+    this.models.dispose();
     this.renderer.dispose();
   }
 }

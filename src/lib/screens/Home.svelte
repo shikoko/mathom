@@ -15,7 +15,7 @@
   import { app } from "../app.svelte";
   import House, { type HousePin } from "../components/House.svelte";
   import House3D from "../components/House3D.svelte";
-  import type { Level3D, Overlay3D, Preview3D, RoomPreview3D } from "../house3d/stage";
+  import type { Level3D, Overlay3D, Preview3D, RoomPreview3D } from "../house3d/types";
   import { METRE, newPieceSpot } from "../house3d/set";
   import { fileNameOf, isModelFile, matchPiece } from "../models/files";
   import { foundOnPlan, MATCHES } from "../models/room";
