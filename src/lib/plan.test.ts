@@ -40,7 +40,6 @@ import {
   wrapAngle,
   zoneAt,
   zoneFits,
-  zoneSpot,
 } from "./plan";
 import type { Place } from "./api/types";
 import { rectCorners } from "./shape";
@@ -442,14 +441,6 @@ describe("snapping", () => {
 describe("zones", () => {
   const room = { x: 0, y: 0, w: 280, h: 220 };
 
-  it("finds a spot for a new zone: half the room, then the other half", () => {
-    const first = zoneSpot(room, []);
-    expect(first).toEqual({ x: 0, y: 0, w: 140, h: 220 });
-    const second = zoneSpot(room, [first!]);
-    expect(second).toEqual({ x: 140, y: 0, w: 140, h: 220 });
-    expect(zoneSpot(room, [first!, second!])).toBeNull();
-  });
-
   it("keeps zones on their room's floor, notches included", () => {
     const L = {
       rect: room,
@@ -464,7 +455,6 @@ describe("zones", () => {
     };
     expect(zoneFits({ x: 0, y: 0, w: 200, h: 220 }, L)).toBe(true);
     expect(zoneFits({ x: 180, y: 0, w: 100, h: 100 }, L)).toBe(false);
-    expect(zoneSpot(L, [])).toEqual({ x: 0, y: 0, w: 140, h: 220 });
   });
 
   it("lays zones out on their rooms and finds the one a point is in", () => {

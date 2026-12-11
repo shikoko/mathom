@@ -47,7 +47,7 @@ export function footprint(corners: Point[]): Footprint & { outline: Point[] | nu
   return { rect, outline: corners.length === 4 && isBox(corners) ? null : corners.map((p) => ({ x: p.x, y: p.y })) };
 }
 
-const asFootprint = (shape: Rect | Footprint): Footprint => ("rect" in shape ? shape : { rect: shape });
+export const asFootprint = (shape: Rect | Footprint): Footprint => ("rect" in shape ? shape : { rect: shape });
 
 export interface Pin {
   /** The furniture this pin stands for. */
@@ -306,34 +306,6 @@ export function zoneAt(point: Point, zones: ZoneShape[]): ZoneShape | null {
 }
 
 const pointInRect = (p: Point, r: Rect) => p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
-
-/**
- * Where a new zone goes in a room: half of it, or a quarter, or less, on the
- * grid and clear of the zones already there. Null when there's no room left.
- */
-export function zoneSpot(room: Rect | Footprint, zones: (Rect | Footprint)[]): Rect | null {
-  const { rect } = asFootprint(room);
-  const sizes: [number, number][] = [
-    [rect.w / 2, rect.h],
-    [rect.w, rect.h / 2],
-    [rect.w / 2, rect.h / 2],
-    [rect.w / 3, rect.h / 2],
-    [rect.w / 3, rect.h / 3],
-    [rect.w / 4, rect.h / 4],
-  ];
-  for (const [fw, fh] of sizes) {
-    const w = Math.max(snap(fw), 40);
-    const h = Math.max(snap(fh), 40);
-    if (w > rect.w || h > rect.h) continue;
-    for (let y = rect.y; y + h <= rect.y + rect.h + 1e-6; y += SNAP) {
-      for (let x = rect.x; x + w <= rect.x + rect.w + 1e-6; x += SNAP) {
-        const spot = { x, y, w, h };
-        if (zoneFits(spot, room) && !zones.some((z) => footprintsOverlap(spot, z))) return spot;
-      }
-    }
-  }
-  return null;
-}
 
 /** The furniture a place belongs to: itself, or the nearest one above it. */
 export function furnitureOf(place: Pick<Place, "id" | "kind" | "ancestors">): string | null {

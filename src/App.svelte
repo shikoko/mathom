@@ -5,6 +5,7 @@
   import { inbox } from "./lib/assistant/inbox.svelte";
   import Dock from "./lib/components/Dock.svelte";
   import Toasts from "./lib/components/Toasts.svelte";
+  import DeleteAsk from "./lib/components/DeleteAsk.svelte";
   import TopBar from "./lib/components/TopBar.svelte";
   import { showCutText } from "./lib/fit";
   import { modHeld } from "./lib/platform";
@@ -118,6 +119,7 @@
 
 <DropOverlay />
 <Toasts />
+<DeleteAsk />
 
 <style>
   .app {

@@ -140,9 +140,9 @@ impl Store {
         self.place(&id)
     }
 
-    /// Deletes an empty place. Places that still hold things are refused, so
-    /// nothing is ever lost by accident. A zone is only a part of its room,
-    /// so what's in it goes back to the room.
+    /// Deletes a place. A zone is only a part of its room, so what's in it
+    /// goes back to the room. Anything else goes with every place inside it,
+    /// and the items stored in them stay in the library with no place.
     pub fn delete_place(&mut self, id: &str) -> Result<()> {
         let index = self.place_index()?;
         let row = index.get(id).ok_or(Error::NotFound("place"))?;
@@ -179,29 +179,31 @@ impl Store {
                 return Err(Error::invalid("Mathom needs at least one home."));
             }
         }
-        if !index.children_of(Some(id)).is_empty() {
-            return Err(Error::invalid(format!(
-                "{} still has places inside. Move or delete those first.",
-                row.name
-            )));
-        }
-        let items: i64 = self.conn.query_row(
-            "SELECT count(*) FROM items WHERE place_id = ?1",
-            [id],
-            |r| r.get(0),
+        let gone = index.subtree(id);
+        let ids = serde_json::to_string(&gone)?;
+        let tx = self.conn.transaction()?;
+        let unplaced: Vec<String> = tx
+            .prepare("SELECT id FROM items WHERE place_id IN (SELECT value FROM json_each(?1))")?
+            .query_map([&ids], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        tx.execute(
+            "UPDATE items SET place_id = NULL, updated_at = ?2
+             WHERE place_id IN (SELECT value FROM json_each(?1))",
+            params![ids, now()],
         )?;
-        if items > 0 {
-            return Err(Error::invalid(format!(
-                "{} still has {} in it. Move {} first.",
-                row.name,
-                if items == 1 { "an item" } else { "items" },
-                if items == 1 { "it" } else { "them" },
-            )));
+        // Inside out, so no place is left without its parent.
+        for place in gone.iter().rev() {
+            tx.execute("DELETE FROM places WHERE id = ?1", [place])?;
         }
-        self.conn
-            .execute("DELETE FROM places WHERE id = ?1", [id])?;
-        // Its scan's row went with it.
-        self.remove_model_files(id);
+        let index = PlaceIndex::load(&tx)?;
+        for item in &unplaced {
+            search::reindex_item(&tx, &index, item)?;
+        }
+        tx.commit()?;
+        // Their scans' rows went with them.
+        for place in &gone {
+            self.remove_model_files(place);
+        }
         Ok(())
     }
 }

@@ -648,21 +648,19 @@ export const mockApi: Api = {
     const row = lib.row(id);
     if (row.kind === "home") throw "Mathom needs at least one home.";
     // A zone is only a part of its room: what's in it goes back to the room.
-    if (row.kind === "zone" && row.parentId) {
-      const room = row.parentId;
+    // Anything else goes with the places inside it, and their items stay with no place.
+    const room = row.kind === "zone" ? row.parentId : null;
+    if (room) {
       let position = Math.max(-1, ...lib.children(room).map((p) => p.position)) + 1;
       for (const child of lib.children(id)) {
         child.parentId = room;
         child.position = position++;
       }
-      for (const item of lib.items) if (item.placeId === id) item.placeId = room;
-      lib.places = lib.places.filter((p) => p.id !== id);
-      return;
     }
-    if (lib.children(id).length) throw `${row.name} still has places inside. Move or delete those first.`;
-    if (lib.items.some((i) => i.placeId === id)) throw `${row.name} still has items in it. Move them first.`;
-    lib.places = lib.places.filter((p) => p.id !== id);
-    models.delete(id);
+    const gone = new Set(room ? [id] : lib.subtree(id));
+    for (const item of lib.items) if (item.placeId && gone.has(item.placeId)) item.placeId = room;
+    lib.places = lib.places.filter((p) => !gone.has(p.id));
+    for (const place of gone) models.delete(place);
   },
 
   async items(filter = {}) {

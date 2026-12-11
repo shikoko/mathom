@@ -258,24 +258,6 @@ fn places_nest_in_order() {
 }
 
 #[test]
-fn places_that_hold_things_cant_be_deleted() {
-    let (_dir, mut store) = sample();
-    let home = store.places().unwrap().remove(0).id;
-    let bathroom = place_id(&store, "Bathroom");
-    let office = place_id(&store, "Office");
-    let desk = place_id(&store, "Desk");
-
-    assert!(matches!(store.delete_place(&home), Err(Error::Invalid(_))));
-    assert!(matches!(
-        store.delete_place(&office),
-        Err(Error::Invalid(_))
-    ));
-    assert!(matches!(store.delete_place(&desk), Err(Error::Invalid(_))));
-    store.delete_place(&bathroom).unwrap();
-    assert!(store.places().unwrap().iter().all(|p| p.name != "Bathroom"));
-}
-
-#[test]
 fn items_are_validated() {
     let dir = TempDir::new().unwrap();
     let mut store = Store::open(dir.path()).unwrap();

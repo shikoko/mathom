@@ -25,6 +25,7 @@
   import FirstSteps from "../components/FirstSteps.svelte";
   import Icon from "../components/Icon.svelte";
   import { nameKeys } from "../controls";
+  import { deletePlace } from "../deleting.svelte";
   import LevelStack from "../components/LevelStack.svelte";
   import RoomColour from "../components/RoomColour.svelte";
   import Thumb from "../components/Thumb.svelte";
@@ -43,10 +44,10 @@
     overlapping,
     zoneAt,
     zoneFits,
-    zoneSpot,
   } from "../plan";
+  import { newZone } from "../editor/newZone";
   import { boxAround, isSimple, SHAPES, shapeIn, translate, withoutFolds, type ShapeKind } from "../shape";
-  import { adoptEdits, mergeEdits, pinEdit, reshapeEdits, showEdits, toLevelEdits } from "../planEdits";
+  import { mergeEdits, pinEdit, reshapeEdits, showEdits, toLevelEdits } from "../planEdits";
   import { ariaShortcut, cap, keyName, modHeld, shortcut } from "../platform";
   import { paths } from "../router.svelte";
   import { WIDGETS, type WidgetKind } from "../widgets";
@@ -551,21 +552,8 @@
 
   /** A new zone in the picked room, on a free part of its floor, named for you to rename. */
   async function addZone() {
-    const room = pickedRoom;
-    const shape = rooms.find((r) => r.id === room?.id);
-    if (!room || !shape) return;
-    const taken = zones.filter((z) => z.roomId === room.id);
-    const rect = zoneSpot(shape, taken);
-    if (!rect) {
-      app.fail(`${room.name} has no floor left for another zone. Make its zones smaller first.`);
-      return;
-    }
-    const added = await attempt(async () => {
-      const zone = await api.createPlace({ parentId: room.id, kind: "zone", name: `Zone ${taken.length + 1}` });
-      // Furniture already standing there goes into the zone.
-      await api.editPlaces([{ id: zone.id, plan: { rect } }, ...adoptEdits(places, { id: zone.id, roomId: room.id, rect })]);
-      return zone;
-    });
+    const shape = rooms.find((r) => r.id === pickedRoom?.id);
+    const added = pickedRoom && shape ? await newZone(pickedRoom, shape, zones, places) : null;
     if (!added) return;
     selected = added.id;
     naming = added.id;
@@ -645,8 +633,7 @@
 
 
   async function remove(place: Place) {
-    // Deleting answers with nothing, so say when it worked.
-    if (!(await attempt(async () => (await api.deletePlace(place.id), true)))) return;
+    if (!(await deletePlace(place, places))) return;
     if (place.kind === "level") app.homeLevel = null;
     // What was in a zone is back in its room, which stays picked.
     selected = place.kind === "zone" ? place.parentId : null;
