@@ -1,5 +1,7 @@
 mod ai_apps;
 mod assistant;
+#[cfg(test)]
+mod bindings;
 mod commands;
 mod frame;
 mod look;

@@ -28,5 +28,6 @@ pub use error::{Error, Result};
 pub use model::*;
 pub use models::MODEL_TYPES;
 pub use scans::ScanTarget;
+pub use stats::{Gap, GapKind, HomeStats, RoomStats, ValueStats};
 pub use store::Store;
 pub use vault::{Secret, Slot, Unlock, VAULT_PATH, Vault, VaultSettings};

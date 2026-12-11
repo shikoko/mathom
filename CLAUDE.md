@@ -8,6 +8,10 @@ documents, and renewals and reminders.
 - Storage: local-first. SQLite for metadata, files on disk. Optional sync and
   backup come later.
 - First focus: inventory, then search. Documents and reminders come after.
+- The types the interface gets from Rust and sends back are the Rust ones:
+  `cargo test` writes them as TypeScript into `src/lib/api/bindings`, and
+  fails when what's checked in there is out of date. Change the Rust type,
+  never those files.
 
 ## Words in the app
 

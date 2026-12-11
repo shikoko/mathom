@@ -1,9 +1,10 @@
-//! Types shared with the UI. They serialize to camelCase JSON, and the
-//! TypeScript mirrors live in `src/lib/api/types.ts`.
+//! Types shared with the UI. They serialize to camelCase JSON, and
+//! `cargo test` writes them as TypeScript into `src/lib/api/bindings`.
 
 use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "lowercase")]
 pub enum PlaceKind {
     Home,
@@ -67,7 +68,7 @@ impl PlaceKind {
 }
 
 /// A rectangle on the home's floor plan, in plan units.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
 pub struct Rect {
     pub x: f64,
     pub y: f64,
@@ -76,14 +77,14 @@ pub struct Rect {
 }
 
 /// A point on the home's floor plan, in plan units.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
 pub struct Point {
     pub x: f64,
     pub y: f64,
 }
 
 /// One step of a place's path, used for breadcrumbs.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Crumb {
     pub id: String,
@@ -91,7 +92,7 @@ pub struct Crumb {
     pub kind: PlaceKind,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Place {
     pub id: String,
@@ -127,7 +128,7 @@ pub struct Place {
 /// suits the theme, so they are stored by name, not as colours.
 pub const SWATCHES: &[&str] = &["rose", "amber", "lime", "teal", "blue", "violet"];
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ItemSummary {
     pub id: String,
@@ -149,7 +150,7 @@ pub struct ItemSummary {
     pub created_at: String,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Item {
     #[serde(flatten)]
@@ -165,7 +166,7 @@ pub struct Item {
 }
 
 /// What a field added by hand holds, which decides how it's checked and shown.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "lowercase")]
 pub enum FieldKind {
     Text,
@@ -196,7 +197,7 @@ impl FieldKind {
 }
 
 /// A field added to an item by hand, like "Model: XPS 13".
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ItemField {
     pub label: String,
@@ -205,7 +206,7 @@ pub struct ItemField {
 }
 
 /// What the UI sends to create or update an item. Updates replace every field.
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ItemInput {
     pub name: String,
@@ -224,14 +225,15 @@ pub struct ItemInput {
     pub fields: Vec<ItemField>,
 }
 
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(optional_fields = nullable)]
 pub struct ItemFilter {
     /// Only items in this place or anywhere inside it.
     pub place_id: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "lowercase")]
 pub enum AttachmentKind {
     Photo,
@@ -247,7 +249,7 @@ impl AttachmentKind {
     }
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Attachment {
     pub id: String,
@@ -263,7 +265,7 @@ pub struct Attachment {
     pub created_at: String,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Overview {
     pub item_count: i64,
@@ -276,7 +278,7 @@ pub struct Overview {
     pub recent: Vec<ItemSummary>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchResults {
     pub query: String,
@@ -284,66 +286,9 @@ pub struct SearchResults {
     pub places: Vec<Place>,
 }
 
-/// What the Home widgets show, worked out from the whole library at once.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct HomeStats {
-    pub currency: String,
-    pub item_count: i64,
-    /// Every room in plan order, with what's in it at any depth.
-    pub rooms: Vec<RoomStats>,
-    /// Warranties that ended in the last 90 days or end in the next year,
-    /// soonest first.
-    pub warranties: Vec<ItemSummary>,
-    /// Up to 24 things with a photo, the same ones all day.
-    pub photos: Vec<ItemSummary>,
-    /// What's missing from things: how many lack each detail, and the newest few.
-    pub gaps: Vec<Gap>,
-    pub value: ValueStats,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RoomStats {
-    pub id: String,
-    pub count: i64,
-    /// Prices in the library's currency, added up.
-    pub value_cents: i64,
-    pub without_photo: i64,
-}
-
-/// A detail things can be missing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum GapKind {
-    Photo,
-    Receipt,
-    Price,
-    Place,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Gap {
-    pub kind: GapKind,
-    pub missing: i64,
-    /// The newest few things missing it.
-    pub some: Vec<ItemSummary>,
-}
-
-/// Prices in the library's currency, added up: all of them, those with a
-/// receipt to prove them, and those still under warranty.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ValueStats {
-    pub total_cents: i64,
-    pub with_receipt_cents: i64,
-    pub under_warranty_cents: i64,
-}
-
 /// Where a scan stands: the assistant is looking at it, it's done and waits
 /// to be checked, or it went wrong.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "lowercase")]
 pub enum ScanState {
     Scanning,
@@ -370,7 +315,7 @@ impl ScanState {
 }
 
 /// What a scanned photo is of.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
 #[serde(rename_all = "lowercase")]
 pub enum ScanKind {
     /// Things themselves, each with a box round it.
@@ -398,7 +343,7 @@ impl ScanKind {
 }
 
 /// A photo the assistant looked at, with what it found, waiting in the inbox.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Scan {
     pub id: String,
@@ -424,7 +369,7 @@ pub struct Scan {
 }
 
 /// Where something is on a photo, as fractions of its width and height.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
 pub struct PhotoBox {
     pub x: f64,
     pub y: f64,
@@ -433,7 +378,7 @@ pub struct PhotoBox {
 }
 
 /// Something the assistant knows about a thing, like "Brand: Marshall".
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Detail {
     pub label: String,
@@ -443,7 +388,7 @@ pub struct Detail {
 }
 
 /// Something the assistant found on a photo that could become an item.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct Suggestion {
     pub id: String,
@@ -452,7 +397,7 @@ pub struct Suggestion {
     pub photo_box: Option<PhotoBox>,
     pub details: Vec<Detail>,
     pub price_cents: Option<i64>,
-    /// The price was printed on the photo, not guessed.
+    /// The price was printed on the photo, or typed in; not guessed.
     pub price_seen: bool,
     pub currency: String,
     pub tag: Option<String>,
@@ -462,6 +407,7 @@ pub struct Suggestion {
     /// Why the assistant picked that place.
     pub place_why: Option<String>,
     /// How sure it is of what the thing is: 1 not sure, 3 sure.
+    #[ts(type = "1 | 2 | 3")]
     pub sure: u8,
     /// A question for the owner.
     pub ask: Option<String>,
@@ -498,7 +444,7 @@ pub struct NewSuggestion {
 }
 
 /// A suggestion as the owner changed it before adding it.
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct SuggestionInput {
     pub name: String,
@@ -520,7 +466,7 @@ pub struct PlacePath {
 
 /// A 3D scan of a piece of furniture: the file as it came from the phone
 /// app, and the light copy the house draws.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct PlaceModel {
     pub place_id: String,
@@ -552,7 +498,7 @@ pub struct PlaceModel {
 }
 
 /// A scan file copied in to be looked at before it's kept.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct StagedModel {
     pub id: String,
@@ -564,8 +510,9 @@ pub struct StagedModel {
 }
 
 /// What the UI worked out from a scan while making its light copy.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(optional_fields = nullable)]
 pub struct ModelFacts {
     pub triangles: i64,
     pub light_triangles: i64,

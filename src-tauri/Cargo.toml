@@ -34,9 +34,12 @@ tauri-plugin-opener = "2"
 # Installs new versions from the project's GitHub releases.
 tauri-plugin-updater = "2"
 tokio = { version = "1", features = ["sync"] }
+ts-rs.workspace = true
 
 [dev-dependencies]
 tempfile = "3"
+# Lays out the TypeScript that src/bindings.rs writes.
+ts-rs = { workspace = true, features = ["format"] }
 
 [target.'cfg(windows)'.dependencies]
 # Turns a Windows Hello signature into the key that opens the vault.

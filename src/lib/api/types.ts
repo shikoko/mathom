@@ -1,112 +1,40 @@
-// Mirrors of the Rust types in crates/core/src/model.rs.
+// The types the screens and the library share. The ones the Rust side sends
+// or takes come from it: `cargo test` writes them into ./bindings
+// (src-tauri/src/bindings.rs), so change them in Rust, never there.
 
-import type { NewPlace, PlaceChanges, PlaceEdit, PlanInput } from "./edits";
+import type {
+  AiApps,
+  AssistantSettings,
+  AssistantTest,
+  AttachmentKind,
+  DownloadProgress,
+  HomeStats,
+  Item,
+  ItemFilter,
+  ItemInput,
+  ItemSummary,
+  KeyStore,
+  ModelFacts,
+  NewPlace,
+  OllamaStatus,
+  Overview,
+  Place,
+  PlaceChanges,
+  PlaceEdit,
+  PlaceModel,
+  PlanInput,
+  Point,
+  ProviderId,
+  Scan,
+  ScansStarted,
+  SearchResults,
+  StagedModel,
+  SuggestionInput,
+  VaultSettings,
+  VaultStatus,
+} from "./bindings";
 
-export type * from "./edits";
-
-/** A zone is a part of a room, like the kitchen of an open-plan room. */
-export type PlaceKind = "home" | "level" | "room" | "zone" | "furniture" | "container";
-
-export interface Rect {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
-
-export interface Point {
-  x: number;
-  y: number;
-}
-
-export interface Crumb {
-  id: string;
-  name: string;
-  kind: PlaceKind;
-}
-
-export interface Place {
-  id: string;
-  parentId: string | null;
-  kind: PlaceKind;
-  name: string;
-  position: number;
-  /** Rooms and zones: where they sit on the floor plan; for one that isn't a rectangle, the box around it. */
-  rect: Rect | null;
-  /** Rooms and zones that aren't rectangles: their corners, in order around. */
-  outline: Point[] | null;
-  /** Furniture: where it stands on the floor plan. */
-  pin: Point | null;
-  /** Rooms: a swatch name like "teal", or a custom "#rrggbb". Null is the theme's own colour. */
-  color: string | null;
-  /** The room this place is in, or its own id for a room. */
-  roomId: string | null;
-  /** The zone this place is in, or its own id for a zone. */
-  zoneId: string | null;
-  /** The level this place is on, or its own id for a level. */
-  levelId: string | null;
-  /** From the home down to the parent. */
-  ancestors: Crumb[];
-  /** Items stored directly here. */
-  itemCount: number;
-  /** Items stored here or anywhere inside. */
-  totalCount: number;
-}
-
-export interface ItemSummary {
-  id: string;
-  name: string;
-  placeId: string | null;
-  roomId: string | null;
-  /** The zone of its room the item is in, if any. */
-  zoneId: string | null;
-  levelId: string | null;
-  /** From the home down to the item's place. */
-  placePath: Crumb[];
-  priceCents: number | null;
-  currency: string | null;
-  purchasedOn: string | null;
-  warrantyUntil: string | null;
-  tags: string[];
-  /** Absolute path of the first photo. */
-  cover: string | null;
-  createdAt: string;
-}
-
-export type AttachmentKind = "photo" | "file";
-
-export interface Attachment {
-  id: string;
-  itemId: string;
-  kind: AttachmentKind;
-  label: string | null;
-  fileName: string;
-  /** Absolute path on this computer. */
-  path: string;
-  mime: string | null;
-  size: number;
-  createdAt: string;
-}
-
-export type FieldKind = "text" | "number" | "date" | "link";
-
-/** A field added to an item by hand, like "Model: XPS 13". */
-export interface ItemField {
-  label: string;
-  kind: FieldKind;
-  value: string;
-}
-
-export interface Item extends ItemSummary {
-  purchasedFrom: string | null;
-  serial: string | null;
-  notes: string | null;
-  updatedAt: string;
-  /** Fields added by hand, in their order. */
-  fields: ItemField[];
-  photos: Attachment[];
-  files: Attachment[];
-}
+export type * from "./bindings";
 
 /** A file picked on this computer that isn't in the library yet. */
 export interface PickedFile {
@@ -116,220 +44,6 @@ export interface PickedFile {
   url: string;
 }
 
-export interface ItemInput {
-  name: string;
-  placeId: string | null;
-  priceCents: number | null;
-  currency: string | null;
-  purchasedOn: string | null;
-  purchasedFrom: string | null;
-  serial: string | null;
-  warrantyUntil: string | null;
-  notes: string | null;
-  tags: string[];
-  /** Fields added by hand. Ones left empty are dropped. */
-  fields: ItemField[];
-}
-
-export interface ItemFilter {
-  /** Only items in this place or anywhere inside it. */
-  placeId?: string | null;
-}
-
-export interface Overview {
-  itemCount: number;
-  roomCount: number;
-  totalValueCents: number;
-  currency: string;
-  /** Warranties ending within 90 days, soonest first. */
-  endingSoon: ItemSummary[];
-  recent: ItemSummary[];
-}
-
-export interface SearchResults {
-  query: string;
-  items: ItemSummary[];
-  places: Place[];
-}
-
-/** What the Home widgets show, worked out from the whole library at once. */
-export interface HomeStats {
-  currency: string;
-  itemCount: number;
-  /** Every room in plan order, with what's in it at any depth. */
-  rooms: RoomStats[];
-  /** Warranties that ended in the last 90 days or end in the next year, soonest first. */
-  warranties: ItemSummary[];
-  /** Up to 24 things with a photo, the same ones all day. */
-  photos: ItemSummary[];
-  /** What's missing from things: how many lack each detail, and the newest few. */
-  gaps: Gap[];
-  /** Prices in the library's currency, added up. */
-  value: { totalCents: number; withReceiptCents: number; underWarrantyCents: number };
-}
-
-export interface RoomStats {
-  id: string;
-  count: number;
-  valueCents: number;
-  withoutPhoto: number;
-}
-
-export type GapKind = "photo" | "receipt" | "price" | "place";
-
-export interface Gap {
-  kind: GapKind;
-  missing: number;
-  /** The newest few things missing it. */
-  some: ItemSummary[];
-}
-
-/** Where the assistant runs: on this computer through Ollama, or with a provider. */
-export type ProviderId = "ollama" | "anthropic" | "openai" | "gemini";
-
-/**
- * Where a key is kept: the system's own store for secrets (Keychain,
- * Credential Manager or the Secret Service), or a file in the data folder
- * that only the person can read, on a computer without one.
- */
-export type KeyStore = "system" | "file";
-
-/** A saved key: enough of it to tell it apart, and where it's kept. */
-export interface KeyInfo {
-  hint: string;
-  kept: KeyStore;
-}
-
-export interface AssistantSettings {
-  on: boolean;
-  provider: ProviderId | null;
-  model: string | null;
-  keys: Partial<Record<ProviderId, KeyInfo>>;
-}
-
-/**
- * AI apps on this computer, like Claude or Cursor, that read the library
- * through MATHOM's MCP server: whether they may, and what starts the server.
- */
-export interface AiApps {
-  on: boolean;
-  /** The program an AI app starts, and what it passes it. */
-  command: string;
-  args: string[];
-  /** Set only when the library isn't in the usual folder. */
-  env: Record<string, string>;
-  /** Why the command may stop working, when it might. */
-  warning: string | null;
-}
-
-export interface OllamaModel {
-  name: string;
-  /** Bytes on disk. */
-  size: number;
-  /** Whether it can look at pictures. */
-  vision: boolean;
-}
-
-export interface OllamaStatus {
-  running: boolean;
-  version: string | null;
-  models: OllamaModel[];
-}
-
-/** How far a model download has got, in bytes across all its parts. */
-export interface DownloadProgress {
-  status: string;
-  completed: number;
-  total: number;
-}
-
-export interface AssistantTest {
-  model: string;
-  millis: number;
-}
-
-export type ScanState = "scanning" | "done" | "failed";
-
-/** Where something is on a photo, as fractions of its width and height. */
-export interface PhotoBox {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
-
-/** Something the assistant knows about a thing, like "Brand: Marshall". */
-export interface Detail {
-  label: string;
-  value: string;
-  /** Read off the photo, not guessed. */
-  seen: boolean;
-}
-
-/** Something the assistant found on a photo that could become an item. */
-export interface Suggestion {
-  id: string;
-  name: string;
-  box: PhotoBox | null;
-  details: Detail[];
-  priceCents: number | null;
-  /** The price was printed on the photo, or typed in; not guessed. */
-  priceSeen: boolean;
-  currency: string;
-  tag: string | null;
-  placeId: string | null;
-  /** From the home down to the place. */
-  placePath: Crumb[];
-  /** Why the assistant picked that place. */
-  placeWhy: string | null;
-  /** How sure it is of what the thing is: 1 not sure, 3 sure. */
-  sure: 1 | 2 | 3;
-  /** A question for the owner. */
-  ask: string | null;
-  /** Small, cheap or throwaway: it starts unticked. */
-  leaveOut: boolean;
-}
-
-/** A photo the assistant looked at, waiting in the inbox. */
-export type ScanKind = "things" | "receipt";
-
-export interface Scan {
-  id: string;
-  fileName: string;
-  /** Path of the copy that was scanned, for `fileUrl`. */
-  photo: string;
-  width: number;
-  height: number;
-  state: ScanState;
-  error: string | null;
-  /** What the assistant says the photo shows. */
-  title: string | null;
-  /** A photo of things, or of a receipt whose lines are the things bought. */
-  kind: ScanKind;
-  /** The shop on a receipt. */
-  shop: string | null;
-  /** The day on a receipt, `YYYY-MM-DD`. */
-  boughtOn: string | null;
-  model: string | null;
-  millis: number | null;
-  createdAt: string;
-  suggestions: Suggestion[];
-}
-
-export interface SuggestionInput {
-  name: string;
-  placeId: string | null;
-  priceCents: number | null;
-  details: Detail[];
-}
-
-export interface ScansStarted {
-  scans: Scan[];
-  /** Files that couldn't be scanned, and why. */
-  problems: string[];
-}
-
-/** What happens while files are dragged over the window. */
 /** Files dragged over the window. Points are in CSS pixels from its top left. */
 export interface FileDrop {
   /** Files came over the window: their paths, or in a browser none until they're dropped. */
@@ -339,84 +53,7 @@ export interface FileDrop {
   drop(paths: string[], at: Point): void;
 }
 
-/** A piece of furniture's 3D scan, made with a phone app. */
-export interface PlaceModel {
-  placeId: string;
-  /** The name of the file as it came, like "couch.glb". */
-  fileName: string;
-  /** Paths: the file as it came, and the light copy (GLB) the house draws. */
-  original: string;
-  light: string;
-  /** In bytes. */
-  size: number;
-  lightSize: number;
-  triangles: number;
-  lightTriangles: number;
-  /** In metres: across its front, front to back, and tall. */
-  width: number;
-  depth: number;
-  height: number;
-  /**
-   * A piece: how far it's turned from standing with its back to the nearest
-   * wall. A room: how far its scan is turned on the plan. In radians.
-   */
-  turn: number;
-  /** A room's scan: the outline its walls make on the floor, in metres round its middle. */
-  outline: Point[] | null;
-  /** A room's scan: how high its ceiling is over the floor, in metres. */
-  ceiling: number | null;
-  /** A room's scan: where its middle is on the plan. */
-  at: Point | null;
-  updatedAt: string;
-}
-
-/** A scan file copied in to look at before it's kept. */
-export interface StagedModel {
-  id: string;
-  fileName: string;
-  /** The copy, with the files it uses beside it. */
-  path: string;
-  size: number;
-}
-
-/** What a scan turned out to be, worked out while making its light copy. */
-export interface ModelFacts {
-  triangles: number;
-  lightTriangles: number;
-  width: number;
-  depth: number;
-  height: number;
-  /** A room's scan: the outline its walls make on the floor, in metres round its middle. */
-  outline?: Point[] | null;
-  /** A room's scan: its ceiling's height over the floor, in metres. */
-  ceiling?: number | null;
-}
-
 /** Everything the screens need from the library. */
-/** A way to open the vault. */
-export type VaultSlot = "passphrase" | "recovery" | "device";
-
-export interface VaultSettings {
-  /** Minutes without using the vault before it locks itself. */
-  lockAfter: number;
-  /** Keep the window out of screenshots and screen sharing while the vault is open. */
-  protectScreen: boolean;
-}
-
-export interface VaultStatus {
-  setUp: boolean;
-  open: boolean;
-  /** How it can be opened. */
-  slots: VaultSlot[];
-  /** What this computer offers besides typing. */
-  device: "windowsHello" | null;
-  settings: VaultSettings;
-  /** While it's open: how many items it holds. */
-  count: number | null;
-  /** While it's open: records that couldn't be decrypted. */
-  damaged: number;
-}
-
 export interface Api {
   /** True when running in a browser with sample data instead of the app. */
   readonly preview: boolean;

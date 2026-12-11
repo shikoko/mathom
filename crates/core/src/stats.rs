@@ -2,8 +2,10 @@ use std::collections::HashMap;
 
 use chrono::{Days, NaiveDate};
 use rusqlite::params;
+use serde::Serialize;
+use ts_rs::TS;
 
-use crate::model::{Gap, GapKind, HomeStats, ItemSummary, RoomStats, ValueStats};
+use crate::model::ItemSummary;
 use crate::store::PlaceIndex;
 use crate::{Result, Store};
 
@@ -15,6 +17,63 @@ pub const AHEAD_DAYS: u64 = 365;
 pub const REDISCOVER: usize = 24;
 /// Things named for each kind of gap, newest first.
 pub const GAP_EXAMPLES: usize = 3;
+
+/// What the Home widgets show, worked out from the whole library at once.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct HomeStats {
+    pub currency: String,
+    pub item_count: i64,
+    /// Every room in plan order, with what's in it at any depth.
+    pub rooms: Vec<RoomStats>,
+    /// Warranties that ended in the last 90 days or end in the next year,
+    /// soonest first.
+    pub warranties: Vec<ItemSummary>,
+    /// Up to 24 things with a photo, the same ones all day.
+    pub photos: Vec<ItemSummary>,
+    /// What's missing from things: how many lack each detail, and the newest few.
+    pub gaps: Vec<Gap>,
+    pub value: ValueStats,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct RoomStats {
+    pub id: String,
+    pub count: i64,
+    /// Prices in the library's currency, added up.
+    pub value_cents: i64,
+    pub without_photo: i64,
+}
+
+/// A detail things can be missing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "lowercase")]
+pub enum GapKind {
+    Photo,
+    Receipt,
+    Price,
+    Place,
+}
+
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct Gap {
+    pub kind: GapKind,
+    pub missing: i64,
+    /// The newest few things missing it.
+    pub some: Vec<ItemSummary>,
+}
+
+/// Prices in the library's currency, added up: all of them, those with a
+/// receipt to prove them, and those still under warranty.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ValueStats {
+    pub total_cents: i64,
+    pub with_receipt_cents: i64,
+    pub under_warranty_cents: i64,
+}
 
 /// A file that proves a purchase: labelled a receipt, or named like one.
 const IS_RECEIPT: &str =
