@@ -1,0 +1,53 @@
+# What cargo-deny checks in the Rust crates MATHOM uses, in CI ("Rust
+# crates") and with `cargo deny check` (cargo install cargo-deny):
+#
+# - licenses: every crate's licence is one MATHOM can ship under MIT.
+# - sources: crates come from crates.io only.
+# - bans: no wildcard versions.
+# - advisories: no crate with a known security problem, yanked, or (among
+#   the ones MATHOM uses itself) unmaintained, from the RustSec database.
+#   A new advisory can appear any day, so CI reports these without failing
+#   the pull request, which may have nothing to do with it.
+
+[graph]
+# The systems MATHOM is built for, so each one's crates are checked.
+targets = [
+  "x86_64-unknown-linux-gnu",
+  "x86_64-pc-windows-msvc",
+  "aarch64-apple-darwin",
+  "x86_64-apple-darwin",
+]
+
+[advisories]
+unmaintained = "workspace"
+yanked = "deny"
+ignore = [
+  # Moving the core's dates off chrono is a change of its own.
+  { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained; to be replaced" },
+]
+
+[licenses]
+# Permissive licences, and MPL-2.0, whose terms apply to its own files
+# (cssparser and its friends, which Tauri uses).
+allow = [
+  "MIT",
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-3-Clause",
+  "ISC",
+  "Zlib",
+  "Unicode-3.0",
+  "MPL-2.0",
+  "CC0-1.0",
+  "0BSD",
+]
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+# The workspace's own crates point at each other by path.
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

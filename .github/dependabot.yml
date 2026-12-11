@@ -1,0 +1,47 @@
+# Pull requests into develop that keep MATHOM's dependencies up to date: the
+# web interface's (npm, through pnpm's lockfile), the Rust crates' and the
+# workflows' actions. Each is labelled fix, like any other change, so a
+# merged one is the next beta.
+#
+# Once a week, minor and patch updates come together, one pull request for
+# each kind; a major update comes on its own, since it may need code changes.
+# A new version waits a week before it's offered, so one that's pulled or
+# turns out to be malicious is usually gone by then. Security updates don't
+# wait.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    labels: [fix]
+    groups:
+      web:
+        update-types: [minor, patch]
+
+  - package-ecosystem: cargo
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    labels: [fix]
+    groups:
+      rust:
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    labels: [fix]
+    groups:
+      actions:
+        update-types: [minor, patch]

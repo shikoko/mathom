@@ -101,6 +101,7 @@ pnpm build && pnpm test:e2e                  # the interface in a browser (Playw
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace                       # the core, against real SQLite
+cargo deny check                             # crates' licences and advisories
 ```
 
 `pnpm test:e2e` draws the browser preview in Chromium; the first time, get it
@@ -117,6 +118,19 @@ setup's page (`src-tauri/setup/dist/`): run `pnpm setup:build`.
 CI (`.github/workflows/ci.yml`) runs them on every pull request and on each
 merge into `develop`, with the Rust checks on Linux, macOS and Windows, on
 GitHub's standard runners (free for public repositories).
+
+`cargo deny check` (`cargo install cargo-deny`) reads `deny.toml`: every Rust
+crate's licence must be one MATHOM can ship under MIT, crates come from
+crates.io, and none may have a known security problem or be yanked. A new
+licence goes in its allow list only if it's permissive. CI reports advisories
+without failing a pull request, since a new one can appear any day; one that
+can't be fixed straight away goes in `ignore`, with the reason.
+
+Dependabot (`.github/dependabot.yml`) opens pull requests into `develop` once
+a week to update the web interface's packages, the Rust crates and the
+workflows' actions, labelled `fix`. A new version waits a week before it's
+offered. Review one like any other pull request: read what changed, and let
+CI run.
 
 ## Releases and updates
 
