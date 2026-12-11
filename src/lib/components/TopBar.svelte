@@ -103,7 +103,7 @@
 
 <style>
   header {
-    /* Stays put while the screen under it changes (see app.css). */
+    /* Stays put while the screen under it changes (see transitions.css). */
     view-transition-name: top-bar;
     display: flex;
     flex-wrap: wrap;
@@ -146,7 +146,7 @@
     background: var(--surface-2);
     color: var(--faint);
     font-size: 11px;
-    letter-spacing: 0.04em;
+    letter-spacing: var(--caps);
   }
 
   .find {
@@ -223,7 +223,7 @@
   }
 
   .settings {
-    /* Slides over when the search pill beside it comes and goes (see app.css). */
+    /* Slides over when the search pill beside it comes and goes (see transitions.css). */
     view-transition-name: settings-button;
     width: 40px;
     height: 40px;

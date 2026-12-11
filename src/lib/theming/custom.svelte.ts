@@ -4,8 +4,10 @@
 // swatches included. While one is being made, its colours go into a second
 // block, [data-theme="draft"], which the preview wears.
 
+import { api } from "../api";
+import { app } from "../app.svelte";
 import { css, derive, type Tokens } from "./derive";
-import { isCustomId, newId, parse, type CustomTheme } from "./file";
+import { fromFile, isCustomId, newId, parse, toFile, type CustomTheme } from "./file";
 
 export { describe, fromFile, isCustomId, newId, parse, toFile, type CustomTheme } from "./file";
 
@@ -83,3 +85,23 @@ class CustomThemes {
 }
 
 export const customThemes = new CustomThemes();
+
+/** Saves a theme as a file, where the person picks; says so once it's saved. */
+export async function exportTheme(t: CustomTheme) {
+  try {
+    if (await api.saveThemeFile(t.name, toFile(t))) app.toast(`Saved ${t.name} as a file.`);
+  } catch (error) {
+    app.fail(error);
+  }
+}
+
+/** A theme from a file the person picks: null if they pick none, or it isn't one (they're told why). */
+export async function importTheme(): Promise<CustomTheme | null> {
+  try {
+    const text = await api.openThemeFile();
+    return text === null ? null : fromFile(text);
+  } catch (error) {
+    app.fail(error);
+    return null;
+  }
+}

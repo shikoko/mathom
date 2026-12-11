@@ -52,7 +52,7 @@ fn can_update() -> bool {
 }
 
 /// A newer version that can be installed.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateInfo {
     pub version: String,
@@ -67,8 +67,9 @@ pub struct UpdateInfo {
 }
 
 /// How far the download has got, sent as `update-progress` events.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, ts_rs::TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(rename = "UpdateProgress")]
 pub struct DownloadProgress {
     pub downloaded: u64,
     pub total: Option<u64>,

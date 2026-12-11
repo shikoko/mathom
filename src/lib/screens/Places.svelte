@@ -13,6 +13,7 @@
   import PlaceGhost from "../components/PlaceGhost.svelte";
   import PlaceGlyph from "../components/PlaceGlyph.svelte";
   import PlacingStep from "../components/PlacingStep.svelte";
+  import { clickOutside, nameKeys } from "../controls";
   import { firstRun } from "../firstRun.svelte";
   import { plural } from "../format";
   import { drawn } from "../motion";
@@ -211,20 +212,6 @@
     tip = false;
     localStorage.setItem(TIP, "done");
   }
-
-  function keys(event: KeyboardEvent, onEnter: () => void, onEscape: () => void) {
-    if (event.key === "Enter") {
-      event.preventDefault();
-      onEnter();
-    } else if (event.key === "Escape") {
-      event.stopPropagation();
-      onEscape();
-    }
-  }
-
-  function closeMenu(event: MouseEvent) {
-    if (moving && !(event.target as Element).closest(".menu, .move")) moving = null;
-  }
 </script>
 
 <svelte:window
@@ -234,7 +221,6 @@
     mover.end();
   }}
   onpointercancel={mover.cancel}
-  onclick={closeMenu}
   onkeydown={(e) => {
     if (e.key !== "Escape") return;
     if (mover.drag) mover.cancel();
@@ -448,7 +434,7 @@
     autofocus
     aria-label="New name for {place.name}"
     onblur={() => rename(place)}
-    onkeydown={(e) => keys(e, () => rename(place), () => (renaming = null))}
+    onkeydown={(e) => nameKeys(e, () => rename(place), () => (renaming = null))}
   />
 {/snippet}
 
@@ -509,7 +495,7 @@
         >
       </div>
       {#if moving === place.id}
-        <div class="menu" role="menu" aria-label="Move {place.name} to">
+        <div class="menu" role="menu" aria-label="Move {place.name} to" {@attach clickOutside(() => (moving = null), ".move")}>
           <p class="label">Move {place.name} to</p>
           {#each destinations(place) as { place: to, within } (to.id)}
             <button

@@ -176,7 +176,7 @@
   .always {
     flex: none;
     font-size: 10.5px;
-    letter-spacing: 0.08em;
+    letter-spacing: var(--caps);
     color: var(--faint);
   }
 

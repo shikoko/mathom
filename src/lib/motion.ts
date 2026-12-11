@@ -40,7 +40,7 @@ export function drawn() {
   if (release) tick().then(release);
 }
 
-/** How the house moves between screens; app.css gives the same to its group. */
+/** How the house moves between screens; transitions.css gives the same to its group. */
 const HOUSE_MS = 560;
 const HOUSE_EASING = "cubic-bezier(0.65, 0, 0.35, 1)";
 
@@ -152,12 +152,12 @@ export interface BarShot {
 /**
  * How the search box moves when only one of the two screens has it. The pill
  * shuts or opens from its left end, which keeps the same gap to the button
- * beside it on every frame (app.css moves both on one clock), so the buttons
+ * beside it on every frame (transitions.css moves both on one clock), so the buttons
  * sliding into its place push it shut, and pull it open again going back,
  * with nothing crossing anything: `open` is where the pill is, and `shutAt`
  * where its left end meets its right end. The box on Search, or a pill with
  * nothing beside it, fades with its screen. When both screens have it, or
- * neither, app.css moves it.
+ * neither, transitions.css moves it.
  */
 export function searchBoxMove(from: BarShot, to: BarShot): { pill: "shut" | "open"; open: Box; shutAt: number } | "out" | "in" | null {
   if (!from.box === !to.box) return null;
@@ -187,7 +187,7 @@ function shootBar(): BarShot {
 const PILL_PROPS = ["--pill-open", "--pill-width", "--pill-shut"];
 
 /**
- * Tells app.css how the search box moves, when only one screen has it (see
+ * Tells transitions.css how the search box moves, when only one screen has it (see
  * searchBoxMove). Set before the transition starts, so that it moves on the
  * same clock as the buttons beside it.
  */
@@ -278,7 +278,7 @@ let runs = 0;
 /**
  * Runs a change of screen as a view transition, so that elements with the
  * same `view-transition-name` on both screens glide from one place to the
- * other (styled in app.css). For a change of screen other than opening or
+ * other (styled in transitions.css). For a change of screen other than opening or
  * closing search, pass `screen` with the address of the screen being left:
  * the house then stays part of the page, and what was tapped there (or, going
  * back, the link to where you were) is lined up with the new screen's own.

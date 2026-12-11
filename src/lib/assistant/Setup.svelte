@@ -144,7 +144,7 @@
 <style>
   .step-count {
     font-size: 11px;
-    letter-spacing: 0.08em;
+    letter-spacing: var(--caps);
     color: var(--faint);
   }
 
@@ -197,7 +197,7 @@
     border-radius: var(--radius);
     background: var(--bg);
     font-size: 10px;
-    letter-spacing: 0.08em;
+    letter-spacing: var(--caps);
     color: var(--muted);
   }
 
@@ -268,7 +268,7 @@
     margin-top: 4px;
     padding: 0 6px;
     font-size: 10px;
-    letter-spacing: 0.08em;
+    letter-spacing: var(--caps);
   }
 
   .meter {
@@ -344,7 +344,7 @@
 
   .picked-cost {
     font-size: 11px;
-    letter-spacing: 0.06em;
+    letter-spacing: var(--caps);
     color: var(--faint);
   }
 

@@ -236,7 +236,7 @@
   .n {
     font-family: var(--mono);
     font-size: 12px;
-    letter-spacing: 0.08em;
+    letter-spacing: var(--caps);
   }
 
   .current .n {
@@ -271,7 +271,7 @@
   .making {
     color: var(--accent);
     font-size: 12px;
-    letter-spacing: 0.06em;
+    letter-spacing: var(--caps);
     text-transform: uppercase;
   }
 

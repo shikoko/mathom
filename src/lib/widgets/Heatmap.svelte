@@ -190,7 +190,7 @@
     color: var(--faint);
     font-family: var(--mono);
     font-size: 10px;
-    letter-spacing: 0.04em;
+    letter-spacing: var(--caps);
     text-transform: uppercase;
   }
 

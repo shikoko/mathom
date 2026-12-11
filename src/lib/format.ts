@@ -149,10 +149,6 @@ export function placeLabel(path: Crumb[], empty = "No place yet"): string {
   return names.length ? names.join(" › ") : empty;
 }
 
-export function levelName(path: Crumb[]): string | null {
-  return path.find((c) => c.kind === "level")?.name ?? null;
-}
-
 /** The part of a path below its room: "Bookshelf › Camera bag", or "" when it's the room itself. */
 export function withinRoom(path: Crumb[]): string {
   const room = path.findIndex((c) => c.kind === "room");

@@ -3,18 +3,19 @@
   // version this is), listed down the side with how each one is set.
   import { onMount } from "svelte";
   import { fly } from "svelte/transition";
-  import { api, errorMessage } from "../api";
+  import { api } from "../api";
   import { app } from "../app.svelte";
   import AssistantPage from "../assistant/AssistantPage.svelte";
   import { assistant } from "../assistant/assistant.svelte";
   import Corners from "../components/Corners.svelte";
   import Icon from "../components/Icon.svelte";
+  import { clickOutside } from "../controls";
   import { ago } from "../format";
   import { drawn } from "../motion";
   import { os, words } from "../platform";
   import { go, paths, router } from "../router.svelte";
   import { THEMES, theme, themeName } from "../theme.svelte";
-  import { customThemes, describe, fromFile, toFile } from "../theming/custom.svelte";
+  import { customThemes, describe, exportTheme, importTheme } from "../theming/custom.svelte";
   import { isBeta, updates } from "../updates.svelte";
   import VaultPage from "../vault/VaultPage.svelte";
   import { vault } from "../vault/state.svelte";
@@ -116,12 +117,6 @@
     menu = menu === id ? null : id;
   }
 
-  function outsideMenu(event: MouseEvent) {
-    // The path the click took, since what was clicked may be gone by now.
-    const inside = event.composedPath().some((el) => el instanceof HTMLElement && el.classList.contains("made"));
-    if (menu && !inside) menu = null;
-  }
-
   function duplicate(id: string) {
     menu = null;
     customThemes.duplicate(id);
@@ -133,28 +128,18 @@
     theme.refresh();
   }
 
-  async function exportTheme(id: string) {
+  async function exportMade(id: string) {
     menu = null;
     const made = customThemes.find(id);
-    if (!made) return;
-    try {
-      if (await api.saveThemeFile(made.name, toFile(made))) app.toast(`Saved ${made.name} as a file.`);
-    } catch (error) {
-      app.toast(errorMessage(error));
-    }
+    if (made) await exportTheme(made);
   }
 
-  async function importTheme() {
-    try {
-      const text = await api.openThemeFile();
-      if (text === null) return;
-      const made = fromFile(text);
-      customThemes.save(made);
-      theme.set(made.id);
-      app.toast(`Added ${made.name} to your themes.`);
-    } catch (error) {
-      app.toast(errorMessage(error));
-    }
+  async function importMade() {
+    const made = await importTheme();
+    if (!made) return;
+    customThemes.save(made);
+    theme.set(made.id);
+    app.toast(`Added ${made.name} to your themes.`);
   }
 
   type Action = { label: string; run: () => unknown; primary?: boolean };
@@ -228,7 +213,7 @@
   ]);
 </script>
 
-<svelte:window {onkeydown} onclick={outsideMenu} />
+<svelte:window {onkeydown} />
 
 <div class="screen">
   <aside class="side">
@@ -283,7 +268,7 @@
         <section aria-labelledby="yours">
           <div class="section-head">
             <h3 id="yours" class="label">Your themes</h3>
-            <button class="link" onclick={importTheme}>Import…</button>
+            <button class="link" onclick={importMade}>Import…</button>
           </div>
           <div class="themes" role="radiogroup" aria-labelledby="yours">
             {#each customThemes.list as t (t.id)}
@@ -310,7 +295,7 @@
                   <Icon name="more" size={16} />
                 </button>
                 {#if menu === t.id}
-                  <div class="menu" role="menu" aria-label={t.name}>
+                  <div class="menu" role="menu" aria-label={t.name} {@attach clickOutside(() => (menu = null), ".made")}>
                     {#if deleting}
                       <p class="ask">Delete {t.name}?</p>
                       <div class="ask-buttons">
@@ -320,7 +305,7 @@
                     {:else}
                       <button role="menuitem" onclick={() => go(paths.theme(t.id))}>Edit</button>
                       <button role="menuitem" onclick={() => duplicate(t.id)}>Duplicate</button>
-                      <button role="menuitem" onclick={() => exportTheme(t.id)}>Export file…</button>
+                      <button role="menuitem" onclick={() => exportMade(t.id)}>Export file…</button>
                       <button role="menuitem" class="danger" onclick={() => (deleting = true)}>Delete…</button>
                     {/if}
                   </div>
@@ -467,7 +452,7 @@
     gap: 6px;
     min-height: 14px;
     font-size: 10.5px;
-    letter-spacing: 0.08em;
+    letter-spacing: var(--caps);
     text-transform: uppercase;
     color: var(--faint);
   }
@@ -878,7 +863,7 @@
     background: var(--accent-floor);
     color: var(--accent);
     font-size: 11px;
-    letter-spacing: 0.06em;
+    letter-spacing: var(--caps);
   }
 
   .links {

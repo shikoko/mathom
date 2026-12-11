@@ -588,7 +588,7 @@
     font-family: var(--mono);
     font-size: 11px;
     font-weight: 600;
-    letter-spacing: 0.06em;
+    letter-spacing: var(--caps);
     text-transform: uppercase;
     transform: translate(-50%, calc(-100% - 10px));
     box-shadow: 0 4px 14px var(--shadow);
@@ -615,7 +615,7 @@
     background: var(--accent);
     color: var(--accent-ink);
     font-size: 11px;
-    letter-spacing: 0.06em;
+    letter-spacing: var(--caps);
     text-transform: uppercase;
     white-space: nowrap;
     pointer-events: none;

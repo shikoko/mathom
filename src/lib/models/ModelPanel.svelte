@@ -324,7 +324,7 @@
     margin-left: auto;
     color: var(--faint);
     font-size: 10px;
-    letter-spacing: 0.06em;
+    letter-spacing: var(--caps);
     text-transform: uppercase;
   }
 
@@ -422,7 +422,7 @@
     margin: 0;
     color: var(--muted);
     font-size: 11px;
-    letter-spacing: 0.06em;
+    letter-spacing: var(--caps);
     text-transform: uppercase;
   }
 
@@ -462,7 +462,7 @@
 
   .facts dt {
     color: var(--faint);
-    letter-spacing: 0.06em;
+    letter-spacing: var(--caps);
     text-transform: uppercase;
   }
 

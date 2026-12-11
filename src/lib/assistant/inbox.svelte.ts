@@ -2,7 +2,7 @@
 // up to date as the assistant finishes them, and the photos being dragged
 // over the window.
 
-import { api, errorMessage, type Scan } from "../api";
+import { api, type Scan } from "../api";
 import { app } from "../app.svelte";
 import { go, paths as to } from "../router.svelte";
 import { isModelFile } from "../models/files";
@@ -80,7 +80,7 @@ class Inbox {
       await this.load();
       return started.scans[0]?.id ?? null;
     } catch (error) {
-      app.toast(errorMessage(error));
+      app.fail(error);
       return null;
     }
   }

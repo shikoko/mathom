@@ -14,7 +14,7 @@ use ts_rs::{Config, ExportError, TS};
 /// along with them.
 fn export(cfg: &Config) -> Result<(), ExportError> {
     use crate::assistant::{self, keys, ollama, scan};
-    use crate::{ai_apps, vault};
+    use crate::{ai_apps, frame, updates, vault};
     use mathom_core::*;
 
     // The library.
@@ -45,6 +45,10 @@ fn export(cfg: &Config) -> Result<(), ExportError> {
     ollama::Status::export_all(cfg)?;
     ollama::Progress::export_all(cfg)?;
     ai_apps::AiApps::export_all(cfg)?;
+    // Updates, and the window's own buttons.
+    updates::UpdateInfo::export_all(cfg)?;
+    updates::DownloadProgress::export_all(cfg)?;
+    frame::Area::export_all(cfg)?;
     Ok(())
 }
 

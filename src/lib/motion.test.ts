@@ -120,7 +120,7 @@ describe("searchBoxMove", () => {
   const settings: BarShot = { box: null, pill: false, beside: box(1133, 40) };
   const search: BarShot = { box: box(300, 520), pill: false, beside: box(1133, 40) };
 
-  it("leaves a search box both screens have, or neither, to app.css", () => {
+  it("leaves a search box both screens have, or neither, to transitions.css", () => {
     expect(searchBoxMove(home, home)).toBeNull();
     expect(searchBoxMove(home, search)).toBeNull();
     expect(searchBoxMove(settings, settings)).toBeNull();

@@ -18,6 +18,7 @@
   import { app } from "../app.svelte";
   import House, { type HousePin } from "../components/House.svelte";
   import Icon from "../components/Icon.svelte";
+  import { clickOutside, nameKeys } from "../controls";
   import { moneyInput, parseMoney, placeLabel, withinRoom } from "../format";
   import { drawn } from "../motion";
   import { ariaShortcut, modHeld, shortcut } from "../platform";
@@ -334,12 +335,9 @@
     if (height > Math.max(above, below)) menuMax = Math.max(above, below);
   }
 
-  function closeMenu(event: MouseEvent) {
-    if (menu && !(event.target as Element).closest(".add-field")) menu = false;
-  }
 </script>
 
-<svelte:window {onkeydown} onclick={closeMenu} />
+<svelte:window {onkeydown} />
 
 <div class="screen">
   <div class="bar">
@@ -473,7 +471,7 @@
           {/if}
         </div>
 
-        <div class="add-field">
+        <div class="add-field" {@attach clickOutside(() => (menu = false))}>
           <button type="button" class="btn" aria-expanded={menu} onclick={toggleMenu}>
             <Icon name="plus" />Add field
           </button>
@@ -562,15 +560,7 @@
                   autofocus
                   placeholder={spotParent?.kind === "room" ? "Like Shelf unit" : `Inside ${spotParent?.name}`}
                   aria-label="Name of the new spot"
-                  onkeydown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      addSpot();
-                    } else if (e.key === "Escape") {
-                      e.preventDefault();
-                      addingSpot = false;
-                    }
-                  }}
+                  onkeydown={(e) => nameKeys(e, addSpot, () => (addingSpot = false))}
                 />
                 <button class="btn" onclick={addSpot} disabled={!spotName.trim()}>Add</button>
               </span>
@@ -601,7 +591,7 @@
     background: var(--accent-floor);
     color: var(--accent);
     font-size: 11px;
-    letter-spacing: 0.06em;
+    letter-spacing: var(--caps);
     text-transform: uppercase;
   }
 

@@ -2,6 +2,7 @@
   // Picks a room's colour on the plan: none, one of the swatches, or a
   // colour of your own. It opens upwards, since it sits under the plan.
   import { CUSTOM_START, SWATCHES, colourName, isCustom, roomHue } from "../colours";
+  import { clickOutside } from "../controls";
 
   interface Props {
     color: string | null;
@@ -10,17 +11,12 @@
 
   let { color, onchange }: Props = $props();
   let open = $state(false);
-  let root = $state<HTMLDivElement>();
 
   const custom = $derived(isCustom(color) ? color : null);
 
   function choose(next: string | null) {
     open = false;
     if (next !== color) onchange(next);
-  }
-
-  function outside(event: MouseEvent) {
-    if (open && root && !root.contains(event.target as Node)) open = false;
   }
 
   function onkeydown(event: KeyboardEvent) {
@@ -31,9 +27,9 @@
   }
 </script>
 
-<svelte:window onclick={outside} {onkeydown} />
+<svelte:window {onkeydown} />
 
-<div class="room-colour" bind:this={root}>
+<div class="room-colour" {@attach clickOutside(() => (open = false))}>
   <button
     type="button"
     class="btn icon current"

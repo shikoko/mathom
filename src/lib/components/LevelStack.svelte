@@ -10,6 +10,7 @@
   // adding a level there, and a level's name is changed on its tag.
   import type { Place } from "../api";
   import { app } from "../app.svelte";
+  import { nameKeys } from "../controls";
   import { DEFAULT_ORBIT, bounds, fitLevel, groundIndex, layoutRooms, levelCode, points, projector, type RoomShape } from "../plan";
   import { insetPolygon } from "../shape";
 
@@ -84,11 +85,9 @@
   }
 
   function fieldKeys(event: KeyboardEvent) {
+    // Arrow keys move the caret in a name, not between levels.
     event.stopPropagation();
-    if (event.key === "Enter") commit();
-    else if (event.key === "Escape") cancel();
-    else return;
-    event.preventDefault();
+    nameKeys(event, commit, cancel);
   }
 
   /** A name field takes the keyboard as it appears, with the name it starts with picked. */
@@ -411,7 +410,7 @@
 
   .tag .code {
     font-size: 10px;
-    letter-spacing: 0.06em;
+    letter-spacing: var(--caps);
   }
 
   .tag .name {

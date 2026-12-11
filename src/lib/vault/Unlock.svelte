@@ -87,7 +87,7 @@
   .or {
     align-self: center;
     font-size: 11px;
-    letter-spacing: 0.08em;
+    letter-spacing: var(--caps);
     text-transform: uppercase;
     color: var(--faint);
   }

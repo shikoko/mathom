@@ -24,6 +24,7 @@
   import FirstRun from "../components/FirstRun.svelte";
   import FirstSteps from "../components/FirstSteps.svelte";
   import Icon from "../components/Icon.svelte";
+  import { nameKeys } from "../controls";
   import LevelStack from "../components/LevelStack.svelte";
   import RoomColour from "../components/RoomColour.svelte";
   import Thumb from "../components/Thumb.svelte";
@@ -691,16 +692,6 @@
     app.changed();
   }
 
-  function keys(event: KeyboardEvent, onEnter: () => void, onEscape: () => void) {
-    if (event.key === "Enter") {
-      event.preventDefault();
-      onEnter();
-    } else if (event.key === "Escape") {
-      event.preventDefault();
-      onEscape();
-    }
-  }
-
   /** The selected room's name field, for renaming it from the keyboard. */
   let nameField = $state<HTMLInputElement>();
 
@@ -803,7 +794,7 @@
                 aria-label={picked.kind === "zone" ? "Zone name" : "Room name"}
                 onchange={(e) => rename(picked, e.currentTarget.value)}
                 onkeydown={(e) =>
-                  keys(
+                  nameKeys(
                     e,
                     () => e.currentTarget.blur(),
                     () => {
@@ -890,7 +881,7 @@
                 value={level.name}
                 aria-label="Level name"
                 onchange={(e) => rename(level, e.currentTarget.value)}
-                onkeydown={(e) => keys(e, () => e.currentTarget.blur(), () => e.currentTarget.blur())}
+                onkeydown={(e) => nameKeys(e, () => e.currentTarget.blur(), () => e.currentTarget.blur())}
               />
               <button class="btn icon" title="Delete {level.name}" aria-label="Delete {level.name}" onclick={() => remove(level)}>
                 <Icon name="trash" />
@@ -1179,7 +1170,7 @@
         autofocus
         placeholder="Room name, like Pantry"
         aria-label="Name of the new room"
-        onkeydown={(e) => keys(e, addRoom, cancelRoom)}
+        onkeydown={(e) => nameKeys(e, addRoom, cancelRoom)}
         onblur={() => {
           if (!newRoom.trim()) cancelRoom();
         }}

@@ -4,11 +4,10 @@
   // right. Six colours are picked and the rest follow from them, until one
   // is set by hand. Cancel (or Escape) leaves without keeping anything.
   import { onMount } from "svelte";
-  import { api, errorMessage } from "../api";
   import { app } from "../app.svelte";
   import { drawn } from "../motion";
   import { paths, swap } from "../router.svelte";
-  import { fromFile, toFile } from "../theming/custom.svelte";
+  import { exportTheme, importTheme } from "../theming/custom.svelte";
   import { STARTS, maker } from "../theming/maker.svelte";
   import Readout from "../theming/Readout.svelte";
   import Sheet from "../theming/Sheet.svelte";
@@ -51,22 +50,9 @@
     Object.keys(maker.overrides).length ? null : (STARTS.find((s) => JSON.stringify(s.base) === JSON.stringify(maker.base))?.id ?? null),
   );
 
-  async function exportTheme() {
-    try {
-      if (await api.saveThemeFile(maker.theme.name, toFile(maker.theme))) app.toast(`Saved ${maker.theme.name} as a file.`);
-    } catch (error) {
-      app.toast(errorMessage(error));
-    }
-  }
-
-  async function importTheme() {
-    try {
-      const text = await api.openThemeFile();
-      if (text === null) return;
-      maker.take(fromFile(text));
-    } catch (error) {
-      app.toast(errorMessage(error));
-    }
+  async function importAndTake() {
+    const made = await importTheme();
+    if (made) maker.take(made);
   }
 </script>
 
@@ -95,8 +81,8 @@
       <section aria-labelledby="share">
         <h3 id="share" class="label">Share</h3>
         <div class="share">
-          <button class="btn" onclick={exportTheme}>Export file…</button>
-          <button class="btn" onclick={importTheme}>Import…</button>
+          <button class="btn" onclick={() => exportTheme(maker.theme)}>Export file…</button>
+          <button class="btn" onclick={importAndTake}>Import…</button>
           <span class="hint">A theme is a small file: give it to someone, or keep it for another computer.</span>
         </div>
       </section>
