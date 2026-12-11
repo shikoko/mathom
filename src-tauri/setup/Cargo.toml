@@ -20,7 +20,7 @@ tauri-plugin-dialog = "2"
 keyring = { version = "3", features = ["windows-native"] }
 windows = { version = "0.62", features = ["Foundation", "Security_Credentials", "Win32_System_WinRT"] }
 # Where MATHOM is installed already, from its uninstall entry.
-windows-registry = "0.6"
+windows-registry = "0.101"
 
 [features]
 # The window's page built into the program (as in a release), rather than from a dev server:
