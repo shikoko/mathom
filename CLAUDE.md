@@ -27,6 +27,19 @@ documents, and renewals and reminders.
 - Don't state what another company's service costs, like "≈ 1¢ a photo":
   prices change. Say who bills for it and link to their price list.
 
+## Keeping files small
+
+- A code file has at most 400 lines, and a Svelte component at most 500.
+  `.github/scripts/file-sizes.test.mjs` checks it in `pnpm test` and CI.
+- Split by what the code does, not at a line count: a part of a screen becomes
+  its own component, logic that isn't drawing moves to a plain `.ts` module
+  with its own tests, and styles shared by two components live in one place.
+- Files that were longer when the rule began are listed in `OVER` in
+  `.github/scripts/file-sizes.mjs`. They can't grow: a change that would make
+  one longer splits it first. When one shrinks, lower its entry; once it's
+  within the limit, take it off.
+- Never raise a limit or add a file to `OVER` to get a change through.
+
 ## Branches
 
 - `main` is what's released. It only changes through a pull request from
