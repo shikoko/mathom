@@ -1,5 +1,9 @@
 ; Additions to Tauri's installer for MATHOM (bundle.windows.nsis.installerHooks in
 ; tauri.conf.json). The way it works is shikoko/tributary's, which it's ported from.
+;
+; The installer and uninstall.exe carry the app's icon (installerIcon and uninstallerIcon
+; there), not NSIS's: Windows shows it when it asks an administrator to let one run, for an
+; install for everyone.
 
 !macro NSIS_HOOK_POSTINSTALL
   ; Uninstalling opens MATHOM's own uninstall window (mathom-uninstall.exe, the setup
