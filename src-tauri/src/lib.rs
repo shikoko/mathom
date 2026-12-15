@@ -12,6 +12,7 @@ mod same_windows;
 mod snap;
 mod updates;
 mod vault;
+mod window_place;
 
 use std::process::ExitCode;
 use std::sync::Mutex;
@@ -27,6 +28,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(window_place::plugin())
         .manage(updates::Pending::default())
         .manage(vault::VaultState::default())
         // Photos and files in the vault, decrypted while it's open.
