@@ -17,4 +17,9 @@ export type ReminderSettings = {
    * remind again: 0 is the day itself.
    */
   again: Array<number>;
+  /**
+   * Whether closing the window leaves MATHOM running in the tray or the
+   * menu bar, so reminders still come.
+   */
+  keepRunning: boolean;
 };

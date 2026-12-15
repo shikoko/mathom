@@ -1,4 +1,4 @@
-use chrono::NaiveDate;
+use chrono::{NaiveDate, NaiveDateTime};
 use mathom_core::{
     Every, EveryUnit, ItemFilter, ReminderSettings, RenewalInput, RenewalKind, RenewalVerb, Store,
 };
@@ -170,10 +170,12 @@ fn reminder_settings_are_kept_and_checked() {
         notify: false,
         at: "8:30".into(),
         again: vec![0, 7, 7, 1],
+        keep_running: true,
     };
     let saved = store.set_reminder_settings(set).unwrap();
     assert_eq!(saved.at, "08:30");
     assert_eq!(saved.again, [7, 1, 0]);
+    assert!(saved.keep_running);
     assert_eq!(store.reminder_settings().unwrap(), saved);
     let wrong = ReminderSettings {
         at: "noon".into(),
@@ -198,4 +200,65 @@ fn a_renewal_says_where_it_is_kept_and_can_be_deleted() {
     assert_eq!(r.place_path.last().map(|c| c.name.as_str()), Some("Desk"));
     store.delete_renewal(&r.id).unwrap();
     assert!(store.renewal(&r.id, today()).is_err());
+}
+
+#[test]
+fn settings_saved_before_keep_running_read_as_off() {
+    let old: ReminderSettings =
+        serde_json::from_str(r#"{"notify":true,"at":"09:00","again":[7,0]}"#).unwrap();
+    assert!(!old.keep_running);
+}
+
+#[test]
+fn the_calendar_file_has_every_renewal_with_its_reminders() {
+    let (_dir, mut store) = open();
+    store.seed_sample(today()).unwrap();
+    let desk = store
+        .places()
+        .unwrap()
+        .into_iter()
+        .find(|p| p.name == "Desk")
+        .unwrap();
+    let mut input = passport("2027-02-17");
+    input.place_id = Some(desk.id);
+    input.note = Some("Photos, form; the post office".into());
+    let passport = store.create_renewal(input, today()).unwrap();
+    // A warranty that ended ten days ago is left out.
+    let laptop = store
+        .renewals(today())
+        .unwrap()
+        .into_iter()
+        .find(|r| r.name == "Laptop warranty")
+        .unwrap();
+    store
+        .renew(&laptop.id, Some("2026-12-05".into()), today())
+        .unwrap();
+    let stamp = NaiveDateTime::parse_from_str("2026-12-15 20:46:00", "%Y-%m-%d %H:%M:%S").unwrap();
+    let cal = store.renewals_calendar(today(), stamp).unwrap();
+
+    assert!(cal.starts_with("BEGIN:VCALENDAR\r\nVERSION:2.0\r\n"));
+    assert!(cal.ends_with("END:VCALENDAR\r\n"));
+    assert!(cal.split("\r\n").all(|line| line.len() <= 75));
+    let unfolded = cal.replace("\r\n ", "");
+    let event = unfolded
+        .split("BEGIN:VEVENT")
+        .find(|e| e.contains(&format!("UID:{}@mathom", passport.id)))
+        .unwrap();
+    for line in [
+        "DTSTAMP:20261215T204600Z",
+        "DTSTART;VALUE=DATE:20270217",
+        "DTEND;VALUE=DATE:20270218",
+        "SUMMARY:Passport ends",
+        "RRULE:FREQ=YEARLY;INTERVAL=10",
+        // 90 days before, a week before and on the day, at 09:00.
+        "TRIGGER:-P89DT15H",
+        "TRIGGER:-P6DT15H",
+        "TRIGGER:PT9H",
+    ] {
+        assert!(event.contains(&format!("{line}\r\n")), "{line} in {event}");
+    }
+    assert!(event.contains("Kept in "));
+    assert!(event.contains("› Desk.\\nPhotos\\, form\\; the post office"));
+    assert!(cal.contains("SUMMARY:Cordless drill warranty ends"));
+    assert!(!cal.contains(&laptop.id));
 }

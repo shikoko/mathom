@@ -214,4 +214,8 @@ export const tauriApi: Api = {
   reminderSettings: () => invoke("reminder_settings"),
   setReminderSettings: (settings) => invoke("set_reminder_settings", { settings }),
   testReminder: () => invoke("test_reminder"),
+  saveCalendar: () => invoke("save_calendar"),
+  startAtSignIn: () => invoke("start_at_sign_in"),
+  setStartAtSignIn: (on) => invoke("set_start_at_sign_in", { on }),
+  onOpenRenewals: (callback) => stopper(listen("open-renewals", () => callback())),
 };

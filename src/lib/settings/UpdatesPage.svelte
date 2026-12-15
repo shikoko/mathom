@@ -4,6 +4,7 @@
   import { app } from "../app.svelte";
   import { ago } from "../format";
   import { os, words } from "../platform";
+  import { renewals } from "../renewals/state.svelte";
   import { updates } from "../updates.svelte";
   import "./settings.css";
 
@@ -47,7 +48,10 @@
       return {
         tone: "new",
         title: `MATHOM ${available.version} is ready`,
-        detail: `It installs when you restart, or when you ${words.quit}.`,
+        // Closing the window doesn't quit MATHOM while it keeps running for reminders.
+        detail: renewals.settings?.keepRunning
+          ? `It installs when you restart, or when you quit MATHOM from its icon in ${words.tray}.`
+          : `It installs when you restart, or when you ${words.quit}.`,
         action: { label: "Restart now", run: () => updates.restart(), primary: true },
       };
     }

@@ -2,6 +2,8 @@
   // Settings › Reminders: whether a reminder shows as a notification, the
   // time of day reminders come, and the days before a renewal's date to
   // remind again. How early the first one comes is set on each renewal.
+  // Then what happens when MATHOM is closed: whether it keeps running in the
+  // tray, starts when you sign in, and a calendar file for when it isn't.
   import { onMount } from "svelte";
   import { api, errorMessage } from "../api";
   import { app } from "../app.svelte";
@@ -15,11 +17,14 @@
 
   onMount(() => {
     void renewals.loadSettings().catch(app.fail);
+    void renewals.loadSignIn();
   });
 
   const settings = $derived(renewals.settings);
   let testing = $state(false);
   let tested = $state<"sent" | string | null>(null);
+  let saving = $state(false);
+  let saved = $state<{ name: string } | { error: string } | null>(null);
 
   function toggleAgain(days: number) {
     if (!settings) return;
@@ -46,6 +51,22 @@
       testing = false;
     }
   }
+
+  async function saveCalendar() {
+    if (app.preview) {
+      saved = { error: "Calendar files are saved by the desktop app: this is the preview in a browser." };
+      return;
+    }
+    saving = true;
+    try {
+      const name = await api.saveCalendar();
+      if (name) saved = { name };
+    } catch (error) {
+      saved = { error: errorMessage(error) };
+    } finally {
+      saving = false;
+    }
+  }
 </script>
 
 {#if settings}
@@ -56,8 +77,13 @@
         <span class="text">
           <span>Show a notification</span>
           <span class="hint">
-            When a renewal's reminder comes, while MATHOM is open. Any that came while it was closed show when it next
-            opens.
+            {#if settings.keepRunning}
+              When a renewal's reminder comes, while MATHOM runs. Any that came while it wasn't running show when it
+              next starts.
+            {:else}
+              When a renewal's reminder comes, while MATHOM is open. Any that came while it was closed show when it
+              next opens.
+            {/if}
           </span>
         </span>
         <input
@@ -118,6 +144,63 @@
             </button>
           {/each}
         </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="settings-section" aria-labelledby="reminders-closed">
+    <h3 id="reminders-closed" class="label">When MATHOM is closed</h3>
+    <div class="card rows">
+      <label class="row switch-row">
+        <span class="text">
+          <span>Keep running in {words.tray}</span>
+          <span class="hint">
+            Closing the window leaves MATHOM running, so reminders still come. Its icon in {words.tray} opens it again or
+            quits it.
+          </span>
+        </span>
+        <input
+          type="checkbox"
+          role="switch"
+          class="switch"
+          checked={settings.keepRunning}
+          onchange={(e) => void renewals.setSettings({ keepRunning: e.currentTarget.checked })}
+        />
+      </label>
+      <label class="row switch-row">
+        <span class="text">
+          <span>Start when you {words.signIn}</span>
+          <span class="hint">
+            {#if settings.keepRunning}
+              MATHOM starts quietly in {words.tray}, so reminders come from the moment you {words.signIn}.
+            {:else}
+              MATHOM opens when you {words.signIn}.
+            {/if}
+          </span>
+        </span>
+        <input
+          type="checkbox"
+          role="switch"
+          class="switch"
+          checked={renewals.signIn ?? false}
+          disabled={renewals.signIn === null}
+          onchange={(e) => void renewals.setSignIn(e.currentTarget.checked)}
+        />
+      </label>
+      <div class="row {saved && 'name' in saved ? 'good' : saved ? 'failed' : ''}">
+        <span class="text">
+          <span>Add them to your calendar</span>
+          <span class="hint">
+            {#if saved && "name" in saved}
+              Saved {saved.name}. Open it with your calendar app to add every renewal.
+            {:else if saved}
+              {saved.error}
+            {:else}
+              A calendar file of every renewal's date, with its reminders. It's a copy, so save it again after changes.
+            {/if}
+          </span>
+        </span>
+        <button class="btn" disabled={saving} onclick={saveCalendar}>Save calendar file…</button>
       </div>
     </div>
   </section>

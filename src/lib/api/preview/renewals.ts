@@ -17,6 +17,10 @@ type RenewalCalls = Pick<
   | "reminderSettings"
   | "setReminderSettings"
   | "testReminder"
+  | "saveCalendar"
+  | "startAtSignIn"
+  | "setStartAtSignIn"
+  | "onOpenRenewals"
 >;
 
 /** What the core keeps: everything but what it works out when listing. */
@@ -107,7 +111,8 @@ function seed(lib: Library): Row[] {
 export function renewalsIn(lib: Library): RenewalCalls {
   let rows: Row[] | null = null;
   const own = () => (rows ??= seed(lib));
-  let settings: ReminderSettings = { notify: true, at: "09:00", again: [7, 0] };
+  let settings: ReminderSettings = { notify: true, at: "09:00", again: [7, 0], keepRunning: false };
+  let signIn = false;
 
   const shown = (row: Row, today: string): Renewal => {
     let date = row.date;
@@ -225,5 +230,20 @@ export function renewalsIn(lib: Library): RenewalCalls {
     },
 
     async testReminder() {},
+
+    async saveCalendar() {
+      return "MATHOM renewals.ics";
+    },
+
+    async startAtSignIn() {
+      return signIn;
+    },
+
+    async setStartAtSignIn(on) {
+      signIn = on;
+      return signIn;
+    },
+
+    onOpenRenewals: () => () => {},
   };
 }

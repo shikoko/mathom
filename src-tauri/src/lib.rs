@@ -11,6 +11,7 @@ mod renewals;
 mod same_windows;
 #[cfg(windows)]
 mod snap;
+mod tray;
 mod updates;
 mod vault;
 mod window_place;
@@ -26,6 +27,9 @@ pub struct AppState(pub Mutex<Store>);
 
 pub fn run() {
     tauri::Builder::default()
+        // First, so that starting MATHOM again goes no further than this.
+        .plugin(tauri_plugin_single_instance::init(tray::started_again))
+        .plugin(tray::sign_in_plugin())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
@@ -33,6 +37,8 @@ pub fn run() {
         .plugin(window_place::plugin())
         .manage(updates::Pending::default())
         .manage(vault::VaultState::default())
+        .manage(tray::KeepRunning::default())
+        .on_window_event(tray::on_window_event)
         // Photos and files in the vault, decrypted while it's open.
         .register_uri_scheme_protocol("vault", vault::serve)
         .setup(|app| {
@@ -42,6 +48,7 @@ pub fn run() {
             if sample_data() {
                 store.seed_sample(commands::today())?;
             }
+            let keep_running = store.reminder_settings()?.keep_running;
             store.stop_unfinished_scans()?;
             store.clear_staged_models()?;
             store.sweep_item_models();
@@ -57,7 +64,9 @@ pub fn run() {
             app.manage(AppState(Mutex::new(store)));
             app.manage(assistant::Assistant::new(&data_dir));
             let look = look::LookFile::new(&data_dir);
-            frame::open_main(app, look.saved())?;
+            // Started for sign-in, it waits in the tray, if it keeps running.
+            frame::open_main(app, look.saved(), !(keep_running && tray::started_hidden()))?;
+            tray::keep_running(app.handle(), keep_running);
             app.manage(look);
             // Copies left by a vault that wasn't locked (a crash, a power cut).
             vault::clear_opened_copies();
@@ -105,6 +114,9 @@ pub fn run() {
             renewals::reminder_settings,
             renewals::set_reminder_settings,
             renewals::test_reminder,
+            renewals::save_calendar,
+            tray::start_at_sign_in,
+            tray::set_start_at_sign_in,
             ai_apps::ai_apps,
             ai_apps::set_ai_apps,
             frame::place_maximise,
@@ -157,12 +169,19 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("error while running Mathom")
-        .run(|app, event| {
+        .run(|app, event| match event {
             // A downloaded update that wasn't restarted for is installed as MATHOM quits.
-            if let tauri::RunEvent::Exit = event {
+            tauri::RunEvent::Exit => {
                 vault::lock(app);
                 updates::install_on_quit(app);
             }
+            // Clicking MATHOM in the Dock while it runs with its window closed.
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Reopen {
+                has_visible_windows: false,
+                ..
+            } => tray::show_main(app),
+            _ => {}
         });
 }
 
