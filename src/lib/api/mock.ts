@@ -7,10 +7,11 @@ import { boxAround, isSimple, polygonArea } from "../shape";
 import { words } from "../search-words";
 import { os } from "../platform";
 import { provider as providerInfo } from "../assistant/catalogue";
-import { isModelFile, MODEL_TYPES } from "../models/files";
+import { isModelFile } from "../models/files";
 import * as standIn from "./preview/scans";
 import { system } from "./preview/system";
 import { ENDING_SOON_DAYS, Library, drawn, isoDate, newId, now, type ItemRow } from "./preview/library";
+import { modelsIn } from "./preview/models";
 import type {
   Api,
   Gap,
@@ -25,7 +26,6 @@ import type {
   KeyStore,
   PickedFile,
   PlaceChanges,
-  PlaceModel,
   PlanInput,
   Scan,
   SearchResults,
@@ -40,10 +40,8 @@ const lib = new Library();
 /** Files picked in the preview, by the URL handed out for them. */
 const picked = new Map<string, File>();
 
-/** 3D models in the preview: files dropped or picked, by name, and the ones kept, by piece. */
-const modelFiles = new Map<string, File>();
-const stagedFiles = new Map<string, File>();
-const models = new Map<string, PlaceModel>();
+/** 3D models in the preview: files dropped or picked, and the ones kept. */
+const { previewModels, modelFiles, forgetModels } = modelsIn(lib);
 
 function pickFiles(kind: AttachmentKind): Promise<File[]> {
   return new Promise((resolve) => {
@@ -549,100 +547,7 @@ export const mockApi: Api = {
     return lib.place(id);
   },
 
-  async models() {
-    return [...models.values()];
-  },
-
-  pickModelFile() {
-    return new Promise((resolve) => {
-      const input = document.createElement("input");
-      input.type = "file";
-      input.accept = MODEL_TYPES.map((t) => `.${t}`).join(",");
-      input.addEventListener("change", () => {
-        const file = input.files?.[0];
-        if (file) modelFiles.set(file.name, file);
-        resolve(file?.name ?? null);
-      });
-      input.addEventListener("cancel", () => resolve(null));
-      input.click();
-    });
-  },
-
-  pickModelFiles() {
-    return new Promise((resolve) => {
-      const input = document.createElement("input");
-      input.type = "file";
-      input.multiple = true;
-      input.accept = MODEL_TYPES.map((t) => `.${t}`).join(",");
-      input.addEventListener("change", () => {
-        const files = [...(input.files ?? [])];
-        for (const file of files) modelFiles.set(file.name, file);
-        resolve(files.map((f) => f.name));
-      });
-      input.addEventListener("cancel", () => resolve([]));
-      input.click();
-    });
-  },
-
-  async stageModel(path) {
-    const file = modelFiles.get(path);
-    if (!file) throw `Couldn't find ${path}.`;
-    if (!isModelFile(file.name)) throw `${file.name} isn't a 3D scan. Export the scan as GLB, glTF, OBJ or USDZ.`;
-    const id = crypto.randomUUID();
-    stagedFiles.set(id, file);
-    return { id, fileName: file.name, path: URL.createObjectURL(file), size: file.size };
-  },
-
-  async discardStagedModel() {},
-
-  async keepModel(staged, placeId, light, facts) {
-    const row = lib.row(placeId);
-    if (row.kind !== "furniture" && row.kind !== "room") throw "Scans go on furniture and rooms.";
-    const room = row.kind === "room";
-    const file = stagedFiles.get(staged);
-    const old = models.get(placeId);
-    if (old) URL.revokeObjectURL(old.light);
-    const model: PlaceModel = {
-      placeId,
-      fileName: file?.name ?? "scan.glb",
-      original: "",
-      light: URL.createObjectURL(new Blob([light], { type: "model/gltf-binary" })),
-      size: file?.size ?? light.byteLength,
-      lightSize: light.byteLength,
-      ...facts,
-      outline: room ? (facts.outline ?? null) : null,
-      ceiling: room ? (facts.ceiling ?? null) : null,
-      at: null,
-      turn: 0,
-      updatedAt: new Date().toISOString(),
-    };
-    models.set(placeId, model);
-    return model;
-  },
-
-  async placeModel(placeId, at, turn) {
-    const model = models.get(placeId);
-    if (!model) throw "That scan doesn't exist any more.";
-    if (lib.row(placeId).kind !== "room") throw "Only a room's scan goes on the plan.";
-    if (![at.x, at.y, turn].every(Number.isFinite)) throw "That isn't a place on the plan.";
-    const tau = Math.PI * 2;
-    const placed = { ...model, at: { x: at.x, y: at.y }, turn: ((turn % tau) + tau) % tau, updatedAt: new Date().toISOString() };
-    models.set(placeId, placed);
-    return placed;
-  },
-
-  async turnModel(placeId, turn) {
-    const model = models.get(placeId);
-    if (!model) throw "That scan doesn't exist any more.";
-    const tau = Math.PI * 2;
-    const turned = { ...model, turn: ((turn % tau) + tau) % tau, updatedAt: new Date().toISOString() };
-    models.set(placeId, turned);
-    return turned;
-  },
-
-  async removeModel(placeId) {
-    models.delete(placeId);
-  },
+  ...previewModels,
 
   async deletePlace(id) {
     const row = lib.row(id);
@@ -660,7 +565,7 @@ export const mockApi: Api = {
     const gone = new Set(room ? [id] : lib.subtree(id));
     for (const item of lib.items) if (item.placeId && gone.has(item.placeId)) item.placeId = room;
     lib.places = lib.places.filter((p) => !gone.has(p.id));
-    for (const place of gone) models.delete(place);
+    forgetModels(gone);
   },
 
   async items(filter = {}) {

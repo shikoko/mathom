@@ -261,7 +261,7 @@
         const model = brokenModels.has(r.id) ? undefined : models.byPlace[r.id];
         if (!model?.outline || !model.at || model.ceiling == null) return [];
         const { at, turn, ceiling, outline } = model;
-        return [{ room: r.id, url: api.fileUrl(model.light), at, turn, ceiling, outline }];
+        return [{ room: r.id, url: api.fileUrl(model.light), at, turn, ceiling, outline, splat: model.kind === "splat" }];
       });
       return { id: id ?? "", rooms: rs, zones: zs, pins: ps, roomModels };
     });
@@ -404,7 +404,7 @@
     if (!room) return null;
     const { width, depth, height } = p.incoming.facts;
     return {
-      glb: p.incoming.glb,
+      glb: p.incoming.light,
       pin: models.piece ?? p.made,
       room,
       at: p.target.kind === "floor" ? p.target.at : p.spot,
@@ -418,8 +418,8 @@
     const p = models.panel;
     const facts = p?.incoming?.facts;
     if (!p?.whole || !p.fit || !facts?.outline || facts.ceiling == null || p.target.kind !== "room") return null;
-    const { x, y, turn } = p.fit;
-    return { glb: p.incoming!.glb, room: p.target.room, at: { x, y }, turn, ceiling: facts.ceiling, outline: facts.outline, kept: p.step === "kept" };
+    const [{ x, y, turn }, splat] = [p.fit, facts.kind === "splat"];
+    return { light: p.incoming!.light, splat, room: p.target.room, at: { x, y }, turn, ceiling: facts.ceiling, outline: facts.outline, kept: p.step === "kept" };
   });
   /** Over a room's model: its walls, the drawn room's where they differ, the pieces it found that will be kept. */
   const overlay3d = $derived.by((): Overlay3D | null => {

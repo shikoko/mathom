@@ -40,6 +40,7 @@ fn light() -> Vec<u8> {
 }
 
 const FACTS: ModelFacts = ModelFacts {
+    kind: None,
     triangles: 184_000,
     light_triangles: 14_000,
     width: 2.1,
@@ -53,6 +54,7 @@ const FACTS: ModelFacts = ModelFacts {
 fn room_facts() -> ModelFacts {
     let corners = [(-2.1, -1.55), (2.1, -1.55), (2.1, 1.55), (-2.1, 1.55)];
     ModelFacts {
+        kind: None,
         triangles: 420_000,
         light_triangles: 39_000,
         width: 4.2,

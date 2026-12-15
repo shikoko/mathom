@@ -12,6 +12,7 @@ import type {
   Item,
   ItemFilter,
   ItemInput,
+  ItemModel,
   ItemSummary,
   KeyStore,
   MaximiseArea,
@@ -90,6 +91,11 @@ export interface Api {
   /** Puts a room's model on the plan: its middle at `at`, turned `turn`. */
   placeModel(placeId: string, at: Point, turn: number): Promise<PlaceModel>;
   removeModel(placeId: string): Promise<void>;
+  /** An item's own 3D model, if it has one. */
+  itemModel(itemId: string): Promise<ItemModel | null>;
+  /** Keeps a staged model as an item's, with the light copy its page shows; one it had goes. */
+  keepItemModel(staged: string, itemId: string, light: ArrayBuffer, facts: ModelFacts): Promise<ItemModel>;
+  removeItemModel(itemId: string): Promise<void>;
   items(filter?: ItemFilter): Promise<ItemSummary[]>;
   item(id: string): Promise<Item>;
   createItem(input: ItemInput): Promise<Item>;

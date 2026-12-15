@@ -1,14 +1,13 @@
-<!-- The panel a 3D model comes in through, over the side of the house: drop
-     or choose the file, see it turn as it was scanned, then put it in. A
-     room's model lines up with the room on the house: the panel says when its
-     walls don't match the drawing (and offers the model's shape), and lists
-     the pieces it found. For a piece or room that has a model, it shows that
-     one, to turn, replace or remove. -->
+<!-- The panel a 3D model comes in through, over the side of the house: drop or choose the file,
+     see it turn as it was scanned, then put it in. A room's model (a splat scan is always a
+     room's) lines up with the room on the house: the panel says when its walls don't match the
+     drawing (and offers the model's shape), and lists the pieces it found. For a piece or room
+     that has a model, it shows that one, to turn, replace or remove. -->
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import Icon from "../components/Icon.svelte";
   import { api } from "../api";
-  import { bytes, metres, triangles } from "./files";
+  import { bytes, metres, parts } from "./files";
   import { MATCHES } from "./room";
   import { models } from "./models.svelte";
   import type { Turntable } from "./turntable";
@@ -58,8 +57,9 @@
 
   $effect(() => table?.resize(viewW, viewH));
   // What turns: the model just read, or the one the piece or room has.
-  const showing = $derived(incoming?.glb ?? (kept && panel?.step === "empty" ? api.fileUrl(kept.light) : null));
-  $effect(() => void table?.show(showing));
+  const showing = $derived(incoming?.light ?? (kept && panel?.step === "empty" ? api.fileUrl(kept.light) : null));
+  const splat = $derived(facts?.kind === "splat" ? { size: [facts.width, facts.depth, facts.height] as [number, number, number], ceiling: facts.ceiling } : null);
+  $effect(() => void table?.show(showing, 0, untrack(() => splat)));
   // A room's own model lines up on the house; here it just turns.
   $effect(() => table?.setTurn(models.room ? 0 : (panel?.turn ?? 0)));
 
@@ -84,7 +84,7 @@
     </header>
     <h2 class="one-line">{title}</h2>
 
-    {#if panel.target.kind === "room" && incoming}
+    {#if panel.target.kind === "room" && incoming && incoming.facts.kind !== "splat"}
       <div class="which" role="radiogroup" aria-label="What is it a scan of?">
         <span class="label">What is it?</span>
         <div class="choices">
@@ -186,10 +186,10 @@
         <dt>File</dt>
         <dd class="one-line" title={fileName}>{fileName}</dd>
         <dt></dt>
-        <dd>{bytes(incoming?.staged.size ?? kept?.size ?? 0)} · {triangles(facts.triangles)} triangles</dd>
+        <dd>{bytes(incoming?.staged.size ?? kept?.size ?? 0)} · {parts(facts.triangles, facts.kind ?? "mesh")}</dd>
         <dt>Drawn</dt>
         <dd>
-          {incoming ? bytes(incoming.glb.byteLength) : bytes(kept?.lightSize ?? 0)} · {triangles(facts.lightTriangles)} triangles
+          {incoming ? bytes(incoming.light.byteLength) : bytes(kept?.lightSize ?? 0)} · {parts(facts.lightTriangles, facts.kind ?? "mesh")}
         </dd>
       </dl>
     {/if}
@@ -213,7 +213,7 @@
     {#if !incoming && !kept}
       <p class="hint">
         Scan {panel.whole ? "the room" : "it"} with a phone app such as Polycam, 3D Scanner App or Scaniverse, and export
-        it as GLB, glTF, OBJ or USDZ. MATHOM keeps the file and draws a lighter copy.
+        it as GLB, glTF, OBJ or USDZ{panel.whole ? ", or as a splat (SPZ or PLY)" : ""}. MATHOM keeps the file and draws a lighter copy.
       </p>
     {/if}
   </aside>

@@ -3,7 +3,9 @@
 // loaded, and from afar, it keeps its blocks. A room's model stands in for
 // its floor, walls and furniture. Models shown before they're kept
 // (previews), and lines over a room's model (the overlay), are drawn here
-// too. The drawing code (models/light.ts) loads the first time one shows.
+// too. The drawing code (models/light.ts) loads the first time one shows. A
+// room's splat scan (roomSplats.ts) stands in for its walls and furniture,
+// on the house's own floor.
 
 import * as THREE from "three";
 import type { Orbit } from "../plan";
@@ -13,24 +15,19 @@ import { SLAB } from "./geometry";
 import { spotFor, type Level } from "./level";
 import { paintModel, raiseRoomWalls, roomWalls, standModel, type Shown, type ShownRoom } from "./shown";
 import { buildOverlay, disposeOverlay, type Overlay } from "./overlay";
+import { RoomSplats, type SplatStage } from "./roomSplats";
 import type { Theme } from "./theme";
-import type { Level3D, Overlay3D, Pin3D, Preview3D, RoomModel3D, RoomPreview3D } from "./types";
+import type { Overlay3D, Pin3D, Preview3D, RoomModel3D, RoomPreview3D } from "./types";
 
 /** What the models need of the stage they're shown on. */
-export interface Stage {
+export interface Stage extends SplatStage {
   readonly theme: Theme;
-  readonly data: Level3D[];
   readonly levels: Level[];
   /** The room on show as a set (kept while it folds away). */
   readonly setRoom: string | null;
-  /** A room is open as a set, or opening. */
-  readonly open: boolean;
-  readonly still: boolean;
   readonly pose: Orbit;
-  /** A model couldn't be loaded; its piece goes back to its blocks. */
+  /** A model couldn't be loaded; its piece (or room) goes back to its blocks. */
   onmodelfail: ((pin: string) => void) | null;
-  find(roomId: string | null): { level: Level; index: number } | null;
-  invalidate(): void;
 }
 
 export class Models {
@@ -46,8 +43,12 @@ export class Models {
   private light: Promise<typeof Light> | null = null;
   /** The model module, once it's loaded. */
   private lit: typeof Light | null = null;
+  /** Rooms' splat scans. */
+  readonly splats: RoomSplats;
 
-  constructor(private stage: Stage) {}
+  constructor(private stage: Stage) {
+    this.splats = new RoomSplats(stage, () => (this.roomPreview && !this.roomPreview.kept ? this.roomPreview.room : null));
+  }
 
   /** Takes every model off the house, to be put back once it's built again. */
   detach() {
@@ -107,7 +108,7 @@ export class Models {
     }
     // Rooms' models the same way.
     const rooms = new Map<string, RoomModel3D>();
-    for (const l of this.stage.data) for (const r of l.roomModels ?? []) rooms.set(r.room, r);
+    for (const l of this.stage.data) for (const r of l.roomModels ?? []) if (!r.splat) rooms.set(r.room, r);
     for (const [id, s] of this.roomShown) {
       const want = rooms.get(id);
       if (want?.url === s.url) {
@@ -123,6 +124,7 @@ export class Models {
       this.roomShown.set(room.room, { ...rp, url: room.url, at: room.at, turn: room.turn, reveal: 1 });
       this.roomPreview = null;
     }
+    this.splats.sync();
     if (this.stage.open) this.load();
   }
 
@@ -137,7 +139,8 @@ export class Models {
   load() {
     const found = this.stage.find(this.stage.setRoom);
     if (!found) return;
-    const room = found.level.data.roomModels?.find((r) => r.room === this.stage.setRoom);
+    this.splats.sync();
+    const room = found.level.data.roomModels?.find((r) => r.room === this.stage.setRoom && !r.splat);
     if (room && !this.roomShown.has(room.room)) {
       const s: ShownRoom = { ...this.roomOf(room), url: room.url, reveal: 1 };
       this.roomShown.set(room.room, s);
@@ -218,8 +221,15 @@ export class Models {
 
   /** Shows a room's model before it's kept, lined up with its room; null takes it away. */
   setRoomPreview(preview: RoomPreview3D | null) {
+    this.splats.setPreview(preview?.splat ? preview : null);
+    this.setMeshPreview(preview?.splat ? null : preview);
+    // A room's kept scan steps aside while a mesh is shown in it.
+    this.splats.sync();
+  }
+
+  private setMeshPreview(preview: RoomPreview3D | null) {
     const old = this.roomPreview;
-    if (old && preview && old.glb === preview.glb) {
+    if (old && preview && old.light === preview.light) {
       Object.assign(old, { room: preview.room, at: preview.at, turn: preview.turn, kept: preview.kept });
       this.stage.invalidate();
       return;
@@ -239,7 +249,7 @@ export class Models {
     const s: RoomPreview3D & ShownRoom = { ...preview, ...this.roomOf(preview), url: "", reveal: this.stage.still ? 1 : 0 };
     this.roomPreview = s;
     void this.lightModule().then(async (light) => {
-      const group = await light.loadLight(preview.glb);
+      const group = await light.loadLight(preview.light);
       if (this.roomPreview !== s) return light.disposeModel(group);
       s.mats = light.dressRoom(group, this.colours(), preview.ceiling);
       s.group = group;
@@ -265,9 +275,12 @@ export class Models {
     let moving = false;
     const found = this.stage.find(this.stage.setRoom);
     const previewFor = this.preview?.pin ?? null;
-    // Rooms' models: only the one of the room on show.
+    // Rooms' models: only the one of the room on show, unless its splat scan stands in.
+    const splat = this.splats.covering(this.stage.setRoom);
+    if (this.splats.tick(dt, b, this.stage.pose.spin, picked)) moving = true;
     const rp = this.roomPreview;
-    const roomModel = !this.stage.setRoom ? null : rp?.room === this.stage.setRoom ? rp : (this.roomShown.get(this.stage.setRoom) ?? null);
+    const mesh = rp?.room === this.stage.setRoom ? rp : (this.roomShown.get(this.stage.setRoom ?? "") ?? null);
+    const roomModel = !this.stage.setRoom || splat > 0 ? null : mesh;
     for (const s of [...this.roomShown.values(), ...(rp ? [rp] : [])]) if (s !== roomModel && s.group) s.group.visible = false;
     if (this.overlay && this.overlay.data.room !== this.stage.setRoom) this.overlay.group.visible = false;
     for (const l of this.stage.levels) {
@@ -282,13 +295,16 @@ export class Models {
           changed = true;
         }
       };
-      // A room's model stands in for its floor, walls and furniture.
-      const covering = solo >= 0 && !!roomModel?.group && b > 0.001;
+      // A room's model stands in for its floor, walls and furniture; a splat scan for all but the floor.
+      const covering = solo >= 0 && (!!roomModel?.group || splat > 0) && b > 0.001;
+      const amount = splat > 0 ? splat : Math.min(1, b * 1.6);
       l.covered = covering ? solo : -1;
-      if (covering) moving = this.tickRoom(l, roomModel!, b, dt) || moving;
+      if (covering && roomModel) moving = this.tickRoom(l, roomModel, b, dt) || moving;
+      if (covering) this.tickOverlay(l, b);
       for (const m of [l.mats[0], l.mats[1], l.wallMat]) {
-        m.uniforms.uNoRoom.value = covering ? solo : -1;
-        m.uniforms.uNoRoomAmt.value = covering ? Math.min(1, b * 1.6) : 0;
+        const gone = covering && (splat === 0 || m === l.wallMat);
+        m.uniforms.uNoRoom.value = gone ? solo : -1;
+        m.uniforms.uNoRoomAmt.value = gone ? amount : 0;
       }
       for (const pin of l.data.pins) {
         const spot = l.spots.get(pin.id);
@@ -296,8 +312,8 @@ export class Models {
         const kept = this.shown.get(pin.id);
         if (kept?.group && kept !== s) kept.group.visible = false;
         if (covering && spot?.room === solo) {
-          // Picked, its blocks show through faintly, to see which it is.
-          hide(l.pieces.get(pin.id), Math.min(1, b * 1.6) * (pin.id === picked ? 0.62 : 1));
+          // Picked, its blocks show through a model faintly, to see which it is; a splat scan lights it.
+          hide(l.pieces.get(pin.id), splat > 0 ? amount : amount * (pin.id === picked ? 0.62 : 1));
           if (s?.group) s.group.visible = false;
           continue;
         }
@@ -334,13 +350,26 @@ export class Models {
     let moving = paintModel(s, l, b, false, dt);
     if (raiseRoomWalls(s, this.stage.open, this.stage.pose.spin, this.stage.still, dt)) moving = true;
     this.lit?.setRoomWalls(s.mats, s.walls);
-    const o = this.overlay;
-    if (o && o.data.room === this.stage.setRoom) {
-      if (o.group.parent !== l.group) l.group.add(o.group);
-      o.group.visible = true;
-      for (const m of o.mats) m.uniforms.uFade.value = Math.min(1, Math.max(0, b * 1.6 - 0.3));
-    }
     return moving;
+  }
+
+  /** The lines over the room on show's model or scan. */
+  private tickOverlay(l: Level, b: number) {
+    const o = this.overlay;
+    if (!o || o.data.room !== this.stage.setRoom) return;
+    if (o.group.parent !== l.group) l.group.add(o.group);
+    o.group.visible = true;
+    for (const m of o.mats) m.uniforms.uFade.value = Math.min(1, Math.max(0, b * 1.6 - 0.3));
+  }
+
+  /** Draws the room on show's splat scan over the house, with the overlay's lines on top. */
+  renderSplats() {
+    this.splats.render(this.overlay?.group ?? null);
+  }
+
+  /** Where the eye is inside the room on show's scan; null outside. */
+  insideView() {
+    return this.splats.view();
   }
 
   dispose() {
@@ -348,5 +377,6 @@ export class Models {
       for (const s of this.allShown()) if (s.group) light.disposeModel(s.group);
     });
     this.setOverlay(null);
+    this.splats.dispose();
   }
 }

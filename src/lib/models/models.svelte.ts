@@ -1,5 +1,5 @@
 // 3D models as Home sees them: the ones kept, and the panel that brings a new
-// one in. A piece's model can come from tapping "+ Scan" on it in a room, or
+// one in. A splat (an SPZ or PLY) is always a whole room's. A piece's model can come from tapping "+ Scan" on it in a room, or
 // from a file dropped on it, on the floor (a new piece there) or on a room
 // from afar (which piece is it?). A room's model, dropped on the room or in
 // it, lines up with the room as it's drawn and brings the pieces it found;
@@ -8,13 +8,13 @@
 import { api, errorMessage, type ModelFacts, type PlaceModel, type Point, type StagedModel } from "../api";
 import { app } from "../app.svelte";
 import { METRE } from "../house3d/set";
-import { clampInside } from "../shape";
-import { fileNameOf, isModelFile, nameFromFile } from "./files";
-import type { FoundPiece, ReadModel } from "./read";
+import { fileNameOf, isModelFile, nameFromFile, UPRIGHT } from "./files";
+import type { FoundPiece } from "./read";
+import type { Read } from "./reading";
+import { placeFound, roomsFromScans } from "./roomsFromScans";
 import {
   cornersOnPlan,
   fitOutline,
-  foundOnPlan,
   looksLikeRoom,
   MATCHES,
   matchFound,
@@ -38,7 +38,8 @@ export type ModelTarget =
 /** A model read and made light, waiting to be kept. */
 export interface Incoming {
   staged: StagedModel;
-  glb: ArrayBuffer;
+  /** Its light copy: a GLB, or a splat's SPZ (facts.kind). */
+  light: ArrayBuffer;
   facts: ModelFacts;
   /** A room's: the pieces it names. */
   pieces: FoundPiece[];
@@ -102,6 +103,7 @@ export interface Panel {
 }
 
 const QUARTER = Math.PI / 2;
+const SPLAT_ROOMS = "A splat scan is of a whole room here. For a piece, export a mesh (GLB, OBJ or USDZ); a thing's goes on its own page.";
 const TURN = Math.PI * 2;
 const inPlan = (outline: Point[]) => outline.map((q) => ({ x: q.x * METRE, y: q.y * METRE }));
 
@@ -113,7 +115,7 @@ class Models {
   making = $state<{ done: number; of: number; file: string } | null>(null);
   /** Home's plan, set while Home shows. */
   house: ModelHouse | null = null;
-  private read: ReadModel | null = null;
+  private read: Read | null = null;
   private ticket = 0;
 
   async load() {
@@ -191,7 +193,7 @@ class Models {
     const p = this.panel;
     if (!p) return;
     if (!isModelFile(path)) {
-      p.error = `${fileNameOf(path)} isn't a 3D scan. Export the scan as GLB, glTF, OBJ or USDZ.`;
+      p.error = `${fileNameOf(path)} isn't a 3D scan. Export the scan as GLB, glTF, OBJ, USDZ, or a splat as SPZ or PLY.`;
       return;
     }
     this.discard();
@@ -200,12 +202,12 @@ class Models {
     try {
       const staged = await api.stageModel(path);
       if (ticket !== this.ticket) return void api.discardStagedModel(staged.id).catch(() => {});
-      const folder = staged.path.slice(0, Math.max(staged.path.lastIndexOf("/"), staged.path.lastIndexOf("\\")) + 1);
-      const reader = await import("./read");
-      const read = await reader.readModel(api.fileUrl(staged.path), staged.fileName, (rel) => api.fileUrl(folder + rel));
+      const reader = await import("./reading");
+      const read = await reader.readStaged(staged);
       if (ticket !== this.ticket) return void api.discardStagedModel(staged.id).catch(() => {});
-      // A room's model dropped on its room, or anywhere in it, is the room's.
-      if (p.target.kind !== "new-room" && looksLikeRoom(reader.sizeOf(read))) this.toRoom(p);
+      p.upright = read.upright;
+      // A room's model dropped on its room, or anywhere in it, is the room's; a splat always is.
+      if (p.target.kind !== "new-room" && (read.kind === "splat" || looksLikeRoom(reader.sizeOfRead(read, read.upright)))) this.toRoom(p);
       if (p.whole) p.name ||= roomNameFromFile(path) ?? "";
       else if (p.target.kind !== "piece") p.name ||= nameFromFile(path) ?? "";
       this.read = read;
@@ -228,10 +230,10 @@ class Models {
 
   /** Makes the light copy, as a room's or a piece's, and lines a room's up with its room. */
   private async make(p: Panel, staged: StagedModel, ticket: number) {
-    const reader = await import("./read");
-    const light = await reader.makeLight(this.read!, p.upright, p.whole);
+    const reader = await import("./reading");
+    const light = await reader.lightOf(this.read!, p.upright, p.whole);
     if (ticket !== this.ticket || this.panel !== p) return;
-    p.incoming = { staged, glb: light.glb, facts: light.facts, pieces: light.pieces };
+    p.incoming = { staged, ...light };
     this.lineUp(p);
     p.step = "ready";
   }
@@ -257,6 +259,7 @@ class Models {
     const p = this.panel;
     if (!p || p.target.kind !== "room" || p.step === "reading" || p.step === "saving") return;
     const whole = which === "room";
+    if (!whole && this.read?.kind === "splat") return void (p.error = SPLAT_ROOMS);
     if (!whole) p.piece = which;
     if (whole === p.whole) return;
     p.whole = whole;
@@ -278,13 +281,13 @@ class Models {
     const read = this.read;
     if (!p?.incoming || !read || p.step !== "ready") return;
     const ticket = this.ticket;
-    const reader = await import("./read");
-    const upright = (p.upright + 1) % reader.UPRIGHTS;
+    const reader = await import("./reading");
+    const upright = (p.upright + 1) % UPRIGHT.length;
     try {
-      const light = await reader.makeLight(read, upright, p.whole);
+      const light = await reader.lightOf(read, upright, p.whole);
       if (ticket !== this.ticket || this.panel !== p || !p.incoming) return;
       p.upright = upright;
-      p.incoming = { ...p.incoming, glb: light.glb, facts: light.facts, pieces: light.pieces };
+      p.incoming = { ...p.incoming, ...light };
       p.error = null;
       this.lineUp(p);
     } catch (error) {
@@ -360,7 +363,8 @@ class Models {
     const house = this.house;
     if (!p?.incoming || p.step !== "ready" || !house) return;
     if (p.whole) return this.keepRoom(p, house);
-    const { staged, glb, facts } = p.incoming;
+    const { staged, light, facts } = p.incoming;
+    if (facts.kind === "splat") return void (p.error = SPLAT_ROOMS);
     p.step = "saving";
     try {
       let piece = this.piece;
@@ -374,7 +378,7 @@ class Models {
         piece = made.id;
         p.made = piece;
       }
-      let kept = await api.keepModel(staged.id, piece, glb, facts);
+      let kept = await api.keepModel(staged.id, piece, light, facts);
       if (p.turn) kept = await api.turnModel(piece, p.turn);
       this.kept(p, kept);
     } catch (error) {
@@ -395,7 +399,7 @@ class Models {
   }
 
   private async keepRoom(p: Panel, house: ModelHouse) {
-    const { staged, glb, facts } = p.incoming!;
+    const { staged, light, facts } = p.incoming!;
     const outline = facts.outline;
     if (!outline) return;
     const why = p.reshape && this.room ? house.whyNot(this.room, cornersOnPlan(outline, p.fit!)) : null;
@@ -417,9 +421,9 @@ class Models {
         corners = p.reshape ? cornersOnPlan(outline, fit) : house.corners(room);
         if (p.reshape) house.reshape(room, corners);
       } else return;
-      await api.keepModel(staged.id, room, glb, facts);
+      await api.keepModel(staged.id, room, light, facts);
       const kept = await api.placeModel(room, { x: fit.x, y: fit.y }, fit.turn);
-      await this.placeFound(p.found, room, fit, corners, house);
+      await placeFound(p.found, room, fit, corners, house);
       this.kept(p, kept);
     } catch (error) {
       p.step = "ready";
@@ -427,68 +431,15 @@ class Models {
     }
   }
 
-  /** The pieces a room's model found and that were kept: new ones made, the room's own moved to where they stand. */
-  private async placeFound(found: Found[], room: string, fit: Fit | { x: number; y: number; turn: number }, corners: Point[], house: ModelHouse) {
-    for (const f of found) {
-      if (!f.take) continue;
-      const spot = clampInside(corners, foundOnPlan(f.piece, fit), 8);
-      const pin = { x: Math.round(spot.x), y: Math.round(spot.y) };
-      const parentId = house.zoneAt(room, pin) ?? room;
-      if (f.pin) {
-        await api.editPlaces([{ id: f.pin, parentId, plan: { pin } }]);
-      } else {
-        const made = await api.createPlace({ parentId, kind: "furniture", name: f.piece.name });
-        await api.setPlan(made.id, { pin });
-      }
-    }
-  }
-
   /**
    * Room models dropped on an empty Home, or several off the rooms: each makes
-   * its room on the level, with the pieces it found. Those that aren't rooms
-   * are said.
+   * its room on the level, with the pieces it found.
    */
   async addRooms(paths: string[], level: string) {
     const house = this.house;
     if (!house || this.making) return;
-    const files = paths.filter(isModelFile);
-    const failed: string[] = [];
-    let made = 0;
-    const progress = { done: 0, of: files.length, file: "" };
-    this.making = { ...progress };
-    const reader = await import("./read");
-    for (const path of files) {
-      progress.file = fileNameOf(path);
-      this.making = { ...progress };
-      let staged: StagedModel | null = null;
-      try {
-        staged = await api.stageModel(path);
-        const folder = staged.path.slice(0, Math.max(staged.path.lastIndexOf("/"), staged.path.lastIndexOf("\\")) + 1);
-        const read = await reader.readModel(api.fileUrl(staged.path), staged.fileName, (rel) => api.fileUrl(folder + rel));
-        if (!looksLikeRoom(reader.sizeOf(read))) throw new Error("It's too small for a room. Drop a piece's scan on its room.");
-        const light = await reader.makeLight(read, 0, true);
-        const outline = light.facts.outline!;
-        const fit = { x: 0, y: 0, turn: 0 };
-        const room = await house.addRoom(roomNameFromFile(staged.fileName), level, cornersOnPlan(outline, fit));
-        Object.assign(fit, room.at);
-        await api.keepModel(staged.id, room.id, light.glb, light.facts);
-        staged = null;
-        const kept = await api.placeModel(room.id, room.at, 0);
-        this.byPlace = { ...this.byPlace, [room.id]: kept };
-        const found = light.pieces.map((piece) => ({ piece, pin: null, take: true }));
-        await this.placeFound(found, room.id, fit, cornersOnPlan(outline, fit), house);
-        made++;
-      } catch (error) {
-        if (staged) void api.discardStagedModel(staged.id).catch(() => {});
-        failed.push(`${fileNameOf(path)}: ${errorMessage(error)}`);
-      }
-      progress.done++;
-      this.making = { ...progress };
-    }
-    this.making = null;
-    if (made) app.changed();
-    if (made) app.toast(made === 1 ? "Added a room from its scan." : `Added ${made} rooms from their scans.`);
-    if (failed.length) app.fail(`Couldn't make ${failed.length === 1 ? "a room" : `${failed.length} rooms`} from ${failed.length === 1 ? "its scan" : "their scans"}. ${failed.join(" ")}`);
+    const kept = (m: PlaceModel) => (this.byPlace = { ...this.byPlace, [m.placeId]: m });
+    await roomsFromScans(paths, level, house, (making) => (this.making = making), kept);
   }
 
   /** Takes a piece's or room's model away. */

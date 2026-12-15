@@ -16,6 +16,7 @@ import type { Orbit } from "../plan";
 import { backWall, facing, setSides, spreadPoint, type SetSide, type Taken } from "./set";
 import { DOWN, GAP, SLAB, SMALL, STOREY, THICK, WALL } from "./geometry";
 import { buildLevel, ease, type Level } from "./level";
+import { HOUSE_FOV, placeCamera, SET } from "./camera";
 import { Models } from "./models";
 import type { Theme } from "./theme";
 import type { Anchor3D, Frame3D, Level3D, Overlay3D, Preview3D, RoomPreview3D } from "./types";
@@ -24,12 +25,6 @@ import type { Anchor3D, Frame3D, Level3D, Overlay3D, Preview3D, RoomPreview3D } 
 // it. It takes the types from here too.
 export { readTheme, type Theme } from "./theme";
 export type * from "./types";
-
-/** The house from afar: a long lens, nearly flat like the plan. */
-const HOUSE_FOV = 14;
-/** The set: tipped 73° from overhead (17° above level), a wider lens, a little room round it. */
-const SET = { tilt: 73, fov: 30, margin: 1.12 };
-const DEG = Math.PI / 180;
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const wrap = (d: number) => ((((d + 180) % 360) + 360) % 360) - 180;
@@ -74,13 +69,15 @@ export class HouseStage {
   private setMarks = new Map<string, THREE.Vector3>();
   /** In a set, the wall (index in the level's walls) the room's own callout starts on. */
   private setWall = -1;
-  private drag: { x: number; y: number; spin: number; tilt: number; moved: boolean; samples: [number, number][] } | null = null;
+  /** Where the hand went down and last was, and the pose then. */
+  private drag: { x: number; y: number; last: [number, number]; spin: number; tilt: number; moved: boolean; samples: [number, number][] } | null = null;
   /** 0 the house, 1 the room as a set. */
   private blend = { from: 0, to: 0, t0: 0, dur: 0, now: 0 };
   /** What the house view looks at and how much it fits, eased between levels. */
   private look = { from: new THREE.Vector4(), to: new THREE.Vector4(), t0: 0, dur: 0 };
   private lookNow = new THREE.Vector4();
   private lastPose = { spin: NaN, tilt: NaN };
+  private lastCam: number[] = [];
   private raf = 0;
   private last = 0;
   /** Models of furniture and rooms, previews, and the overlay over a room's. */
@@ -275,6 +272,7 @@ export class HouseStage {
     } else {
       this.returning = true;
       this.blendTo(0);
+      this.setInside(false);
     }
     this.applyLevels(false);
     this.invalidate();
@@ -389,7 +387,7 @@ export class HouseStage {
   // to rest facing the nearest side.
 
   down(x: number, y: number) {
-    this.drag = { x, y, spin: this.pose.spin, tilt: this.pose.tilt, moved: false, samples: [[this.clock(), this.pose.spin]] };
+    this.drag = { x, y, last: [x, y], spin: this.pose.spin, tilt: this.pose.tilt, moved: false, samples: [[this.clock(), this.pose.spin]] };
     this.vs = this.vt = 0;
     if (!this.open) this.drag = { ...this.drag, spin: this.orbit.spin, tilt: this.orbit.tilt };
   }
@@ -402,6 +400,12 @@ export class HouseStage {
     const dy = y - d.y;
     if (!d.moved && Math.hypot(dx, dy) < 4) return { turned: false, orbit: null };
     d.moved = true;
+    if (this.inside) {
+      // Inside a scan, the hand turns the eye.
+      this.models.splats.rooms?.turnBy(x - d.last[0], y - d.last[1]);
+      d.last = [x, y];
+      return { turned: true, orbit: null };
+    }
     const spin = d.spin - dx * 0.4;
     if (!this.open) {
       const tilt = Math.min(Math.max(d.tilt - dy * 0.3, range[0]), range[1]);
@@ -420,7 +424,7 @@ export class HouseStage {
     const d = this.drag;
     this.drag = null;
     if (!d?.moved) return false;
-    if (this.open) {
+    if (this.open && !this.inside) {
       const [t0, s0] = d.samples[0];
       const [t1, s1] = d.samples[d.samples.length - 1];
       const v = t1 > t0 ? ((s1 - s0) / (t1 - t0)) * 1000 : 0;
@@ -435,6 +439,26 @@ export class HouseStage {
     // A frame to say the hand has let go.
     this.invalidate();
     return true;
+  }
+
+  // Inside a room's splat scan, at eye height where the phone went.
+
+  /** Into the room on show's scan, looking the way the set was seen; or back out to the set. */
+  setInside(on: boolean) {
+    this.models.splats.rooms?.setInside(on, this.pose.spin);
+    this.invalidate();
+  }
+
+  get inside(): boolean {
+    return !!this.models.splats.rooms?.isInside;
+  }
+
+  /** Inside, turns the eye to a piece, or to a zone's middle. */
+  faceInside(id: string) {
+    const found = this.find(this.setRoom);
+    const zone = found?.level.data.zones.find((z) => z.id === id);
+    const spot = zone ? { x: zone.rect.x + zone.rect.w / 2, z: zone.rect.y + zone.rect.h / 2 } : found?.level.spots.get(id);
+    if (spot) this.models.splats.rooms?.face(spot);
   }
 
   /** The room under a point on the canvas; in a set, only the room on show. */
@@ -528,12 +552,20 @@ export class HouseStage {
     if (this.models.tick(dt, this.blend.now, this.hotPart ?? this.selected)) moving = true;
 
     this.place();
+    // Going in or out of a scan, or looking round inside, moves the camera too.
+    const cam = this.camera.projectionMatrix.elements.concat(this.camera.matrixWorld.elements);
+    if (cam.some((v, i) => v !== this.lastCam[i])) camMoving = true;
+    this.lastCam = cam;
     this.renderer.render(this.scene, this.camera);
+    this.models.renderSplats();
+    const rooms = this.models.splats.rooms;
     this.onframe?.({
       anchors: this.anchors(),
       settled: !camMoving && !this.drag,
       open: this.open,
       turning: !this.open && !!this.drag?.moved,
+      scan: this.open && !!rooms?.ready,
+      inside: !!rooms?.isInside,
     });
     // One more frame after the camera stops, to say it has.
     if (moving || camMoving) this.invalidate();
@@ -611,80 +643,12 @@ export class HouseStage {
     return moving;
   }
 
-  /** The camera, between the house from afar (long lens, far off) and the set (closer, wider). */
+  /** The camera, between the house from afar and the set, or inside the room on show with its scan. */
   private place() {
-    const [x, y, z, r] = this.lookNow.toArray();
-    const s = this.pose.spin * DEG;
-    const t = this.pose.tilt * DEG;
-    const dir = new THREE.Vector3(Math.sin(t) * Math.sin(s), Math.cos(t), Math.sin(t) * Math.cos(s));
-    const availW = Math.max(80, this.w - 2 * this.rails - 32);
-    const availH = Math.max(80, this.h - 48);
-    const tanV = Math.tan((HOUSE_FOV * DEG) / 2);
-    const tanH = tanV * this.camera.aspect;
-    const halfH = r * Math.cos(t) + Math.sin(t) * 6;
-    const far = Math.max(r / (tanH * (availW / this.w)), halfH / (tanV * (availH / this.h))) + r * 0.35;
-    let target = new THREE.Vector3(x, y, z);
-    let dist = far;
-    let fov = HOUSE_FOV;
-    const b = this.blend.now;
-    const set = b > 0.0005 ? this.fitSet(dir) : null;
-    if (set) {
-      target = target.lerp(set.target, b);
-      dist = Math.exp(lerp(Math.log(far), Math.log(set.dist), b));
-      fov = lerp(HOUSE_FOV, SET.fov, b);
-    }
-    this.camera.fov = fov;
-    this.camera.position.copy(target).addScaledVector(dir, dist);
-    this.camera.lookAt(target);
-    this.camera.near = Math.max(1, dist * 0.08);
-    this.camera.far = dist * 4 + 3000;
-    this.camera.updateProjectionMatrix();
-    this.camera.updateMatrixWorld();
-  }
-
-  /** Where the camera stands to fit the room on show as a set, seen along `dir`. */
-  private fitSet(dir: THREE.Vector3): { target: THREE.Vector3; dist: number } | null {
-    const found = this.find(this.setRoom);
-    if (!found) return null;
-    const base = found.level.index * STOREY + SLAB;
-    const pts = found.level.corners[found.index].flatMap((c) => [new THREE.Vector3(c.x, base, c.y), new THREE.Vector3(c.x, base + WALL, c.y)]);
-    const fwd = dir.clone().negate();
-    const right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0)).normalize();
-    const up = new THREE.Vector3().crossVectors(right, fwd);
-    const tanV = Math.tan((SET.fov * DEG) / 2);
-    const tanH = tanV * this.camera.aspect;
-    const aw = Math.max(80, this.w - this.aside - 2 * this.rails - 40) / this.w / SET.margin;
-    // Clear of the room's name and things along the bottom of the stage.
-    const below = Math.min(150, this.h * 0.2);
-    const ah = Math.max(80, this.h - 40 - below) / this.h / SET.margin;
-    const cy = ((below - 24) / 2 / (this.h / 2)) * tanV;
-    const target = new THREE.Vector3();
-    for (const p of pts) target.add(p);
-    target.divideScalar(pts.length);
-    const q = new THREE.Vector3();
-    let dist = 0;
-    for (let pass = 0; pass < 3; pass++) {
-      dist = 0;
-      for (const p of pts) {
-        q.subVectors(p, target);
-        const depth = q.dot(dir);
-        dist = Math.max(dist, depth + Math.abs(q.dot(right)) / (tanH * aw), depth + Math.abs(q.dot(up)) / (tanV * ah));
-      }
-      // Centre what's seen.
-      let [x0, x1, y0, y1] = [Infinity, -Infinity, Infinity, -Infinity];
-      for (const p of pts) {
-        q.subVectors(p, target);
-        const depth = dist - q.dot(dir);
-        x0 = Math.min(x0, q.dot(right) / depth);
-        x1 = Math.max(x1, q.dot(right) / depth);
-        y0 = Math.min(y0, q.dot(up) / depth);
-        y1 = Math.max(y1, q.dot(up) / depth);
-      }
-      target.addScaledVector(right, ((x0 + x1) / 2) * dist).addScaledVector(up, ((y0 + y1) / 2 - cy) * dist);
-    }
-    // Centred in what's left of a panel over the house.
-    target.addScaledVector(right, (this.aside / this.w) * tanH * dist);
-    return { target, dist };
+    const found = this.blend.now > 0.0005 ? this.find(this.setRoom) : null;
+    const set = found ? { corners: found.level.corners[found.index], base: found.level.index * STOREY + SLAB } : null;
+    const view = { look: this.lookNow, pose: this.pose, w: this.w, h: this.h, rails: this.rails, aside: this.aside, blend: this.blend.now };
+    placeCamera(this.camera, view, set, this.models.insideView());
   }
 
   /** Where each room, zone and piece of the level in view is on the canvas. */

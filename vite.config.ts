@@ -18,9 +18,11 @@ export default defineConfig({
   build: {
     target: "es2022",
     sourcemap: !!process.env.TAURI_ENV_DEBUG,
-    // three.js (the 3D house) is one ~550 kB chunk, loaded only when Home
-    // first draws the house; everything else stays well under this.
-    chunkSizeWarningLimit: 600,
+    // Spark (splat scans) is one ~2.8 MB chunk, its WebAssembly inside,
+    // loaded only when a splat scan first shows; three.js (the 3D house) is
+    // ~550 kB, loaded when Home first draws the house. Everything else
+    // stays well under 600 kB.
+    chunkSizeWarningLimit: 2900,
   },
   test: {
     include: ["src/**/*.test.ts", "src-tauri/setup/ui/**/*.test.ts", ".github/scripts/*.test.mjs"],
