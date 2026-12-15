@@ -2,9 +2,19 @@
 <!-- The repository's share picture: the source of social-preview.png
      (1280x640), uploaded by hand on GitHub (Settings, General, Social
      preview). social-preview.mjs next to this file renders it.
-     The first-run LED house (src/lib/components/LedHouse.svelte), stopped
-     with the Office lit and a passport found in it, beside the first-run
-     screen's words, in the Ion theme. -->
+
+     A living room with its things labelled, the way a room's callouts
+     point into it in the app: a search for spare keys finds them on the
+     side table, and the sofa, the painting and the rest say what goes
+     with them. MATHOM's LED wordmark and words sit beside it on unlit
+     LED cells, in the Ion theme.
+
+     The room is social-preview-room.webp: a Gaussian splat scan drawn
+     with Spark, the app's splat renderer, cut open at the ceiling and the
+     near walls, and above one metre turned into a cyan scan. It's made
+     outside the repository, from "Studio 11" by milanoski
+     (https://superspl.at/scene/c37cb759), CC BY 4.0, cropped and
+     recoloured. The credit is on the picture. -->
 <html lang="en-GB">
 <head>
 <meta charset="UTF-8">
@@ -14,191 +24,133 @@
   @font-face { font-family: "JetBrains Mono"; src: url(../../node_modules/@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2) format("woff2"); font-weight: 100 800; }
   /* The Ion theme's colours (src/themes.css). */
   :root {
-    --bg: #0a0c11; --surface-3: #191d26; --text-strong: #f7f9ff; --text-2: #c4cad7;
-    --muted: #9ba2b3; --faint: #838a9c; --accent: #38d9ff; --logo-off: #1e232d;
+    --bg: #0a0c11; --surface-2: #12151c; --text-strong: #f7f9ff; --text-2: #c4cad7;
+    --muted: #9ba2b3; --faint: #838a9c; --accent: #38d9ff; --accent-ink: #00202b; --logo-off: #1e232d;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { width: 100vw; height: 100vh; overflow: hidden; }
   body { position: relative; background: var(--bg); color: var(--text-strong); font-family: "Google Sans", sans-serif; -webkit-font-smoothing: antialiased; }
   .mono { font-family: "JetBrains Mono", monospace; text-transform: uppercase; letter-spacing: .14em; }
-  .text { position: absolute; z-index: 1; left: 80px; top: 80px; bottom: 76px; display: flex; flex-direction: column; }
-  .wordmark { display: block; }
-  h1 { margin-top: 56px; font-size: 72px; font-weight: 600; line-height: 1; letter-spacing: -.035em; }
-  /* The wordmark's full stop: a square in the accent. */
-  .stop { display: inline-block; width: .15em; height: .15em; margin-left: .06em; background: var(--accent); }
-  .line { margin-top: 26px; font-size: 25px; line-height: 1.4; color: var(--muted); }
-  .name { margin-top: auto; font-size: 15px; line-height: 1.35; color: var(--faint); }
-  .panel { position: absolute; left: 580px; top: 0; width: 620px; height: 640px; }
-  /* The unlit cells fade out towards the edges, so the panel has no frame. */
-  .panel canvas { display: block; mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 58%, transparent 100%); }
-  .tag { position: absolute; transform: translateY(-60%); display: flex; flex-direction: column; gap: 3px; padding: 10px 14px; border-radius: 6px; background: var(--surface-3); white-space: nowrap; }
-  .tag .mono { font-size: 12px; color: var(--muted); }
-  .tag b { font-size: 19px; font-weight: 500; }
+  canvas.board, img.room, svg.lines { position: absolute; inset: 0; }
+  .text { position: absolute; z-index: 2; left: 64px; top: 0; bottom: 0; width: 400px; display: flex; flex-direction: column; justify-content: center; gap: 24px; }
+  .expand { margin-top: -6px; font-size: 13px; line-height: 1.7; color: var(--muted); }
+  .line { font-size: 24px; line-height: 1.38; color: var(--muted); }
+  .line b { font-weight: 560; color: var(--text-strong); }
+  .chips { display: flex; gap: 8px; margin-top: 2px; }
+  .chips span { padding: 8px 10px; border-radius: 6px; background: #1b1f29; font-size: 13px; color: var(--text-2); }
+  .credit { position: absolute; right: 22px; bottom: 16px; font-size: 10px; letter-spacing: .08em; text-transform: none; color: #5d6573; }
+  /* The search box, as on Find. */
+  .search { position: absolute; z-index: 2; display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 16px 0 13px; border-radius: 6px; background: var(--surface-2); font-size: 17px; }
+  .search .caret { width: 2px; height: 20px; margin-left: -6px; background: var(--accent); }
+  /* A label: the thing's name in mono capitals, and a line about it. */
+  .label { position: absolute; z-index: 2; display: flex; flex-direction: column; gap: 4px; white-space: nowrap; }
+  .label.left { align-items: flex-end; text-align: right; }
+  .label .name { display: flex; gap: 8px; align-items: baseline; font-size: 12px; }
+  .label .name i { font-style: normal; color: var(--faint); }
+  .label .about { font-size: 15px; color: var(--text-2); }
+  .label.found .name { font-size: 13px; }
+  .label.found .name b { padding: 4px 7px; border-radius: 4px; background: var(--accent); font-weight: 600; color: var(--accent-ink); }
+  .label.found .about { color: var(--text-strong); }
+  .label.room .name { font-size: 13px; }
 </style>
 </head>
 <body>
+  <canvas class="board"></canvas>
+  <img class="room" src="social-preview-room.webp" alt="">
+  <svg class="lines" width="1280" height="640"></svg>
   <div class="text">
-    <svg class="wordmark" aria-label="MATHOM"></svg>
-    <h1>Never wonder<br>where you put it<span class="stop"></span></h1>
-    <p class="line">Everything you own and where it is,<br>with the papers that go with it.</p>
-    <p class="name mono">My Assets, Titles, Household<br>&amp; Official Matters</p>
+    <svg class="wordmark"></svg>
+    <p class="expand mono">My Assets, Titles, Household<br>&amp; Official Matters</p>
+    <p class="line"><b>Everything you own and where it is,</b> with the receipts, warranties and papers that go with it.</p>
+    <div class="chips mono"><span>Inventory</span><span>Find anything</span><span>Warranties</span></div>
   </div>
-  <div class="panel"><canvas></canvas><div class="tag"><span class="mono">Office</span><b>Passport</b></div></div>
+  <div class="search" style="left: 548px; top: 30px">
+    <svg width="17" height="17" viewBox="0 0 17 17"><circle cx="7" cy="7" r="5.6" fill="none" stroke="#9ba2b3" stroke-width="1.8"/><path d="M11.2 11.2 15.5 15.5" stroke="#9ba2b3" stroke-width="1.8" stroke-linecap="round"/></svg>
+    <span>spare keys</span><span class="caret"></span>
+  </div>
+  <p class="credit mono">Scan: “Studio 11” by milanoski, CC BY 4.0, cropped and recoloured</p>
 
 <script>
-  const css = getComputedStyle(document.documentElement);
-  const colour = (name) => css.getPropertyValue(name).trim();
-  const ON = colour("--text-strong"), DIM = colour("--text-2"), ACCENT = colour("--accent"), OFF = colour("--logo-off");
+  const C = { off: "#1e232d", on: "#f7f9ff", accent: "#38d9ff", line: "#9ba2b3" };
 
-  // The wordmark (src/lib/components/Logo.svelte): 5x7 letters with a blank
-  // column after each, unlit cells showing, then a 2x2 full stop in the accent.
+  // The LED wordmark (src/lib/components/Logo.svelte): 5x7 letters, a
+  // blank column between them, and a 2x2 full stop in the accent.
   const GLYPHS = {
-    M: "10001110111010110101100011000110001",
-    A: "01110100011000111111100011000110001",
-    T: "11111001000010000100001000010000100",
-    H: "10001100011000111111100011000110001",
+    M: "10001110111010110101100011000110001", A: "01110100011000111111100011000110001",
+    T: "11111001000010000100001000010000100", H: "10001100011000111111100011000110001",
     O: "01110100011000110001100011000101110",
   };
   function wordmark(svg, text, pitch) {
-    const size = pitch - 1;
-    const cells = [];
+    const size = pitch - Math.max(1, Math.round(pitch / 4)), cells = [];
     [...text].forEach((letter, n) => {
-      for (let row = 0; row < 7; row++)
-        for (let col = 0; col < 6; col++)
-          cells.push([n * 6 + col, row, col < 5 && GLYPHS[letter][row * 5 + col] === "1" ? ON : OFF]);
+      for (let r = 0; r < 7; r++) for (let c = 0; c < 6; c++)
+        cells.push([n * 6 + c, r, c < 5 && GLYPHS[letter][r * 5 + c] === "1" ? C.on : C.off]);
     });
-    for (const dx of [0, 1]) for (const row of [5, 6]) cells.push([text.length * 6 + dx, row, ACCENT]);
-    const w = (text.length * 6 + 2) * pitch - 1, h = 7 * pitch - 1;
-    svg.setAttribute("width", w);
-    svg.setAttribute("height", h);
+    for (const dx of [0, 1]) for (const r of [5, 6]) cells.push([text.length * 6 + dx, r, C.accent]);
+    svg.setAttribute("width", (text.length * 6 + 2) * pitch - (pitch - size));
+    svg.setAttribute("height", 7 * pitch - (pitch - size));
     svg.innerHTML = cells.map(([x, y, fill]) => `<rect x="${x * pitch}" y="${y * pitch}" width="${size}" height="${size}" fill="${fill}"/>`).join("");
   }
+  wordmark(document.querySelector(".wordmark"), "MATHOM", 8);
 
-  // The isometric view (src/lib/plan.ts, projector and facingWalls).
-  const DEG = Math.PI / 180;
-  const cs = Math.cos(-45 * DEG), ss = Math.sin(-45 * DEG), ct = Math.cos(55 * DEG), st = Math.sin(55 * DEG);
-  const project = (x, y, z = 0) => [x * cs - y * ss, ct * (x * ss + y * cs) - st * z];
-  const depth = (r) => ct * ((r.x + r.w / 2) * ss + (r.y + r.h / 2) * cs);
-  function facingWalls(pts) {
-    let area = 0;
-    pts.forEach((p, i) => { const q = pts[(i + 1) % pts.length]; area += p.x * q.y - q.x * p.y; });
-    const sign = area > 0 ? 1 : -1;
-    return pts.flatMap((p, wall) => {
-      const q = pts[(wall + 1) % pts.length];
-      const len = Math.hypot(q.x - p.x, q.y - p.y) || 1;
-      const n = { x: ((q.y - p.y) / len) * sign, y: (-(q.x - p.x) / len) * sign };
-      return n.x * ss + n.y * cs > 1e-3 ? [{ wall, shaded: n.x * cs - n.y * ss < 0 }] : [];
-    });
-  }
-
-  // The first-run house, as LedHouse.svelte draws it, with one room raised and lit.
-  const ROOMS = [
-    ["Living room", 0, 0, 280, 220], ["Kitchen", 280, 0, 180, 140], ["Bathroom", 460, 0, 160, 140],
-    ["Hallway", 280, 140, 180, 80], ["Office", 460, 140, 160, 260], ["Bedroom", 0, 220, 280, 180],
-    ["Garage", 280, 220, 180, 180],
-  ].map(([name, x, y, w, h]) => ({ name, rect: { x, y, w, h } }));
-  const LIFT = 34, THICK = 10, INSET = 5;
-
-  function ledHouse(panel, { pitch, pad, lit, at, ring }) {
-    const canvas = panel.querySelector("canvas");
-    const tag = panel.querySelector(".tag");
-    const width = panel.clientWidth, height = panel.clientHeight;
-    const cols = Math.floor(width / pitch), rows = Math.floor(height / pitch);
-    canvas.width = width * devicePixelRatio;
-    canvas.height = height * devicePixelRatio;
-    canvas.style.width = width + "px";
-    canvas.style.height = height + "px";
-    // The drawing, small: one pixel for each cell.
-    const lo = document.createElement("canvas");
-    lo.width = cols;
-    lo.height = rows;
-    const pen = lo.getContext("2d", { willReadFrequently: true });
-    const lift = (room) => (room.name === lit ? LIFT : 0);
-
-    // The house fitted into the panel, in cells.
-    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-    for (const { rect: r } of ROOMS)
-      for (const [x, y] of [[r.x, r.y], [r.x + r.w, r.y], [r.x, r.y + r.h], [r.x + r.w, r.y + r.h]])
-        for (const z of [-THICK, LIFT + 14]) {
-          const [sx, sy] = project(x, y, z);
-          minX = Math.min(minX, sx); maxX = Math.max(maxX, sx);
-          minY = Math.min(minY, sy); maxY = Math.max(maxY, sy);
-        }
-    const scale = Math.min((cols - pad * 2) / (maxX - minX), (rows - pad * 2) / (maxY - minY));
-    const ox = (cols - (maxX - minX) * scale) / 2, oy = (rows - (maxY - minY) * scale) / 2;
-    const at3 = (x, y, z) => { const [sx, sy] = project(x, y, z); return [(sx - minX) * scale + ox, (sy - minY) * scale + oy]; };
-    const shape = (pts) => { pen.beginPath(); pts.forEach(([x, y], n) => (n ? pen.lineTo(x, y) : pen.moveTo(x, y))); pen.closePath(); };
-
-    const ordered = [...ROOMS].sort((a, b) => Number(lift(a) > 0) - Number(lift(b) > 0) || depth(a.rect) - depth(b.rect));
-    for (const room of ordered) {
-      const z = lift(room), on = z > 0;
-      const x = room.rect.x + INSET, y = room.rect.y + INSET, w = room.rect.w - INSET * 2, h = room.rect.h - INSET * 2;
-      const corners = [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }];
-      for (const { wall, shaded } of facingWalls(corners)) {
-        const a = corners[wall], b = corners[(wall + 1) % corners.length];
-        shape([at3(a.x, a.y, z), at3(b.x, b.y, z), at3(b.x, b.y, z - THICK), at3(a.x, a.y, z - THICK)]);
-        pen.fillStyle = on ? ACCENT : DIM;
-        pen.globalAlpha = on ? (shaded ? 0.45 : 0.7) : shaded ? 0.14 : 0.22;
-        pen.fill();
-      }
-      shape([at3(x, y, z), at3(x + w, y, z), at3(x + w, y + h, z), at3(x, y + h, z)]);
-      // A room in front hides what's behind it.
-      pen.globalAlpha = 1;
-      pen.globalCompositeOperation = "destination-out";
-      pen.fill();
-      pen.globalCompositeOperation = "source-over";
-      pen.fillStyle = on ? ACCENT : DIM;
-      pen.globalAlpha = on ? 0.6 : 0.3;
-      pen.fill();
-      pen.globalAlpha = on ? 1 : 0.75;
-      pen.strokeStyle = on ? ACCENT : ON;
-      pen.lineWidth = 1;
-      pen.stroke();
-    }
-
-    // Rings going out from where the thing is kept, `ring` of the way through.
-    const [px, py] = at3(at.x, at.y, LIFT);
-    for (const k of [0, 0.5]) {
-      if (ring < k) continue;
-      const q = (ring - k) % 1;
-      pen.beginPath();
-      pen.ellipse(px, py, 1 + q * 7, (1 + q * 7) * 0.58, 0, 0, Math.PI * 2);
-      pen.strokeStyle = ON;
-      pen.globalAlpha = (1 - q) * 0.9;
-      pen.stroke();
-    }
-    pen.globalAlpha = 1;
-    pen.fillStyle = ON;
-    pen.fillRect(Math.round(px) - 1, Math.round(py) - 1, 2, 2);
-
-    // The tag sits off the lit room's far corner.
-    const { x, y, w, h } = ROOMS.find((r) => r.name === lit).rect;
-    const top = [at3(x, y, LIFT), at3(x + w, y, LIFT), at3(x, y + h, LIFT), at3(x + w, y + h, LIFT)];
-    tag.style.left = (Math.max(...top.map(([cx]) => cx)) + 1) * pitch + "px";
-    tag.style.top = (Math.min(...top.map(([, cy]) => cy)) + 1) * pitch + "px";
-
-    // Each pixel becomes a cell: lit in three steps of brightness, faint
-    // areas every other cell like a half-tone, unlit where there's nothing.
-    const data = pen.getImageData(0, 0, cols, rows).data;
+  // Unlit LED cells everywhere, brightest round the room and fading out.
+  function board(canvas, pitch) {
+    const W = 1280, H = 640;
+    canvas.width = W; canvas.height = H;
     const ctx = canvas.getContext("2d");
-    ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
-    const size = pitch - 2;
-    for (let row = 0; row < rows; row++)
-      for (let col = 0; col < cols; col++) {
-        const i = (row * cols + col) * 4, a = data[i + 3] / 255;
-        ctx.globalAlpha = 1;
-        ctx.fillStyle = OFF;
-        ctx.fillRect(col * pitch, row * pitch, size, size);
-        if (a > 0.12 && !(a <= 0.4 && (row + col) % 2 === 1)) {
-          ctx.globalAlpha = a > 0.7 ? 1 : a > 0.4 ? 0.7 : 0.32;
-          ctx.fillStyle = `rgb(${data[i]} ${data[i + 1]} ${data[i + 2]})`;
-          ctx.fillRect(col * pitch, row * pitch, size, size);
-        }
-      }
+    const cols = Math.ceil(W / pitch), rows = Math.ceil(H / pitch), left = (W - cols * pitch) / 2;
+    const size = pitch - Math.max(2, Math.round(pitch / 4));
+    ctx.fillStyle = C.off;
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      const x = left + c * pitch, y = r * pitch;
+      const near = Math.max(0, 1 - Math.hypot((x + size / 2 - 860) / 600, (y + size / 2 - 320) / 440));
+      ctx.globalAlpha = Math.min(1, 0.25 + near * 1.1);
+      ctx.fillRect(x, y, size, size);
+    }
   }
+  board(document.querySelector("canvas.board"), 24);
 
-  wordmark(document.querySelector(".wordmark"), "MATHOM", 5);
-  ledHouse(document.querySelector(".panel"), { pitch: 8, pad: 7, lit: "Office", at: { x: 555, y: 255 }, ring: 1.3 });
+  // [kind, number, name, about, the thing (px), where the line meets the
+  // label (px), which way the label goes from there]. "found" is what the
+  // search found: an accent line that drops from under it, and pings.
+  const LABELS = [
+    ["found", "", "Spare keys", "Living room, side table", [704, 349], [548, 104], "down"],
+    ["thing", "", "Armchair", "Spare covers in the loft", [680, 375], [650, 532], "left"],
+    ["thing", "", "Wall lights", "Bulbs: hall cupboard", [875, 154], [1096, 100], "right"],
+    ["thing", "", "Painting", "Receipt, certificate", [977, 188], [1096, 190], "right"],
+    ["thing", "", "Sofa", "Warranty to 2029", [956, 287], [1096, 280], "right"],
+    ["thing", "", "Coffee table", "3 books, 2 coasters", [909, 357], [1096, 370], "right"],
+    ["room", "03", "Living room", "24 things", [791, 434], [1096, 470], "right"],
+  ];
+  let lines = "";
+  for (const [kind, num, name, about, [ax, ay], [lx, ly], way] of LABELS) {
+    const el = document.createElement("div");
+    el.className = `label ${kind} ${way}`;
+    el.innerHTML = `<div class="name mono">${num ? `<i>${num}</i>` : ""}${kind === "found" ? `<b>${name}</b>` : name}</div><div class="about">${about}</div>`;
+    document.body.append(el);
+    const nameHeight = el.querySelector(".name").offsetHeight;
+    el.style.left = (way === "left" ? lx - el.offsetWidth : lx) + "px";
+    el.style.top = ly - nameHeight / 2 + "px";
+    // The line's end by the label, and the knee it turns at.
+    const down = way === "down";
+    const ex = down ? lx + 8 : way === "left" ? lx + 10 : lx - 10;
+    const ey = down ? ly - nameHeight / 2 + el.offsetHeight + 10 : ly;
+    const kx = down ? ex : way === "left" ? ex + 26 : ex - 26;
+    const ky = down ? ey + 34 : ey;
+    const found = kind === "found", stroke = found ? C.accent : C.line;
+    lines += `<polyline points="${ex},${ey} ${kx},${ky} ${ax},${ay}" fill="none" stroke="${stroke}" stroke-width="${found ? 1.5 : 1.1}"${found ? "" : ' stroke-dasharray="3 3"'}/>`;
+    lines += `<circle cx="${ex}" cy="${ey}" r="2.2" fill="${stroke}"/>`;
+    if (found) {
+      for (const [r, o] of [[9, 1], [17, .55], [27, .28], [39, .12]])
+        lines += `<circle cx="${ax}" cy="${ay}" r="${r}" fill="none" stroke="${C.accent}" stroke-opacity="${o}" stroke-width="1.6"/>`;
+      lines += `<circle cx="${ax}" cy="${ay}" r="3.5" fill="${C.accent}"/>`;
+    } else if (kind === "room") {
+      lines += `<rect x="${ax - 5}" y="${ay - 5}" width="10" height="10" transform="rotate(45 ${ax} ${ay})" fill="none" stroke="${C.on}" stroke-width="1.4"/>`;
+    } else {
+      lines += `<rect x="${ax - 4.5}" y="${ay - 4.5}" width="9" height="9" fill="none" stroke="${C.on}" stroke-width="1.4"/>`;
+    }
+  }
+  document.querySelector("svg.lines").innerHTML = lines;
 </script>
 </body>
 </html>

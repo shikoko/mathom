@@ -4,8 +4,8 @@
 //
 //     node docs/images/social-preview.mjs
 //
-// It stops if the fonts didn't load, so the picture never goes out in
-// fallback fonts.
+// It stops if the fonts or the room didn't load, so the picture never goes
+// out in fallback fonts or without its room.
 import { chromium } from "@playwright/test";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -25,6 +25,9 @@ try {
     return fonts.filter(([family, weight]) => !document.fonts.check(`${weight} 16px "${family}"`)).map(([family]) => family);
   }, FONTS);
   if (missing.length) throw new Error(`${missing.join(", ")} didn't load. Run pnpm install first.`);
+  if (!(await page.evaluate(() => document.querySelector("img.room").naturalWidth))) {
+    throw new Error("social-preview-room.webp didn't load.");
+  }
   await page.screenshot({ path: join(here, "social-preview.png") });
   console.log("social-preview.png 1280x640");
 } finally {
