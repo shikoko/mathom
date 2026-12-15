@@ -1,5 +1,5 @@
 //! 3D models of furniture and rooms, made with a phone app and dropped on
-//! the house.
+//! the house: meshes, and Gaussian splats of rooms.
 //!
 //! A model file is first copied in to wait while it's looked at ("staged"),
 //! with the files it uses beside it, like a glTF's buffers or an OBJ's
@@ -7,37 +7,34 @@
 //! the light copy the house draws, which the UI makes. Each time a piece gets
 //! a model it goes in a new folder, so nothing shows an old copy by mistake.
 
-use std::collections::BTreeSet;
 use std::fs;
-use std::io::{BufRead, BufReader};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use rusqlite::{OptionalExtension, Row, params};
 
+use crate::model_files::{
+    MODEL_TYPES, check_id, check_light, extension, folder_size, gltf_uses, light_name, main_file,
+    obj_uses, ply_is_splat,
+};
+use crate::model_types::{ModelFacts, ModelKind, PlaceModel, StagedModel};
 use crate::store::{new_id, now};
-use crate::types::{ModelFacts, PlaceKind, PlaceModel, Point, StagedModel};
+use crate::types::{PlaceKind, Point};
 use crate::{Error, Result, Store};
 
 pub(crate) const MODELS_DIR: &str = "models";
 /// Where models wait while they're looked at, inside the models folder.
-const INCOMING: &str = "incoming";
-const ORIGINAL: &str = "original";
-const LIGHT: &str = "light.glb";
-
-/// The model files MATHOM reads, by extension.
-pub const MODEL_TYPES: &[&str] = &["glb", "gltf", "obj", "usdz", "usd", "usda", "usdc"];
+pub(crate) const INCOMING: &str = "incoming";
+pub(crate) const ORIGINAL: &str = "original";
 
 /// Bigger than this, it's not a model of one piece of furniture.
 const MOST_BYTES: u64 = 2 * 1024 * 1024 * 1024;
-/// The light copy is made small; one bigger than this didn't come from MATHOM.
-const MOST_LIGHT: usize = 64 * 1024 * 1024;
 /// Nothing in a home is bigger than this, in metres.
-const MOST_METRES: f64 = 100.0;
+pub(crate) const MOST_METRES: f64 = 100.0;
 /// Most corners a room model's outline has.
 const MOST_CORNERS: usize = 256;
 
 const COLUMNS: &str = "place_id, file_name, original, light, size, light_size, triangles,
-     light_triangles, width, depth, height, turn, updated_at, outline, ceiling, at_x, at_y";
+     light_triangles, width, depth, height, turn, updated_at, outline, ceiling, at_x, at_y, kind";
 
 impl Store {
     /// Where models are kept.
@@ -71,6 +68,7 @@ impl Store {
         let light: String = row.get(3)?;
         Ok(PlaceModel {
             place_id: row.get(0)?,
+            kind: ModelKind::from_str(&row.get::<_, String>(17)?),
             file_name: row.get(1)?,
             original: self.resolve_string(&original),
             light: self.resolve_string(&light),
@@ -109,7 +107,12 @@ impl Store {
         let kind = extension(&file_name);
         if !MODEL_TYPES.contains(&kind.as_str()) {
             return Err(Error::invalid(format!(
-                "{file_name} isn't a 3D scan. Export the scan as GLB, glTF, OBJ or USDZ."
+                "{file_name} isn't a 3D scan. Export the scan as GLB, glTF, OBJ, USDZ, or a splat as SPZ or PLY."
+            )));
+        }
+        if kind == "ply" && !ply_is_splat(source) {
+            return Err(Error::invalid(format!(
+                "{file_name} isn't a splat. Export the scan as GLB, or as a splat (SPZ or PLY)."
             )));
         }
         let meta = fs::metadata(source)
@@ -230,11 +233,13 @@ impl Store {
         } else {
             (None, None)
         };
-        if light.len() < 12 || &light[..4] != b"glTF" || light.len() > MOST_LIGHT {
+        let kind = facts.kind.unwrap_or_default();
+        if kind == ModelKind::Splat && !room {
             return Err(Error::invalid(
-                "The scan's light copy didn't come out right. Try it again.",
+                "A splat scan goes on a room, or on an item's own page.",
             ));
         }
+        check_light(light, kind)?;
         let sizes = [facts.width, facts.depth, facts.height];
         if sizes
             .iter()
@@ -253,14 +258,14 @@ impl Store {
         fs::create_dir_all(&folder)?;
         let moved = (|| {
             fs::rename(&incoming, folder.join(ORIGINAL))?;
-            fs::write(folder.join(LIGHT), light)?;
+            fs::write(folder.join(light_name(kind)), light)?;
             let at = now();
             let base = format!("{MODELS_DIR}/{place_id}/{version}");
             self.conn.execute(
                 "INSERT INTO place_models (place_id, file_name, original, light, size, light_size,
                      triangles, light_triangles, width, depth, height, turn, created_at, updated_at,
-                     outline, ceiling, at_x, at_y)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 0, ?12, ?12, ?13, ?14, NULL, NULL)
+                     outline, ceiling, at_x, at_y, kind)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 0, ?12, ?12, ?13, ?14, NULL, NULL, ?15)
                  ON CONFLICT (place_id) DO UPDATE SET
                      file_name = excluded.file_name, original = excluded.original,
                      light = excluded.light, size = excluded.size,
@@ -268,12 +273,12 @@ impl Store {
                      light_triangles = excluded.light_triangles, width = excluded.width,
                      depth = excluded.depth, height = excluded.height, turn = 0,
                      updated_at = excluded.updated_at, outline = excluded.outline,
-                     ceiling = excluded.ceiling, at_x = NULL, at_y = NULL",
+                     ceiling = excluded.ceiling, at_x = NULL, at_y = NULL, kind = excluded.kind",
                 params![
                     place_id,
                     file_name,
                     format!("{base}/{ORIGINAL}/{file_name}"),
-                    format!("{base}/{LIGHT}"),
+                    format!("{base}/{}", light_name(kind)),
                     size as i64,
                     light.len() as i64,
                     facts.triangles,
@@ -284,6 +289,7 @@ impl Store {
                     at,
                     outline,
                     ceiling,
+                    kind.as_str(),
                 ],
             )?;
             Ok::<_, Error>(())
@@ -355,171 +361,4 @@ impl Store {
             let _ = fs::remove_dir_all(self.models_dir().join(place_id));
         }
     }
-}
-
-/// A file a model uses, by its path from the model's folder.
-struct Used {
-    path: PathBuf,
-    /// Without it the model can't be read at all.
-    needed: bool,
-}
-
-fn extension(name: &str) -> String {
-    Path::new(name)
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or("")
-        .to_ascii_lowercase()
-}
-
-/// Ids name folders, so only ids MATHOM made are let through.
-fn check_id(id: &str) -> Result<()> {
-    if id.len() == 36 && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
-        Ok(())
-    } else {
-        Err(Error::NotFound("scan"))
-    }
-}
-
-/// A path written inside a model file, if it's one beside it or below; never
-/// one that climbs out of the model's folder or starts somewhere else.
-fn beside(written: &str) -> Option<PathBuf> {
-    let written = percent_decoded(written.trim()).replace('\\', "/");
-    let path = PathBuf::from(&written);
-    let plain = path.components().all(|c| matches!(c, Component::Normal(_)));
-    (plain && !written.is_empty() && !written.contains(':')).then_some(path)
-}
-
-/// `%20` and the like in a glTF's addresses, as the characters they stand for.
-fn percent_decoded(text: &str) -> String {
-    let bytes = text.as_bytes();
-    let hex = |b: u8| (b as char).to_digit(16).map(|d| d as u8);
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%'
-            && i + 2 < bytes.len()
-            && let (Some(hi), Some(lo)) = (hex(bytes[i + 1]), hex(bytes[i + 2]))
-        {
-            out.push(hi * 16 + lo);
-            i += 3;
-        } else {
-            out.push(bytes[i]);
-            i += 1;
-        }
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
-/// A glTF's buffers (needed) and pictures (it can do without).
-fn gltf_uses(source: &Path) -> Result<Vec<Used>> {
-    let text = fs::read(source)?;
-    let json: serde_json::Value = serde_json::from_slice(&text)
-        .map_err(|_| Error::invalid("That glTF file can't be read."))?;
-    let mut out = Vec::new();
-    let mut seen = BTreeSet::new();
-    for (list, needed) in [("buffers", true), ("images", false)] {
-        for entry in json[list].as_array().into_iter().flatten() {
-            let Some(uri) = entry["uri"].as_str() else {
-                continue;
-            };
-            if uri.starts_with("data:") {
-                continue;
-            }
-            if let Some(path) = beside(uri)
-                && seen.insert(path.clone())
-            {
-                out.push(Used { path, needed });
-            }
-        }
-    }
-    Ok(out)
-}
-
-/// An OBJ's material files and the pictures they use. Without them it's
-/// still a shape, only grey.
-fn obj_uses(source: &Path) -> Vec<Used> {
-    let beside_obj = source.parent().unwrap_or(Path::new(""));
-    let mut seen = BTreeSet::new();
-    let mut out = Vec::new();
-    let mut add = |path: PathBuf, out: &mut Vec<Used>| {
-        if seen.insert(path.clone()) {
-            out.push(Used {
-                path,
-                needed: false,
-            });
-        }
-    };
-    let Ok(file) = fs::File::open(source) else {
-        return out;
-    };
-    let mut materials = Vec::new();
-    for line in BufReader::new(file).split(b'\n').map_while(|l| l.ok()) {
-        let Some(rest) = line.strip_prefix(b"mtllib") else {
-            continue;
-        };
-        let rest = String::from_utf8_lossy(rest);
-        let rest = rest.trim();
-        // Usually one name, which may have spaces in it; a line can list several.
-        let names: Vec<&str> = if rest.matches(".mtl").count() <= 1 {
-            vec![rest]
-        } else {
-            rest.split_whitespace().collect()
-        };
-        for name in names {
-            if let Some(path) = beside(name) {
-                materials.push(path.clone());
-                add(path, &mut out);
-            }
-        }
-    }
-    for material in materials {
-        let Ok(text) = fs::read(beside_obj.join(&material)) else {
-            continue;
-        };
-        let folder = material.parent().map(Path::to_path_buf).unwrap_or_default();
-        for line in String::from_utf8_lossy(&text).lines() {
-            let line = line.trim();
-            let keyword = line
-                .split_whitespace()
-                .next()
-                .unwrap_or("")
-                .to_ascii_lowercase();
-            if !(keyword.starts_with("map_")
-                || matches!(keyword.as_str(), "bump" | "disp" | "decal" | "norm"))
-            {
-                continue;
-            }
-            // The picture comes last, after any options.
-            let Some(name) = line.split_whitespace().last() else {
-                continue;
-            };
-            if let Some(path) = beside(name) {
-                add(folder.join(path), &mut out);
-            }
-        }
-    }
-    out
-}
-
-/// The model file in a staged folder (the rest are files it uses).
-fn main_file(dir: &Path) -> Option<String> {
-    fs::read_dir(dir).ok()?.flatten().find_map(|entry| {
-        let name = entry.file_name().into_string().ok()?;
-        (entry.path().is_file() && MODEL_TYPES.contains(&extension(&name).as_str())).then_some(name)
-    })
-}
-
-fn folder_size(dir: &Path) -> Result<u64> {
-    let mut size = 0;
-    for entry in fs::read_dir(dir)? {
-        let entry = entry?;
-        let meta = entry.metadata()?;
-        size += if meta.is_dir() {
-            folder_size(&entry.path())?
-        } else {
-            meta.len()
-        };
-    }
-    Ok(size)
 }

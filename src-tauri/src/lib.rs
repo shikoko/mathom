@@ -40,6 +40,7 @@ pub fn run() {
             }
             store.stop_unfinished_scans()?;
             store.clear_staged_models()?;
+            store.sweep_item_models();
             std::fs::create_dir_all(store.models_dir())?;
             // Photos are shown straight from the library folder, scans from
             // the inbox's, and furniture's 3D models from theirs.
@@ -75,6 +76,9 @@ pub fn run() {
             commands::turn_model,
             commands::place_model,
             commands::remove_model,
+            commands::item_model,
+            commands::keep_item_model,
+            commands::remove_item_model,
             commands::set_place_color,
             commands::delete_place,
             commands::items,

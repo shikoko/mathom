@@ -4,13 +4,32 @@
 
 import type { Point } from "../api";
 
-/** The model files MATHOM reads, by extension (MODEL_TYPES in the core). */
-export const MODEL_TYPES = ["glb", "gltf", "obj", "usdz", "usd", "usda", "usdc"] as const;
+/** The model files MATHOM reads, by extension (MODEL_TYPES in the core): meshes, then splats. */
+export const MODEL_TYPES = ["glb", "gltf", "obj", "usdz", "usd", "usda", "usdc", "spz", "ply"] as const;
+/** Gaussian splats (Scaniverse, Polycam and the like): soft coloured dots, not triangles. */
+export const SPLAT_TYPES = ["spz", "ply"] as const;
 
 export const extensionOf = (path: string) => (path.split(/[\\/]/).pop() ?? "").split(".").pop()?.toLowerCase() ?? "";
 
 /** Whether a file is a model, by its name. */
 export const isModelFile = (path: string) => (MODEL_TYPES as readonly string[]).includes(extensionOf(path));
+
+/**
+ * The ways a model can be stood up, tried in turn when it comes in lying
+ * down: turns about x, y and z (radians, in that order), and the axis of the
+ * file that's up then, with its sign (1 for +y, 2 for +z, -1 for -x...).
+ */
+export const UPRIGHT: { turn: [number, number, number]; up: number }[] = [
+  { turn: [0, 0, 0], up: 2 },
+  { turn: [-Math.PI / 2, 0, 0], up: 3 },
+  { turn: [Math.PI / 2, 0, 0], up: -3 },
+  { turn: [0, 0, Math.PI / 2], up: 1 },
+  { turn: [0, 0, -Math.PI / 2], up: -1 },
+  { turn: [Math.PI, 0, 0], up: -2 },
+];
+
+/** Whether a model file is a Gaussian splat, by its name. */
+export const isSplatFile = (path: string) => (SPLAT_TYPES as readonly string[]).includes(extensionOf(path));
 
 export const fileNameOf = (path: string) => path.split(/[\\/]/).pop() ?? path;
 
@@ -171,6 +190,9 @@ export function bytes(n: number): string {
   if (n < 1e9) return `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)} MB`;
   return `${(n / 1e9).toFixed(1)} GB`;
 }
+
+/** What a model is made of, counted: "184k triangles", or a splat's "995k splats". */
+export const parts = (n: number, kind: "mesh" | "splat" = "mesh") => `${triangles(n)} ${kind === "splat" ? "splats" : "triangles"}`;
 
 /** A count of triangles: "184k". */
 export function triangles(n: number): string {

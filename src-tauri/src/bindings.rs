@@ -34,6 +34,7 @@ fn export(cfg: &Config) -> Result<(), ExportError> {
     scan::Started::export_all(cfg)?;
     // 3D models.
     PlaceModel::export_all(cfg)?;
+    ItemModel::export_all(cfg)?;
     StagedModel::export_all(cfg)?;
     ModelFacts::export_all(cfg)?;
     // The vault.

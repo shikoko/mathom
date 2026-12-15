@@ -12,7 +12,7 @@ import { MTLLoader } from "three/examples/jsm/loaders/MTLLoader.js";
 import { OBJLoader } from "three/examples/jsm/loaders/OBJLoader.js";
 import { USDLoader } from "three/examples/jsm/loaders/USDLoader.js";
 import type { ModelFacts, Point } from "../api";
-import { extensionOf, lieOf, metresPerUnit } from "./files";
+import { extensionOf, lieOf, metresPerUnit, UPRIGHT as UPRIGHTS } from "./files";
 import { floorAndCeiling, outlineOf, pieceNameOf, type FoundPiece } from "./room";
 
 export type { FoundPiece };
@@ -24,15 +24,7 @@ const ROOM_TRIANGLES = 40000;
 const ROOM_PICTURE = 2048;
 
 /** The ways a model can be stood up, tried in turn when it comes in lying down. */
-const UPRIGHT = [
-  new THREE.Euler(0, 0, 0),
-  new THREE.Euler(-Math.PI / 2, 0, 0),
-  new THREE.Euler(Math.PI / 2, 0, 0),
-  new THREE.Euler(0, 0, Math.PI / 2),
-  new THREE.Euler(0, 0, -Math.PI / 2),
-  new THREE.Euler(Math.PI, 0, 0),
-];
-export const UPRIGHTS = UPRIGHT.length;
+const UPRIGHT = UPRIGHTS.map((u) => new THREE.Euler(...u.turn));
 
 /** One piece of a model with one look: its shape, and its picture or colours. */
 interface Part {

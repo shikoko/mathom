@@ -5,8 +5,8 @@ use std::path::PathBuf;
 
 use chrono::{Local, NaiveDate};
 use mathom_core::{
-    AttachmentKind, Error, HomeStats, Item, ItemFilter, ItemInput, ItemSummary, ModelFacts,
-    NewPlace, Overview, Place, PlaceChanges, PlaceEdit, PlaceModel, PlanInput, Point,
+    AttachmentKind, Error, HomeStats, Item, ItemFilter, ItemInput, ItemModel, ItemSummary,
+    ModelFacts, NewPlace, Overview, Place, PlaceChanges, PlaceEdit, PlaceModel, PlanInput, Point,
     SearchResults, StagedModel, Store,
 };
 use tauri::ipc::{InvokeBody, Request};
@@ -114,10 +114,13 @@ pub async fn discard_staged_model(state: State<'_, AppState>, id: String) -> Res
     with(&state, |s| s.discard_staged_model(&id))
 }
 
-/// Keeps a staged model as a piece's. The light copy the UI made comes as the
-/// request's body, the rest in its headers, so megabytes aren't sent as JSON.
-#[tauri::command]
-pub async fn keep_model(state: State<'_, AppState>, request: Request<'_>) -> Result<PlaceModel> {
+/// A light copy the UI made, which comes as the request's body, with the
+/// staged model's id, what it's for (the `target` header) and its facts in
+/// the headers, so megabytes aren't sent as JSON.
+fn light_copy<'a>(
+    request: &'a Request<'_>,
+    target: &str,
+) -> Result<(&'a [u8], &'a str, &'a str, ModelFacts)> {
     let InvokeBody::Raw(light) = request.body() else {
         return Err(Error::Invalid(
             "The scan's light copy didn't arrive.".into(),
@@ -130,11 +133,37 @@ pub async fn keep_model(state: State<'_, AppState>, request: Request<'_>) -> Res
             .and_then(|v| v.to_str().ok())
             .ok_or_else(|| Error::Invalid("The scan didn't arrive whole. Try it again.".into()))
     };
-    let staged = header("x-staged")?;
-    let place = header("x-place")?;
     let facts: ModelFacts = serde_json::from_str(header("x-facts")?)
         .map_err(|_| Error::Invalid("The scan didn't arrive whole. Try it again.".into()))?;
+    Ok((light, header("x-staged")?, header(target)?, facts))
+}
+
+/// Keeps a staged model as a piece's or a room's.
+#[tauri::command]
+pub async fn keep_model(state: State<'_, AppState>, request: Request<'_>) -> Result<PlaceModel> {
+    let (light, staged, place, facts) = light_copy(&request, "x-place")?;
     with(&state, |s| s.keep_model(staged, place, light, facts))
+}
+
+/// An item's own 3D model, if it has one.
+#[tauri::command]
+pub async fn item_model(state: State<'_, AppState>, item_id: String) -> Result<Option<ItemModel>> {
+    with(&state, |s| s.item_model(&item_id))
+}
+
+/// Keeps a staged model as an item's.
+#[tauri::command]
+pub async fn keep_item_model(
+    state: State<'_, AppState>,
+    request: Request<'_>,
+) -> Result<ItemModel> {
+    let (light, staged, item, facts) = light_copy(&request, "x-item")?;
+    with(&state, |s| s.keep_item_model(staged, item, light, facts))
+}
+
+#[tauri::command]
+pub async fn remove_item_model(state: State<'_, AppState>, item_id: String) -> Result<()> {
+    with(&state, |s| s.remove_item_model(&item_id))
 }
 
 #[tauri::command]
@@ -183,7 +212,10 @@ pub async fn update_item(state: State<'_, AppState>, id: String, input: ItemInpu
 
 #[tauri::command]
 pub async fn delete_item(state: State<'_, AppState>, id: String) -> Result<()> {
-    with(&state, |s| s.delete_item(&id))
+    // Its 3D model goes with it.
+    with(&state, |s| {
+        s.delete_item(&id).inspect(|_| s.sweep_item_models())
+    })
 }
 
 /// Copies files the user picked into the library. Returns the updated item.

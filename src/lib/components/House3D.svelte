@@ -1,18 +1,19 @@
 <!-- Home's house in 3D. From afar it's the plan, flat, with the rooms' names
      out on the rails like the SVG house; tap a room and it opens up as a set,
      seen from the front with the wall on your side gone (house3d/stage.ts).
-     three.js is loaded with it, only when Home shows the house. -->
+     A room with a splat scan shows as scanned, and Look around steps inside
+     it: drag to look, tap a name to turn to it. three.js is loaded with it,
+     only when Home shows the house. -->
 <script lang="ts">
   import { onMount, untrack } from "svelte";
   import { cubicInOut } from "svelte/easing";
   import { Tween } from "svelte/motion";
-  import { api } from "../api";
   import { app } from "../app.svelte";
   import { layoutRails, railLine, type RailSpot } from "../callouts";
   import "./callouts.css";
   import type { Anchor3D, HouseStage, Level3D, Overlay3D, Preview3D, RoomPreview3D, Theme } from "../house3d/stage";
-  import { isModelFile } from "../models/files";
   import type { ModelTarget } from "../models/models.svelte";
+  import HouseDropTag from "./HouseDropTag.svelte";
   import Icon from "./Icon.svelte";
   import { TILT_RANGE } from "../plan";
   import { theme } from "../theme.svelte";
@@ -91,6 +92,9 @@
   let settled = $state(true);
   /** The house is being turned by hand. */
   let turning = $state(false);
+  /** The room on show has a splat scan, and the camera's inside it. */
+  let scan = $state(false);
+  let inside = $state(false);
   let hot = $state<string | null>(null);
   let hotPart = $state<string | null>(null);
   /** The piece under the pointer in the set. */
@@ -206,6 +210,8 @@
           anchors = frame.anchors;
           settled = frame.settled;
           turning = frame.turning;
+          scan = frame.scan;
+          inside = frame.inside;
         };
         made.onmodelfail = (id) => onmodelfail?.(id);
         canvas.addEventListener("webglcontextlost", onfail);
@@ -290,11 +296,27 @@
       return;
     }
     const piece = focus ? stage.pickPiece(...at(e)) : null;
+    if (piece && inside) stage.faceInside(piece);
     if (piece) return onselect?.(piece === selected ? null : piece);
     const id = stage.pick(...at(e));
     if (id && id === focus) return onselect?.(null);
     if (id) onpick(id);
-    else if (focus) onclear();
+    // Inside a scan, all round is the room.
+    else if (focus && !inside) onclear();
+  }
+
+  const label = "Your home. Tap a room to look inside; drag to turn it.";
+  /** Escape steps out of a scan first. */
+  function stepOut(e: KeyboardEvent) {
+    if (e.key === "Escape" && inside) (e.stopPropagation(), stage?.setInside(false));
+  }
+
+  /** Inside a scan, a name tapped turns the eye to it (and picks a piece) instead of going on. */
+  function lookAt(e: MouseEvent, c: Call) {
+    if (!inside) return;
+    e.preventDefault();
+    stage?.faceInside(c.key);
+    if (c.kind === "piece") onselect?.(c.key);
   }
 
   // "+ Scan" by a piece: the one picked, or one whose name is pointed at
@@ -312,75 +334,14 @@
     return a?.seen && chipFor && list.some((c) => c.key === chipFor) ? { id: chipFor, x: a.x, y: a.y } : null;
   });
 
-  // Model files dragged over the house: what they'd land on.
+  // Model files dragged over the house: what they'd land on (HouseDropTag).
   let dragging = $state(false);
-  let dropAt = $state<{ x: number; y: number } | null>(null);
   let target = $state.raw<ModelTarget | { kind: "panel" } | null>(null);
   const dropOn = $derived(dragging && target?.kind === "piece" ? target.id : null);
   const dropRoom = $derived(dragging && target?.kind === "room" ? target.room : null);
 
-  function targetAt(p: { x: number; y: number }): ModelTarget | { kind: "panel" } | null {
-    if (!stage || !canvas) return null;
-    if (document.elementFromPoint(p.x, p.y)?.closest("[data-model-drop]")) return { kind: "panel" };
-    const r = canvas.getBoundingClientRect();
-    const [x, y] = [p.x - r.left, p.y - r.top];
-    if (x < 0 || y < 0 || x > r.width || y > r.height) return null;
-    const piece = focus ? stage.pickPiece(x, y) : null;
-    if (piece) return { kind: "piece", id: piece };
-    const floor = stage.floorAt(x, y);
-    // Off the rooms, from afar: a new room.
-    if (!floor) return focus ? null : { kind: "new-room", level: current };
-    return focus ? { kind: "floor", room: floor.room, at: floor.at } : { kind: "room", room: floor.room };
-  }
-
-  function dragTo(p: { x: number; y: number }) {
-    target = targetAt(p);
-    const r = canvas?.getBoundingClientRect();
-    dropAt = r ? { x: p.x - r.left, y: p.y - r.top } : null;
-    ondragpanel?.(target?.kind === "panel");
-  }
-
-  onMount(() =>
-    api.onFileDrop({
-      over: (paths, p) => {
-        // In the app the files are known as they come; in a browser only once dropped.
-        if (paths.length && !paths.some(isModelFile)) return;
-        dragging = true;
-        dragTo(p);
-      },
-      move: (p) => dragging && dragTo(p),
-      leave: () => {
-        dragging = false;
-        target = null;
-        ondragpanel?.(false);
-      },
-      drop: (paths, p) => {
-        if (!dragging) return;
-        dragging = false;
-        ondragpanel?.(false);
-        const files = paths.filter(isModelFile);
-        const on = targetAt(p);
-        target = null;
-        if (files.length) ondropmodel?.(files, on);
-      },
-    }),
-  );
-
   const nameOf = (id: string) => level?.pins.find((p) => p.id === id)?.name ?? "";
   const roomName = (id: string) => level?.rooms.find((r) => r.id === id)?.name ?? "";
-  const dropLabel = $derived(
-    !target
-      ? "Drop it on a room"
-      : target.kind === "piece"
-        ? `Scan of ${nameOf(target.id)}`
-        : target.kind === "floor"
-          ? "A new piece here"
-          : target.kind === "room"
-            ? `Into ${roomName(target.room)}`
-            : target.kind === "new-room"
-              ? "A new room"
-              : "",
-  );
 </script>
 
 {#snippet mark(kind: Call["kind"])}
@@ -391,11 +352,13 @@
   </span>
 {/snippet}
 
+<svelte:window onkeydowncapture={stepOut} />
+
 <div class="house3d" bind:this={host} bind:clientWidth={width} bind:clientHeight={height}>
   <canvas
     bind:this={canvas}
     class:pointing={!!hot || !!overPiece}
-    aria-label={focus ? "The room as a set. Drag to see it from another side." : "Your home. Tap a room to look inside; drag to turn it."}
+    aria-label={inside ? "Inside the room, as scanned. Drag to look around." : focus ? "The room as a set. Drag to see it from another side." : label}
     onpointerdown={down}
     onpointermove={move}
     onpointerup={up}
@@ -468,6 +431,7 @@
           class:hot={hotPart === c.key}
           class:shown={visible}
           href={hrefs[c.key]}
+          onclick={(e) => lookAt(e, c)}
           style:left="{c.x + c.side * RAIL_GAP}px"
           style:top="{c.y}px"
           style:max-width="{railMost - RAIL_EDGE - RAIL_GAP}px"
@@ -490,6 +454,7 @@
           aria-hidden={!visible}
           onpointerenter={() => ((hotPart = c.key), c.kind === "piece" && nameOver(c.key))}
           onpointerleave={() => ((hotPart = null), c.kind === "piece" && nameOver(null))}
+          onclick={(e) => lookAt(e, c)}
           >{@render mark(c.kind)}<span class="label">{c.name}</span></span
         >
       {/if}
@@ -516,8 +481,12 @@
     >
   {/if}
 
-  {#if dragging && dropAt && target?.kind !== "panel"}
-    <span class="drop-tag mono" class:none={!target} style:left="{dropAt.x}px" style:top="{dropAt.y}px">{dropLabel}</span>
+  <HouseDropTag {stage} {canvas} {level} {current} {focus} bind:dragging bind:target {ondropmodel} {ondragpanel} />
+
+  {#if focus && scan && !aside}
+    <button class="btn scan-bar" class:primary={!inside} onclick={() => stage?.setInside(!inside)}
+      >{#if inside}<Icon name="back" size={14} stroke={2} />Back to the set{:else}Look around{/if}</button
+    >
   {/if}
 
   {#if !focus && app.orbited}
@@ -606,31 +575,18 @@
     }
   }
 
-  /* What a model file being dragged would land on. */
-  .drop-tag {
-    position: absolute;
-    z-index: 2;
-    padding: 3px 8px;
-    border-radius: var(--radius-s);
-    background: var(--accent);
-    color: var(--accent-ink);
-    font-size: 11px;
-    letter-spacing: var(--caps);
-    text-transform: uppercase;
-    white-space: nowrap;
-    pointer-events: none;
-    transform: translate(14px, 14px);
-  }
-
-  .drop-tag.none {
-    background: var(--surface-3);
-    color: var(--muted);
-  }
-
   @media (prefers-reduced-motion: reduce) {
     .model-chip {
       animation: none;
     }
+  }
+
+  /* Into a room's scan and back out. */
+  .scan-bar {
+    position: absolute;
+    right: 12px;
+    bottom: 12px;
+    z-index: 2;
   }
 
   .reset {

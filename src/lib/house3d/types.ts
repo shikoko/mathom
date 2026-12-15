@@ -41,11 +41,14 @@ export interface RoomModel3D {
   ceiling: number;
   /** Its walls, in its own metres round its middle. */
   outline: Point[];
+  /** A Gaussian splat scan (light.spz), drawn by Spark, rather than a mesh. */
+  splat?: boolean;
 }
 
 /** A room's model shown before it's kept, lined up with the room. */
 export interface RoomPreview3D extends Omit<RoomModel3D, "url"> {
-  glb: ArrayBuffer;
+  /** Its light copy: a GLB, or an SPZ for a splat. */
+  light: ArrayBuffer;
   /** It's been kept: when it goes, it stays until the room's own model takes over. */
   kept: boolean;
 }
@@ -97,4 +100,8 @@ export interface Frame3D {
   open: boolean;
   /** The house is being turned by hand, from afar: names stay put and their lines follow. */
   turning: boolean;
+  /** The room on show has a splat scan, loaded, to look around inside. */
+  scan: boolean;
+  /** Inside the room on show's scan. */
+  inside: boolean;
 }

@@ -47,8 +47,9 @@ Scan a room with your phone and it shows in MATHOM as it really is. The
 house opens the room as a set, with the scan in place of the drawn room and
 its furniture lighting up by name; **Look around** steps inside, where you
 drag to look and tap a name to turn to it. Things you scan turn round on their
-own page. This is being built now: what you see here is a mockup in the
-app's preview.
+own page. It's in the betas now: export the scan from the phone app as a
+splat (SPZ or PLY). The GIF is the mockup it was built from, in the app's
+preview.
 
 <p align="center">
   <img src="docs/images/splat-room.gif" width="800" alt="MATHOM's home screen. Tapping the Bedroom on the house opens it as a scanned room, real down to the books on its shelves, with names like Desk and Bed pointing into it. Look around goes inside at eye height and turns round the room, past an armchair, a bed and the window, then Back to the set steps out again.">
@@ -317,9 +318,6 @@ laid out.
   scans and the dates that matter.
 - **Renewals and reminders:** insurance, passports, subscriptions and
   warranties, with a reminder before each one runs out.
-- **Rooms and things as you scanned them:** phone scans, as Gaussian splats,
-  of a room to look round inside, and of the things on their own pages (see
-  [Where it's heading](#where-its-heading)).
 - **Backup and sync:** encrypted, to a folder you choose or a service like
   Google Drive, so the library can be on more than one computer.
 - **Releases:** the first stable release, and installers signed for Windows

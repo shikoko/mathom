@@ -3,6 +3,9 @@
   import { app } from "../app.svelte";
   import House from "../components/House.svelte";
   import Icon from "../components/Icon.svelte";
+  import ItemPhotos from "../components/ItemPhotos.svelte";
+  import ItemScanView from "../models/ItemScan.svelte";
+  import { ItemScan } from "../models/itemModel.svelte";
   import { countdown, daysUntil, fileSize, money, shortDate, warranty } from "../format";
   import { drawn } from "../motion";
   import { furnitureOf, itemMap, layoutPins, layoutRooms, layoutZones } from "../plan";
@@ -87,9 +90,20 @@
     return () => clearTimeout(timer);
   });
 
-  /** What the big panel shows: the map, or the photos (always, with no map to show). */
-  let stage = $state<"map" | "photos">("map");
-  const showing = $derived(hasMap ? stage : "photos");
+  /** The item's 3D scan (the vault keeps none). */
+  const scan = $derived(new ItemScan(id));
+  $effect(() => {
+    const s = scan;
+    if (!vault) void s.load();
+    return () => s.cancel();
+  });
+  const hasScan = $derived(!vault && !!(scan.kept || scan.incoming || scan.step !== "idle" || scan.error));
+
+  /** What the big panel can show, and shows: the one picked, or the first there is. */
+  type View = "scan" | "map" | "photos";
+  let stage = $state<View | null>(null);
+  const views = $derived(([hasScan && "scan", hasMap && "map", !!item?.photos.length && "photos"] as const).filter((v): v is View => !!v));
+  const showing = $derived(stage && views.includes(stage) ? stage : (views[0] ?? null));
 
   function step(by: number) {
     const count = item?.photos.length ?? 0;
@@ -103,8 +117,8 @@
     if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
       event.preventDefault();
       step(event.key === "ArrowLeft" ? -1 : 1);
-    } else if (event.key === "Escape" && hasMap) {
-      stage = "map";
+    } else if (event.key === "Escape" && views.length > 1) {
+      stage = views[0];
     }
   }
 
@@ -166,7 +180,7 @@
     try {
       item = await source.removeAttachment(attachment.id);
       photoIndex = Math.max(0, Math.min(photoIndex, item.photos.length - 1));
-      if (!item.photos.length) stage = "map";
+      if (!item.photos.length) stage = null;
       app.changed();
     } catch (error) {
       app.fail(error);
@@ -246,7 +260,7 @@
             <button class="btn" onclick={() => (confirming = null)}>Keep it here</button>
             <button class="btn" onclick={move} disabled={busy}>Take it out</button>
           {:else}
-            <span>Move {item.name} into the vault? It's encrypted and leaves Home, Items and search.</span>
+            <span>Move {item.name} into the vault? It's encrypted and leaves Home, Items and search.{scan.kept ? " Its 3D scan is deleted: the vault keeps none." : ""}</span>
             <button class="btn" onclick={() => (confirming = null)}>Keep it here</button>
             <button class="btn primary" onclick={move}><Icon name="lock" size={15} stroke={2} />Move to vault</button>
           {/if}
@@ -295,10 +309,12 @@
       </div>
     </header>
 
-    <section class="banner" class:alone={!hasMap && !item.photos.length} aria-label="Where it is">
-      {#if hasMap || item.photos.length}
+    <section class="banner" class:alone={!showing} aria-label="Where it is">
+      {#if showing}
         <div class="stage">
-          {#if showing === "map"}
+          {#if showing === "scan"}
+            <ItemScanView {scan} name={item.name} />
+          {:else if showing === "map"}
             <div class="map">
               <House
                 {rooms}
@@ -311,46 +327,36 @@
                 locate={zoomed ? spot : null}
               />
             </div>
-          {:else if photo}
-            <div class="photo">
-              <img src={api.fileUrl(photo.path)} alt={item.name} />
-              {#if item.photos.length > 1}
-                <button class="turn back" aria-label="Previous photo" title="Previous photo" onclick={() => step(-1)}>
-                  <Icon name="chevron" size={20} stroke={2} />
-                </button>
-                <button class="turn" aria-label="Next photo" title="Next photo" onclick={() => step(1)}>
-                  <Icon name="chevron" size={20} stroke={2} />
-                </button>
-              {/if}
-              <div class="strip">
-                {#each item.photos as p, i (p.id)}
-                  <button class="thumb" aria-label="Show photo {i + 1}" aria-pressed={p === photo} onclick={() => (photoIndex = i)}>
-                    <img src={api.fileUrl(p.path)} alt="" />
-                  </button>
-                {/each}
-                <button class="thumb add" aria-label="Add photos" title="Add photos" onclick={() => attach("photo")} disabled={busy}>
-                  <Icon name="plus" size={16} stroke={2} />
-                </button>
-                <button class="thumb add drop" aria-label="Remove this photo" title="Remove this photo" onclick={() => remove(photo)}>
-                  <Icon name="trash" size={15} />
-                </button>
-              </div>
-            </div>
+          {:else}
+            <ItemPhotos
+              photos={item.photos}
+              name={item.name}
+              bind:index={photoIndex}
+              {busy}
+              onstep={step}
+              onadd={() => attach("photo")}
+              onremove={remove}
+            />
           {/if}
 
           <!-- A sight around the panel, and what it's showing. -->
           <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
           <div class="hud mono">
-            {#if showing === "map"}
+            {#if showing === "scan"}
+              <span>Scan</span><span class="on">{scan.incoming ? "Not kept yet" : "Drag to turn"}</span>
+            {:else if showing === "map"}
               <span>Locating</span><span class="on">{crumbs.at(-1)?.name}</span>
             {:else}
               <span>Photo</span><span class="on">{item.photos.indexOf(photo!) + 1} / {item.photos.length}</span>
             {/if}
           </div>
-          {#if hasMap && item.photos.length}
+          {#if views.length > 1}
             <div class="views mono" role="group" aria-label="Show">
-              <button aria-pressed={showing === "map"} onclick={() => (stage = "map")}>Map</button>
-              <button aria-pressed={showing === "photos"} onclick={() => (stage = "photos")}>Photos {item.photos.length}</button>
+              {#each views as view (view)}
+                <button aria-pressed={showing === view} onclick={() => (stage = view)}
+                  >{view === "scan" ? "Scan" : view === "map" ? "Map" : `Photos ${item.photos.length}`}</button
+                >
+              {/each}
             </div>
           {/if}
         </div>
@@ -372,6 +378,9 @@
         {/if}
         {#if item.roomId && !vault}
           <button class="link" onclick={showInHouse}>Show in house</button>
+        {/if}
+        {#if !vault && !hasScan}
+          <button class="link" onclick={() => ((stage = "scan"), scan.choose())}>Add a 3D scan</button>
         {/if}
       </div>
     </section>
@@ -686,112 +695,6 @@
   .views button[aria-pressed="true"] {
     background: var(--surface-4);
     color: var(--text-strong);
-  }
-
-  /* The photos, on the same panel as the map. */
-  .photo {
-    position: absolute;
-    inset: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 52px 56px 76px;
-  }
-
-  .photo > img {
-    max-width: 100%;
-    max-height: 100%;
-    object-fit: contain;
-    border-radius: var(--radius-s);
-  }
-
-  .turn {
-    position: absolute;
-    top: 50%;
-    right: 12px;
-    display: flex;
-    padding: 10px;
-    border: 0;
-    border-radius: var(--radius);
-    background: color-mix(in srgb, var(--surface-2) 85%, transparent);
-    color: var(--text);
-    translate: 0 -50%;
-    opacity: 0;
-    transition: opacity 0.15s ease;
-  }
-
-  .turn.back {
-    right: auto;
-    left: 12px;
-    rotate: 180deg;
-  }
-
-  .photo:hover .turn,
-  .turn:focus-visible {
-    opacity: 1;
-  }
-
-  .turn:hover {
-    background: var(--surface-4);
-  }
-
-  .strip {
-    position: absolute;
-    left: 50%;
-    bottom: 18px;
-    display: flex;
-    gap: 6px;
-    max-width: calc(100% - 96px);
-    overflow-x: auto;
-    translate: -50% 0;
-  }
-
-  .thumb {
-    position: relative;
-    flex: none;
-    width: 40px;
-    height: 40px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 0;
-    overflow: hidden;
-    border: 0;
-    border-radius: var(--radius-s);
-    background: var(--surface-2);
-    color: var(--faint);
-  }
-
-  .thumb img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    opacity: 0.55;
-  }
-
-  .thumb[aria-pressed="true"] img,
-  .thumb:hover img {
-    opacity: 1;
-  }
-
-  .thumb[aria-pressed="true"]::after {
-    content: "";
-    position: absolute;
-    left: 8px;
-    right: 8px;
-    bottom: 4px;
-    height: 2px;
-    border-radius: 1px;
-    background: var(--accent);
-  }
-
-  .thumb.drop {
-    margin-left: 8px;
-  }
-
-  .thumb.add:hover:not(:disabled) {
-    background: var(--surface-4);
-    color: var(--text);
   }
 
   .trail {
