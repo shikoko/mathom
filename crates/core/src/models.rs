@@ -1,5 +1,6 @@
 //! 3D models of furniture and rooms, made with a phone app and dropped on
-//! the house: meshes, and Gaussian splats of rooms.
+//! the house: meshes, and Gaussian splats of rooms. A room keeps one of each:
+//! a mesh for its shape and a splat for its look.
 //!
 //! A model file is first copied in to wait while it's looked at ("staged"),
 //! with the files it uses beside it, like a glTF's buffers or an OBJ's
@@ -42,22 +43,22 @@ impl Store {
         self.data_dir().join(MODELS_DIR)
     }
 
-    /// Every piece's model.
+    /// Every piece's model, and each room's two.
     pub fn models(&self) -> Result<Vec<PlaceModel>> {
         let mut stmt = self.conn.prepare(&format!(
-            "SELECT {COLUMNS} FROM place_models ORDER BY place_id"
+            "SELECT {COLUMNS} FROM place_models ORDER BY place_id, kind"
         ))?;
         let rows = stmt.query_map([], |row| self.model_row(row))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// One piece's model, if it has one.
-    pub fn place_model(&self, place_id: &str) -> Result<Option<PlaceModel>> {
+    /// A place's model of a kind, if it has one.
+    pub fn place_model(&self, place_id: &str, kind: ModelKind) -> Result<Option<PlaceModel>> {
         Ok(self
             .conn
             .query_row(
-                &format!("SELECT {COLUMNS} FROM place_models WHERE place_id = ?1"),
-                [place_id],
+                &format!("SELECT {COLUMNS} FROM place_models WHERE place_id = ?1 AND kind = ?2"),
+                params![place_id, kind.as_str()],
                 |row| self.model_row(row),
             )
             .optional()?)
@@ -190,8 +191,9 @@ impl Store {
     }
 
     /// Keeps a staged model as a piece's or a room's, with the light copy the
-    /// house draws. A model it had before goes; a room's new model waits to be
-    /// put on the plan ([`Store::set_model_place`]).
+    /// house draws. A model of the same kind it had before goes (a room's
+    /// other kind stays); a room's new model waits to be put on the plan
+    /// ([`Store::set_model_place`]).
     pub fn keep_model(
         &mut self,
         staged: &str,
@@ -266,14 +268,14 @@ impl Store {
                      triangles, light_triangles, width, depth, height, turn, created_at, updated_at,
                      outline, ceiling, at_x, at_y, kind)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 0, ?12, ?12, ?13, ?14, NULL, NULL, ?15)
-                 ON CONFLICT (place_id) DO UPDATE SET
+                 ON CONFLICT (place_id, kind) DO UPDATE SET
                      file_name = excluded.file_name, original = excluded.original,
                      light = excluded.light, size = excluded.size,
                      light_size = excluded.light_size, triangles = excluded.triangles,
                      light_triangles = excluded.light_triangles, width = excluded.width,
                      depth = excluded.depth, height = excluded.height, turn = 0,
                      updated_at = excluded.updated_at, outline = excluded.outline,
-                     ceiling = excluded.ceiling, at_x = NULL, at_y = NULL, kind = excluded.kind",
+                     ceiling = excluded.ceiling, at_x = NULL, at_y = NULL",
                 params![
                     place_id,
                     file_name,
@@ -298,15 +300,10 @@ impl Store {
             let _ = fs::remove_dir_all(&folder);
             return Err(error);
         }
-        // The model it had before.
-        if let Ok(entries) = fs::read_dir(self.models_dir().join(place_id)) {
-            for entry in entries.flatten() {
-                if entry.file_name() != version.as_str() {
-                    let _ = fs::remove_dir_all(entry.path());
-                }
-            }
-        }
-        self.place_model(place_id)?.ok_or(Error::NotFound("scan"))
+        // The model of this kind it had before.
+        self.sweep_model_files(place_id)?;
+        self.place_model(place_id, kind)?
+            .ok_or(Error::NotFound("scan"))
     }
 
     /// Turns a piece's model where it stands (radians).
@@ -315,18 +312,25 @@ impl Store {
             return Err(Error::invalid("That isn't a turn."));
         }
         let changed = self.conn.execute(
-            "UPDATE place_models SET turn = ?2, updated_at = ?3 WHERE place_id = ?1",
+            "UPDATE place_models SET turn = ?2, updated_at = ?3 WHERE place_id = ?1 AND kind = 'mesh'",
             params![place_id, turn.rem_euclid(std::f64::consts::TAU), now()],
         )?;
         if changed == 0 {
             return Err(Error::NotFound("scan"));
         }
-        self.place_model(place_id)?.ok_or(Error::NotFound("scan"))
+        self.place_model(place_id, ModelKind::Mesh)?
+            .ok_or(Error::NotFound("scan"))
     }
 
-    /// Puts a room's model on the plan: its middle at `at` (plan units),
-    /// turned `turn` (radians).
-    pub fn set_model_place(&mut self, place_id: &str, at: Point, turn: f64) -> Result<PlaceModel> {
+    /// Puts a room's model of a kind on the plan: its middle at `at` (plan
+    /// units), turned `turn` (radians).
+    pub fn set_model_place(
+        &mut self,
+        place_id: &str,
+        kind: ModelKind,
+        at: Point,
+        turn: f64,
+    ) -> Result<PlaceModel> {
         if ![at.x, at.y, turn].iter().all(|v| v.is_finite()) || at.x.abs() > 1e6 || at.y.abs() > 1e6
         {
             return Err(Error::invalid("That isn't a place on the plan."));
@@ -337,21 +341,51 @@ impl Store {
             return Err(Error::invalid("Only a room's scan goes on the plan."));
         }
         let changed = self.conn.execute(
-            "UPDATE place_models SET at_x = ?2, at_y = ?3, turn = ?4, updated_at = ?5 WHERE place_id = ?1",
-            params![place_id, at.x, at.y, turn.rem_euclid(std::f64::consts::TAU), now()],
+            "UPDATE place_models SET at_x = ?2, at_y = ?3, turn = ?4, updated_at = ?5
+             WHERE place_id = ?1 AND kind = ?6",
+            params![
+                place_id,
+                at.x,
+                at.y,
+                turn.rem_euclid(std::f64::consts::TAU),
+                now(),
+                kind.as_str()
+            ],
         )?;
         if changed == 0 {
             return Err(Error::NotFound("scan"));
         }
-        self.place_model(place_id)?.ok_or(Error::NotFound("scan"))
+        self.place_model(place_id, kind)?
+            .ok_or(Error::NotFound("scan"))
     }
 
-    /// Takes a model away; a piece goes back to being drawn as a block, a
-    /// room as drawn.
-    pub fn remove_model(&mut self, place_id: &str) -> Result<()> {
-        self.conn
-            .execute("DELETE FROM place_models WHERE place_id = ?1", [place_id])?;
-        self.remove_model_files(place_id);
+    /// Takes a model of a kind away; a piece goes back to being drawn as a
+    /// block, a room as its other scan or as drawn.
+    pub fn remove_model(&mut self, place_id: &str, kind: ModelKind) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM place_models WHERE place_id = ?1 AND kind = ?2",
+            params![place_id, kind.as_str()],
+        )?;
+        self.sweep_model_files(place_id)
+    }
+
+    /// Deletes the folders under a place's that none of its models use,
+    /// and the place's own once it's empty.
+    fn sweep_model_files(&self, place_id: &str) -> Result<()> {
+        check_id(place_id)?;
+        let sql = "SELECT original FROM place_models WHERE place_id = ?1";
+        let mut stmt = self.conn.prepare(sql)?;
+        let used: Vec<String> = stmt
+            .query_map([place_id], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        let dir = self.models_dir().join(place_id);
+        for entry in fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !used.iter().any(|o| o.split(['/', '\\']).any(|p| p == name)) {
+                let _ = fs::remove_dir_all(entry.path());
+            }
+        }
+        let _ = fs::remove_dir(dir);
         Ok(())
     }
 

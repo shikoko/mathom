@@ -1,106 +1,22 @@
 // 3D models as Home sees them: the ones kept, and the panel that brings a new
-// one in. A splat (an SPZ or PLY) is always a whole room's. A piece's model can come from tapping "+ Scan" on it in a room, or
+// one in. A piece's model can come from tapping "+ Scan" on it in a room, or
 // from a file dropped on it, on the floor (a new piece there) or on a room
-// from afar (which piece is it?). A room's model, dropped on the room or in
-// it, lines up with the room as it's drawn and brings the pieces it found;
-// dropped off the rooms, or on an empty Home, it makes its room.
+// from afar (which piece is it?). A room keeps two: a mesh for its shape,
+// which lines up with the room as it's drawn and brings the pieces it found,
+// and a splat (an SPZ or PLY, always a whole room's) for its look, which lines
+// up with the shape. Dropped off the rooms, or on an empty Home, a room's
+// model makes its room.
 
-import { api, errorMessage, type ModelFacts, type PlaceModel, type Point, type StagedModel } from "../api";
+import { api, errorMessage, type ModelKind, type PlaceModel, type Point, type StagedModel } from "../api";
 import { app } from "../app.svelte";
 import { METRE } from "../house3d/set";
 import { fileNameOf, isModelFile, nameFromFile, UPRIGHT } from "./files";
-import type { FoundPiece } from "./read";
+import type { ModelHouse, ModelTarget, Panel } from "./panel";
 import type { Read } from "./reading";
 import { placeFound, roomsFromScans } from "./roomsFromScans";
-import {
-  cornersOnPlan,
-  fitOutline,
-  looksLikeRoom,
-  MATCHES,
-  matchFound,
-  nextFit,
-  overlapOf,
-  roomNameFromFile,
-  type Fit,
-} from "./room";
+import { cornersOnPlan, fitOutline, looksLikeRoom, MATCHES, matchFound, nextFit, overlapOf, roomNameFromFile } from "./room";
 
-/** What a model is for. */
-export type ModelTarget =
-  /** A piece of furniture: its first model, or a new one. */
-  | { kind: "piece"; id: string }
-  /** A new piece standing on this spot. */
-  | { kind: "floor"; room: string; at: Point }
-  /** Dropped on a room from afar: the room itself, one of its pieces, or a new one. */
-  | { kind: "room"; room: string }
-  /** Dropped off the rooms: a new room, made from its model, on a level ("" for a home without levels). */
-  | { kind: "new-room"; level: string };
-
-/** A model read and made light, waiting to be kept. */
-export interface Incoming {
-  staged: StagedModel;
-  /** Its light copy: a GLB, or a splat's SPZ (facts.kind). */
-  light: ArrayBuffer;
-  facts: ModelFacts;
-  /** A room's: the pieces it names. */
-  pieces: FoundPiece[];
-}
-
-/** A piece a room's model found: the room's piece it is (null for a new one), and whether to take it. */
-export interface Found {
-  piece: FoundPiece;
-  pin: string | null;
-  take: boolean;
-}
-
-/** What models need from Home's plan. */
-export interface ModelHouse {
-  /** A room's corners on the plan. */
-  corners(room: string): Point[];
-  /** The furniture standing in a room. */
-  pieces(room: string): { id: string; name: string }[];
-  roomOf(piece: string): string | null;
-  /** Where a new piece goes in a room when it has no spot of its own. */
-  spotOf(room: string): Point;
-  /** The zone of a room a spot is in, if any. */
-  zoneAt(room: string, at: Point): string | null;
-  /** Why a room can't have these corners, or null when it can. */
-  whyNot(room: string, corners: Point[]): string | null;
-  reshape(room: string, corners: Point[]): void;
-  /**
-   * Makes a room on a level, a spare spot found for it: `corners` are round
-   * its model's middle. Its id, and where on the plan that middle went.
-   */
-  addRoom(name: string | null, level: string, corners: Point[]): Promise<{ id: string; at: Point }>;
-}
-
-export interface Panel {
-  target: ModelTarget;
-  /** For a model dropped on a room: the piece it's for, or null for a new one. */
-  piece: string | null;
-  /** The model is of the whole room (the room's own, or a new room). */
-  whole: boolean;
-  /** A new piece's or room's name. */
-  name: string;
-  /** Where a new piece stands, when it's not where the file was dropped. */
-  spot: Point | null;
-  /** The piece or room made for the model, once it's kept. */
-  made: string | null;
-  /** Nothing yet, reading the file, ready to keep, keeping it, kept (the panel's gone; the house catches up). */
-  step: "empty" | "reading" | "ready" | "saving" | "kept";
-  incoming: Incoming | null;
-  /** Which way up it's been stood (see models/read.ts). */
-  upright: number;
-  /** A piece's: turned from facing into the room; a new room's: turned on the plan. Radians. */
-  turn: number;
-  /** A room's model: the ways it lines up with the drawn room, best first, and the one it's shown at. */
-  fits: Fit[];
-  fit: Fit | null;
-  /** The model doesn't match the drawn room: give the room the model's shape. */
-  reshape: boolean;
-  /** A room's model: the pieces it found. */
-  found: Found[];
-  error: string | null;
-}
+export type * from "./panel";
 
 const QUARTER = Math.PI / 2;
 const SPLAT_ROOMS = "A splat scan is of a whole room here. For a piece, export a mesh (GLB, OBJ or USDZ); a thing's goes on its own page.";
@@ -108,8 +24,12 @@ const TURN = Math.PI * 2;
 const inPlan = (outline: Point[]) => outline.map((q) => ({ x: q.x * METRE, y: q.y * METRE }));
 
 class Models {
-  /** Every piece's and room's model, by place. */
-  byPlace = $state.raw<Record<string, PlaceModel>>({});
+  /** Each piece's model, and each room's shape: meshes, by place. */
+  meshes = $state.raw<Record<string, PlaceModel>>({});
+  /** Each room's look: splats, by room. */
+  splats = $state.raw<Record<string, PlaceModel>>({});
+  /** Which of a room's scans its set and the panel show, when it's been picked. */
+  private showing = $state<Record<string, ModelKind>>({});
   panel = $state<Panel | null>(null);
   /** Room models being made into rooms, one after another. */
   making = $state<{ done: number; of: number; file: string } | null>(null);
@@ -120,10 +40,42 @@ class Models {
 
   async load() {
     try {
-      this.byPlace = Object.fromEntries((await api.models()).map((m) => [m.placeId, m]));
+      const all = await api.models();
+      const of = (kind: ModelKind) => Object.fromEntries(all.filter((m) => m.kind === kind).map((m) => [m.placeId, m]));
+      [this.meshes, this.splats] = [of("mesh"), of("splat")];
     } catch (error) {
       app.fail(error);
     }
+  }
+
+  /** A place's kept model of a kind. */
+  keptOf(place: string, kind: ModelKind): PlaceModel | undefined {
+    return kind === "splat" ? this.splats[place] : this.meshes[place];
+  }
+
+  private put(m: PlaceModel) {
+    if (m.kind === "splat") this.splats = { ...this.splats, [m.placeId]: m };
+    else this.meshes = { ...this.meshes, [m.placeId]: m };
+  }
+
+  /** Which of a room's scans shows: the one picked, or its look when it has one. */
+  shows(room: string): ModelKind {
+    return this.showing[room] ?? (this.splats[room] ? "splat" : "mesh");
+  }
+
+  show(room: string, kind: ModelKind) {
+    this.showing[room] = kind;
+  }
+
+  /** Rooms with both scans that show their shape. */
+  get shapesShown(): string[] {
+    return Object.keys(this.splats).filter((room) => this.meshes[room] && this.shows(room) === "mesh");
+  }
+
+  /** The kept model the panel is about: its piece's, or its room's that shows. */
+  get kept(): PlaceModel | undefined {
+    const room = this.room;
+    return room ? this.keptOf(room, this.shows(room)) : this.piece ? this.meshes[this.piece] : undefined;
   }
 
   /** The piece the panel is about, if it's one that exists. */
@@ -149,7 +101,7 @@ class Models {
     this.discard();
     const whole = target.kind === "new-room" || (target.kind === "room" && !!more.whole);
     const id = target.kind === "piece" ? target.id : whole && target.kind === "room" ? target.room : null;
-    const kept = id ? this.byPlace[id] : undefined;
+    const kept = id ? this.meshes[id] : undefined;
     this.panel = {
       target,
       piece: more.piece ?? null,
@@ -164,6 +116,7 @@ class Models {
       fits: [],
       fit: null,
       reshape: false,
+      toShape: false,
       found: [],
       error: null,
     };
@@ -183,8 +136,9 @@ class Models {
     if (staged && this.panel?.step !== "saving" && this.panel?.step !== "kept") void api.discardStagedModel(staged.id).catch(() => {});
   }
 
+  /** Asks for a file: for a room, of the kind it shows. */
   async choose() {
-    const path = await api.pickModelFile();
+    const path = await api.pickModelFile(this.room ? this.shows(this.room) : undefined);
     if (path) await this.use(path);
   }
 
@@ -198,7 +152,7 @@ class Models {
     }
     this.discard();
     const ticket = this.ticket;
-    Object.assign(p, { step: "reading", incoming: null, upright: 0, fits: [], fit: null, found: [], reshape: false, error: null });
+    Object.assign(p, { step: "reading", incoming: null, upright: 0, fits: [], fit: null, found: [], reshape: false, toShape: false, error: null });
     try {
       const staged = await api.stageModel(path);
       if (ticket !== this.ticket) return void api.discardStagedModel(staged.id).catch(() => {});
@@ -238,20 +192,33 @@ class Models {
     p.step = "ready";
   }
 
-  /** A room's model: how it lines up with the room drawn for it, and which of its pieces the model found. */
+  /**
+   * A room's model: how it lines up with the room drawn for it (a look with
+   * the room's shape scan, when it has one on the plan), and which of its
+   * pieces the model found.
+   */
   private lineUp(p: Panel) {
     const outline = p.incoming?.facts.outline;
     const room = p.whole && p.target.kind === "room" ? p.target.room : null;
     p.reshape = false;
     if (!p.whole || !outline || !p.incoming) {
-      Object.assign(p, { fits: [], fit: null, found: [] });
+      Object.assign(p, { fits: [], fit: null, found: [], toShape: false });
       return;
     }
     const pieces = p.incoming.pieces;
     const pins = room && this.house ? matchFound(pieces, this.house.pieces(room)) : pieces.map(() => null);
     p.found = pieces.map((piece, i) => ({ piece, pin: pins[i], take: true }));
-    p.fits = room && this.house ? fitOutline(inPlan(outline), this.house.corners(room)) : [];
+    const target = room ? this.lineUpWith(room, p.incoming.facts.kind ?? "mesh") : null;
+    p.toShape = !!target?.toShape;
+    p.fits = target ? fitOutline(inPlan(outline), target.corners) : [];
     p.fit = p.fits[0] ?? null;
+  }
+
+  /** What a room's scan of a kind lines up with: a look with the room's shape scan once that's on the plan, else the room as drawn. */
+  private lineUpWith(room: string, kind: ModelKind): { corners: Point[]; toShape: boolean } | null {
+    const shape = kind === "splat" ? this.meshes[room] : undefined;
+    if (shape?.outline && shape.at) return { corners: cornersOnPlan(shape.outline, { ...shape.at, turn: shape.turn }), toShape: true };
+    return this.house ? { corners: this.house.corners(room), toShape: false } : null;
   }
 
   /** For a model dropped on a room: the room itself ("room"), one of its pieces, or a new piece (null). */
@@ -304,12 +271,12 @@ class Models {
       p.fit = nextFit(p.fits, p.fit.turn) ?? p.fit;
       return;
     }
-    const kept = room ? this.byPlace[room] : this.piece ? this.byPlace[this.piece] : undefined;
+    const kept = this.kept;
     if (room && kept?.outline && p.step === "empty") {
-      if (!this.house) return;
-      const fit = nextFit(fitOutline(inPlan(kept.outline), this.house.corners(room)), kept.turn);
+      const target = this.lineUpWith(room, kept.kind);
+      const fit = target && nextFit(fitOutline(inPlan(kept.outline), target.corners), kept.turn);
       if (!fit) return;
-      return this.save(() => api.placeModel(room, { x: fit.x, y: fit.y }, fit.turn));
+      return this.save(() => api.placeModel(room, kept.kind, { x: fit.x, y: fit.y }, fit.turn));
     }
     p.turn = (p.turn + QUARTER) % TURN;
     if (p.step === "empty" && kept) await this.save(() => api.turnModel(kept.placeId, p.turn));
@@ -317,23 +284,22 @@ class Models {
 
   private async save(work: () => Promise<PlaceModel>) {
     try {
-      const saved = await work();
-      this.byPlace = { ...this.byPlace, [saved.placeId]: saved };
+      this.put(await work());
     } catch (error) {
       app.fail(error);
     }
   }
 
-  /** How much a room's kept model covers of the room as it's drawn, 0 to 1. */
+  /** How much a room's kept model that shows covers of the room as it's drawn, 0 to 1. */
   keptMatch(room: string): number {
-    const kept = this.byPlace[room];
+    const kept = this.keptOf(room, this.shows(room));
     if (!kept?.outline || !kept.at || !this.house) return 1;
     return overlapOf(cornersOnPlan(kept.outline, { ...kept.at, turn: kept.turn }), this.house.corners(room));
   }
 
-  /** Gives a room the shape of its kept model. */
+  /** Gives a room the shape of its kept model that shows. */
   useModelShape(room: string) {
-    const kept = this.byPlace[room];
+    const kept = this.keptOf(room, this.shows(room));
     if (!kept?.outline || !kept.at || !this.house) return;
     const corners = cornersOnPlan(kept.outline, { ...kept.at, turn: kept.turn });
     const why = this.house.whyNot(room, corners);
@@ -380,15 +346,15 @@ class Models {
       }
       let kept = await api.keepModel(staged.id, piece, light, facts);
       if (p.turn) kept = await api.turnModel(piece, p.turn);
-      this.kept(p, kept);
+      this.afterKeep(p, kept);
     } catch (error) {
       p.step = "ready";
       p.error = errorMessage(error);
     }
   }
 
-  private kept(p: Panel, kept: PlaceModel) {
-    this.byPlace = { ...this.byPlace, [kept.placeId]: kept };
+  private afterKeep(p: Panel, kept: PlaceModel) {
+    this.put(kept);
     this.read = null;
     p.step = "kept";
     app.changed();
@@ -422,9 +388,11 @@ class Models {
         if (p.reshape) house.reshape(room, corners);
       } else return;
       await api.keepModel(staged.id, room, light, facts);
-      const kept = await api.placeModel(room, { x: fit.x, y: fit.y }, fit.turn);
+      const kept = await api.placeModel(room, facts.kind ?? "mesh", { x: fit.x, y: fit.y }, fit.turn);
       await placeFound(p.found, room, fit, corners, house);
-      this.kept(p, kept);
+      // The set shows the scan just kept.
+      this.show(room, kept.kind);
+      this.afterKeep(p, kept);
     } catch (error) {
       p.step = "ready";
       p.error = errorMessage(error);
@@ -438,17 +406,17 @@ class Models {
   async addRooms(paths: string[], level: string) {
     const house = this.house;
     if (!house || this.making) return;
-    const kept = (m: PlaceModel) => (this.byPlace = { ...this.byPlace, [m.placeId]: m });
-    await roomsFromScans(paths, level, house, (making) => (this.making = making), kept);
+    await roomsFromScans(paths, level, house, (making) => (this.making = making), (m) => this.put(m));
   }
 
-  /** Takes a piece's or room's model away. */
-  async remove(id: string) {
+  /** Takes a piece's model, or one of a room's, away; a room's panel stays, with the scan it has left. */
+  async remove(m: PlaceModel) {
     try {
-      await api.removeModel(id);
-      const { [id]: _, ...rest } = this.byPlace;
-      this.byPlace = rest;
-      this.close();
+      await api.removeModel(m.placeId, m.kind);
+      const { [m.placeId]: _, ...rest } = m.kind === "splat" ? this.splats : this.meshes;
+      if (m.kind === "splat") this.splats = rest;
+      else this.meshes = rest;
+      if (!this.room) this.close();
     } catch (error) {
       app.fail(error);
     }

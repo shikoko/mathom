@@ -1,8 +1,9 @@
 <!-- The panel a 3D model comes in through, over the side of the house: drop or choose the file,
-     see it turn as it was scanned, then put it in. A room's model (a splat scan is always a
-     room's) lines up with the room on the house: the panel says when its walls don't match the
-     drawing (and offers the model's shape), and lists the pieces it found. For a piece or room
-     that has a model, it shows that one, to turn, replace or remove. -->
+     see it turn as it was scanned, then put it in. A room keeps a shape (a mesh) and a look (a
+     splat), picked side by side (ScanSlots); its scan lines up with the room on the house: the
+     panel says when its walls don't match the drawing (and offers the model's shape), and lists
+     the pieces it found. For a piece or room that has a model, it shows that one, to turn,
+     replace or remove. -->
 <script lang="ts">
   import { onMount, untrack } from "svelte";
   import Icon from "../components/Icon.svelte";
@@ -10,6 +11,9 @@
   import { bytes, metres, parts } from "./files";
   import { MATCHES } from "./room";
   import { models } from "./models.svelte";
+  import FoundPieces from "./FoundPieces.svelte";
+  import ScanSlots from "./ScanSlots.svelte";
+  import { howTo, SLOTS } from "./slots";
   import type { Turntable } from "./turntable";
 
   interface Props {
@@ -27,8 +31,9 @@
   let { pieceName, roomName, pieces, dropping, width = $bindable(0) }: Props = $props();
 
   const panel = $derived(models.panel);
-  const subject = $derived(models.room ?? models.piece);
-  const kept = $derived(subject ? models.byPlace[subject] : undefined);
+  const kept = $derived(models.kept);
+  /** A room's: which of its scans is picked. */
+  const slot = $derived(models.room ? models.shows(models.room) : null);
   const incoming = $derived(panel?.incoming ?? null);
   const newRoom = $derived(panel?.target.kind === "new-room");
   const isNew = $derived(!!panel && !panel.whole && !models.piece && panel.target.kind !== "piece");
@@ -68,7 +73,8 @@
 
   // A room's model that doesn't match how the room is drawn: why it can't take the model's shape, if it can't.
   const why = $derived(models.room && models.modelCorners ? (models.house?.whyNot(models.room, models.modelCorners) ?? null) : null);
-  const keptOff = $derived(models.room && kept && panel?.step === "empty" ? models.keptMatch(models.room) < MATCHES : false);
+  // A look is checked against the drawing only when there's no shape.
+  const keptOff = $derived(models.room && kept && panel?.step === "empty" && (kept.kind === "mesh" || !models.meshes[models.room]) ? models.keptMatch(models.room) < MATCHES : false);
 
   function size(f: { width: number; depth: number; height: number; ceiling?: number | null }) {
     if (panel?.whole && f.ceiling) return `${metres(f.width)} × ${metres(f.depth)}, ceiling ${metres(f.ceiling)}`;
@@ -83,6 +89,7 @@
       <button class="close" title="Close" aria-label="Close" onclick={() => models.close()}><Icon name="close" size={14} /></button>
     </header>
     <h2 class="one-line">{title}</h2>
+    {#if models.room}<ScanSlots room={models.room} incoming={incoming ? (incoming.facts.kind ?? "mesh") : null} />{/if}
 
     {#if panel.target.kind === "room" && incoming && incoming.facts.kind !== "splat"}
       <div class="which" role="radiogroup" aria-label="What is it a scan of?">
@@ -131,7 +138,7 @@
       {:else if !showing}
         <div class="drop">
           <Icon name="scan" size={28} stroke={1.4} />
-          <p>Drop the scan file here</p>
+          <p>Drop the {slot ? `room's ${SLOTS[slot].name.toLowerCase()} scan` : "scan file"} here</p>
           <button class="btn" onclick={() => models.choose()}>Choose a file…</button>
         </div>
       {/if}
@@ -141,7 +148,9 @@
       <p class="error" role="alert">{panel.error}</p>
     {/if}
 
-    {#if (incoming && models.mismatch) || keptOff}
+    {#if incoming && models.mismatch && panel.toShape}
+      <p class="note">This look's walls don't match the room's shape scan.</p>
+    {:else if (incoming && models.mismatch) || keptOff}
       <div class="shape">
         <p class="note">
           <span class="key model" aria-hidden="true"></span>The scan's walls don't match how {roomName} is drawn<span
@@ -164,19 +173,7 @@
     {/if}
 
     {#if incoming && panel.whole && panel.found.length}
-      <div class="found">
-        <span class="label">Found in the scan</span>
-        {#each panel.found as f, i (i)}
-          <label class="found-row">
-            <input type="checkbox" bind:checked={f.take} />
-            <span class="one-line">{f.pin ? nameOf(f.pin) : f.piece.name}</span>
-            <span class="tag mono">{f.pin ? "moves" : "new"}</span>
-          </label>
-        {/each}
-        <p class="hint">
-          Ticked pieces go in {newRoom ? "the room" : roomName}; yours move to where the scan has them.
-        </p>
-      </div>
+      <FoundPieces found={panel.found} into={newRoom ? "the room" : roomName} {nameOf} />
     {/if}
 
     {#if facts && panel.step !== "reading"}
@@ -206,15 +203,12 @@
       {:else if kept && panel.step === "empty"}
         <button class="btn" onclick={() => models.turn()} title="Turn it a quarter"><Icon name="turn" size={15} />Turn</button>
         <button class="btn" onclick={() => models.choose()}>Replace…</button>
-        <button class="btn danger end" onclick={() => models.remove(kept.placeId)}><Icon name="trash" size={15} />Remove</button>
+        <button class="btn danger end" onclick={() => models.remove(kept)}><Icon name="trash" size={15} />Remove</button>
       {/if}
     </div>
 
     {#if !incoming && !kept}
-      <p class="hint">
-        Scan {panel.whole ? "the room" : "it"} with a phone app such as Polycam, 3D Scanner App or Scaniverse, and export
-        it as GLB, glTF, OBJ or USDZ{panel.whole ? ", or as a splat (SPZ or PLY)" : ""}. MATHOM keeps the file and draws a lighter copy.
-      </p>
+      <p class="hint">{newRoom ? `${howTo("mesh")} Or export a splat (SPZ or PLY).` : howTo(slot)}</p>
     {/if}
   </aside>
 {/if}
@@ -268,6 +262,7 @@
   }
 
   h2 {
+    flex: none;
     margin: -6px 0 0;
     color: var(--text-strong);
     font-size: 18px;
@@ -276,8 +271,7 @@
 
   .which,
   .name,
-  .shape,
-  .found {
+  .shape {
     display: grid;
     gap: 6px;
   }
@@ -302,30 +296,6 @@
   .key.drawn {
     margin: 0 0 3px 6px;
     border-top-color: var(--text-2);
-  }
-
-  .found-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-    color: var(--text);
-    font-size: 13px;
-  }
-
-  .found-row input {
-    flex: none;
-    margin: 0;
-    accent-color: var(--accent);
-  }
-
-  .found-row .tag {
-    flex: none;
-    margin-left: auto;
-    color: var(--faint);
-    font-size: 10px;
-    letter-spacing: var(--caps);
-    text-transform: uppercase;
   }
 
   .choices {

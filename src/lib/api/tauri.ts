@@ -4,7 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
-import { MODEL_TYPES } from "../models/files";
+import { MODEL_TYPES, typesOf } from "../models/files";
 import type { Api, AttachmentKind, DownloadProgress, PickedFile, UpdateProgress } from "./types";
 
 const PICTURES = ["jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "avif", "bmp", "tif", "tiff"];
@@ -39,12 +39,12 @@ export const tauriApi: Api = {
   setColor: (id, color) => invoke("set_place_color", { id, color }),
   deletePlace: (id) => invoke("delete_place", { id }),
   models: () => invoke("models"),
-  async pickModelFile() {
+  async pickModelFile(kind) {
     const picked = await open({
       multiple: false,
       directory: false,
-      title: "Choose a 3D scan",
-      filters: [{ name: "3D scans", extensions: [...MODEL_TYPES] }],
+      title: kind === "splat" ? "Choose a splat scan" : "Choose a 3D scan",
+      filters: [{ name: kind === "splat" ? "Splat scans" : "3D scans", extensions: [...typesOf(kind)] }],
     });
     return typeof picked === "string" ? picked : null;
   },
@@ -63,8 +63,8 @@ export const tauriApi: Api = {
   keepModel: (staged, placeId, light, facts) =>
     invoke("keep_model", light, { headers: { "x-staged": staged, "x-place": placeId, "x-facts": JSON.stringify(facts) } }),
   turnModel: (placeId, turn) => invoke("turn_model", { placeId, turn }),
-  placeModel: (placeId, at, turn) => invoke("place_model", { placeId, at, turn }),
-  removeModel: (placeId) => invoke("remove_model", { placeId }),
+  placeModel: (placeId, kind, at, turn) => invoke("place_model", { placeId, kind, at, turn }),
+  removeModel: (placeId, kind) => invoke("remove_model", { placeId, kind }),
   itemModel: (itemId) => invoke("item_model", { itemId }),
   keepItemModel: (staged, itemId, light, facts) =>
     invoke("keep_item_model", light, { headers: { "x-staged": staged, "x-item": itemId, "x-facts": JSON.stringify(facts) } }),

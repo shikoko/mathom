@@ -2,7 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use chrono::NaiveDate;
-use mathom_core::{ModelFacts, NewPlace, PlaceKind, Point, Store};
+use mathom_core::{ModelFacts, ModelKind, NewPlace, PlaceKind, Point, Store};
 use tempfile::TempDir;
 
 fn sample() -> (TempDir, Store) {
@@ -147,8 +147,13 @@ fn removing_a_model_or_its_piece_deletes_its_files() {
     store
         .keep_model(&staged.id, &cabinet, &light(), FACTS)
         .unwrap();
-    store.remove_model(&cabinet).unwrap();
-    assert!(store.place_model(&cabinet).unwrap().is_none());
+    store.remove_model(&cabinet, ModelKind::Mesh).unwrap();
+    assert!(
+        store
+            .place_model(&cabinet, ModelKind::Mesh)
+            .unwrap()
+            .is_none()
+    );
     assert!(!store.models_dir().join(&cabinet).exists());
 
     let living = place(&store, PlaceKind::Room, "Living room");
@@ -238,6 +243,7 @@ fn a_room_model_keeps_its_walls_and_goes_on_the_plan() {
     let placed = store
         .set_model_place(
             &living,
+            ModelKind::Mesh,
             Point { x: 120.0, y: 80.0 },
             -std::f64::consts::FRAC_PI_2,
         )
@@ -267,13 +273,14 @@ fn a_room_model_keeps_its_walls_and_goes_on_the_plan() {
     assert_eq!((kept.outline, kept.ceiling, kept.at), (None, None, None));
     assert!(
         store
-            .set_model_place(&cabinet, Point { x: 0.0, y: 0.0 }, 0.0)
+            .set_model_place(&cabinet, ModelKind::Mesh, Point { x: 0.0, y: 0.0 }, 0.0)
             .is_err()
     );
     assert!(
         store
             .set_model_place(
                 &living,
+                ModelKind::Mesh,
                 Point {
                     x: f64::NAN,
                     y: 0.0

@@ -130,19 +130,13 @@ export class HouseStage {
   }
 
   /** Shows a model before it's kept, on its piece or on a spot for a new one; null takes it away. */
-  setPreview(preview: Preview3D | null) {
-    this.models.setPreview(preview);
-  }
-
+  readonly setPreview = (preview: Preview3D | null) => this.models.setPreview(preview);
   /** Shows a room's model before it's kept, lined up with its room; null takes it away. */
-  setRoomPreview(preview: RoomPreview3D | null) {
-    this.models.setRoomPreview(preview);
-  }
-
+  readonly setRoomPreview = (preview: RoomPreview3D | null) => this.models.setRoomPreview(preview);
   /** Lines and boxes over a room's model in its set: its walls, the drawn room's, the pieces it found. */
-  setOverlay(overlay: Overlay3D | null) {
-    this.models.setOverlay(overlay);
-  }
+  readonly setOverlay = (overlay: Overlay3D | null) => this.models.setOverlay(overlay);
+  /** The rooms with a shape scan and a look that show their shape (a mesh) rather than their look (a splat). */
+  readonly setShapes = (rooms: string[]) => this.models.splats.setShapes(rooms);
 
   setSelected(id: string | null) {
     if (id === this.selected) return;

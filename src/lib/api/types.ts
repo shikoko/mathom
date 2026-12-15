@@ -17,6 +17,7 @@ import type {
   KeyStore,
   MaximiseArea,
   ModelFacts,
+  ModelKind,
   NewPlace,
   OllamaStatus,
   Overview,
@@ -78,19 +79,19 @@ export interface Api {
   deletePlace(id: string): Promise<void>;
   /** Every piece's 3D model. */
   models(): Promise<PlaceModel[]>;
-  /** Asks for a model file. Null when the user cancels. */
-  pickModelFile(): Promise<string | null>;
+  /** Asks for a model file, of one kind if it says. Null when the user cancels. */
+  pickModelFile(kind?: ModelKind): Promise<string | null>;
   /** Asks for model files, as many as wanted. Empty when the user cancels. */
   pickModelFiles(): Promise<string[]>;
   /** Copies a model file in, with the files it uses, to look at before it's kept. */
   stageModel(path: string): Promise<StagedModel>;
   discardStagedModel(id: string): Promise<void>;
-  /** Keeps a staged model as a piece's or a room's, with the light copy the house draws; one it had goes. */
+  /** Keeps a staged model as a piece's or a room's, with the light copy the house draws; one of its kind it had goes. */
   keepModel(staged: string, placeId: string, light: ArrayBuffer, facts: ModelFacts): Promise<PlaceModel>;
   turnModel(placeId: string, turn: number): Promise<PlaceModel>;
-  /** Puts a room's model on the plan: its middle at `at`, turned `turn`. */
-  placeModel(placeId: string, at: Point, turn: number): Promise<PlaceModel>;
-  removeModel(placeId: string): Promise<void>;
+  /** Puts a room's model of a kind (its shape or its look) on the plan: its middle at `at`, turned `turn`. */
+  placeModel(placeId: string, kind: ModelKind, at: Point, turn: number): Promise<PlaceModel>;
+  removeModel(placeId: string, kind: ModelKind): Promise<void>;
   /** An item's own 3D model, if it has one. */
   itemModel(itemId: string): Promise<ItemModel | null>;
   /** Keeps a staged model as an item's, with the light copy its page shows; one it had goes. */

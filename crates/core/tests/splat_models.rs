@@ -96,20 +96,67 @@ fn a_room_keeps_a_splat_scan_with_its_light_spz() {
     assert_eq!(fs::read(&kept.light).unwrap(), spz());
     assert_eq!(fs::read(&kept.original).unwrap(), b"spz bytes");
     assert_eq!(store.models().unwrap()[0].kind, ModelKind::Splat);
+}
 
-    // A mesh after it takes its place, as a mesh.
+fn keep(dir: &TempDir, store: &mut Store, room: &str, name: &str, kind: ModelKind) -> String {
     let staged = store
-        .stage_model(&export(&dir, "Living room.glb", b"glTF"))
+        .stage_model(&export(dir, name, name.as_bytes()))
         .unwrap();
-    let facts = ModelFacts {
-        kind: None,
-        ..splat_room()
+    let (light, facts) = match kind {
+        ModelKind::Splat => (spz(), splat_room()),
+        ModelKind::Mesh => (
+            glb(),
+            ModelFacts {
+                kind: None,
+                ..splat_room()
+            },
+        ),
     };
-    let kept = store
-        .keep_model(&staged.id, &living, &glb(), facts)
+    store
+        .keep_model(&staged.id, room, &light, facts)
+        .unwrap()
+        .original
+}
+
+#[test]
+fn a_room_keeps_a_shape_and_a_look() {
+    let (dir, mut store) = sample();
+    let living = place(&store, PlaceKind::Room, "Living room");
+    let look = keep(&dir, &mut store, &living, "look.spz", ModelKind::Splat);
+    let shape = keep(&dir, &mut store, &living, "shape.glb", ModelKind::Mesh);
+    let kinds: Vec<_> = store.models().unwrap().iter().map(|m| m.kind).collect();
+    assert_eq!(kinds, [ModelKind::Mesh, ModelKind::Splat]);
+    assert!(PathBuf::from(&look).exists(), "the shape left the look");
+
+    // Each goes on the plan on its own.
+    let at = Point { x: 40.0, y: 60.0 };
+    store
+        .set_model_place(&living, ModelKind::Splat, at, 0.5)
         .unwrap();
-    assert_eq!(kept.kind, ModelKind::Mesh);
-    assert!(kept.light.ends_with("light.glb"));
+    let mesh = store
+        .place_model(&living, ModelKind::Mesh)
+        .unwrap()
+        .unwrap();
+    assert_eq!(mesh.at, None);
+    let splat = store
+        .place_model(&living, ModelKind::Splat)
+        .unwrap()
+        .unwrap();
+    assert_eq!((splat.at, splat.turn), (Some(at), 0.5));
+
+    // A new look replaces the look only.
+    let again = keep(&dir, &mut store, &living, "look 2.spz", ModelKind::Splat);
+    assert!(!PathBuf::from(&look).exists(), "the old look's files went");
+    assert!(PathBuf::from(&shape).exists() && PathBuf::from(&again).exists());
+    assert_eq!(store.models().unwrap().len(), 2);
+
+    // Taking one away leaves the other; the last takes the folder with it.
+    store.remove_model(&living, ModelKind::Mesh).unwrap();
+    assert!(!PathBuf::from(&shape).exists() && PathBuf::from(&again).exists());
+    assert_eq!(store.models().unwrap()[0].kind, ModelKind::Splat);
+    store.remove_model(&living, ModelKind::Splat).unwrap();
+    assert!(store.models().unwrap().is_empty());
+    assert!(!store.models_dir().join(&living).exists());
 }
 
 #[test]

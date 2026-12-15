@@ -2,8 +2,9 @@
      out on the rails like the SVG house; tap a room and it opens up as a set,
      seen from the front with the wall on your side gone (house3d/stage.ts).
      A room with a splat scan shows as scanned, and Look around steps inside
-     it: drag to look, tap a name to turn to it. three.js is loaded with it,
-     only when Home shows the house. -->
+     it: drag to look, tap a name to turn to it; one with a shape scan too
+     can show that instead. three.js is loaded with it, only when Home shows
+     the house. -->
 <script lang="ts">
   import { onMount, untrack } from "svelte";
   import { cubicInOut } from "svelte/easing";
@@ -12,9 +13,10 @@
   import { layoutRails, railLine, type RailSpot } from "../callouts";
   import "./callouts.css";
   import type { Anchor3D, HouseStage, Level3D, Overlay3D, Preview3D, RoomPreview3D, Theme } from "../house3d/stage";
-  import type { ModelTarget } from "../models/models.svelte";
+  import type { ModelTarget, ScanShows } from "../models/panel";
   import HouseDropTag from "./HouseDropTag.svelte";
   import Icon from "./Icon.svelte";
+  import SetScanBar from "./SetScanBar.svelte";
   import { TILT_RANGE } from "../plan";
   import { theme } from "../theme.svelte";
   import { customThemes } from "../theming/custom.svelte";
@@ -54,6 +56,8 @@
     ondragpanel?: (over: boolean) => void;
     /** A piece's model couldn't be loaded. */
     onmodelfail?: (id: string) => void;
+    /** Which of a room's shape and look scans shows, and the rooms that show their shape. */
+    scans?: ScanShows;
   }
 
   let {
@@ -76,6 +80,7 @@
     ondropmodel,
     ondragpanel,
     onmodelfail,
+    scans,
   }: Props = $props();
 
   /** Narrower than this, the names stay off the stage. */
@@ -104,6 +109,8 @@
   let readTheme: ((host: HTMLElement) => Theme) | null = null;
 
   const level = $derived(levels.find((l) => l.id === current) ?? levels[0]);
+  /** The room on show has a shape scan and a look. */
+  const both = $derived(!!focus && (level?.roomModels ?? []).filter((r) => r.room === focus).length > 1);
 
   interface Call {
     key: string;
@@ -244,6 +251,7 @@
   $effect(() => stage?.setRoomPreview(roomPreview));
   $effect(() => stage?.setOverlay(overlay));
   $effect(() => stage?.setAside(aside));
+  $effect(() => stage?.setShapes(scans?.shapesShown ?? []));
   // A new theme, or a change to the one in use, repaints it once the page has
   // it (the first run is the theme the stage was made with).
   let themedFor: HouseStage | null = null;
@@ -483,10 +491,8 @@
 
   <HouseDropTag {stage} {canvas} {level} {current} {focus} bind:dragging bind:target {ondropmodel} {ondragpanel} />
 
-  {#if focus && scan && !aside}
-    <button class="btn scan-bar" class:primary={!inside} onclick={() => stage?.setInside(!inside)}
-      >{#if inside}<Icon name="back" size={14} stroke={2} />Back to the set{:else}Look around{/if}</button
-    >
+  {#if focus && (scan || both) && !aside}
+    <SetScanBar {stage} room={focus} {both} {scan} {inside} {scans} />
   {/if}
 
   {#if !focus && app.orbited}
@@ -579,14 +585,6 @@
     .model-chip {
       animation: none;
     }
-  }
-
-  /* Into a room's scan and back out. */
-  .scan-bar {
-    position: absolute;
-    right: 12px;
-    bottom: 12px;
-    z-index: 2;
   }
 
   .reset {

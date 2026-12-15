@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use chrono::{Local, NaiveDate};
 use mathom_core::{
     AttachmentKind, Error, HomeStats, Item, ItemFilter, ItemInput, ItemModel, ItemSummary,
-    ModelFacts, NewPlace, Overview, Place, PlaceChanges, PlaceEdit, PlaceModel, PlanInput, Point,
-    SearchResults, StagedModel, Store,
+    ModelFacts, ModelKind, NewPlace, Overview, Place, PlaceChanges, PlaceEdit, PlaceModel,
+    PlanInput, Point, SearchResults, StagedModel, Store,
 };
 use tauri::ipc::{InvokeBody, Request};
 use tauri::{AppHandle, State};
@@ -175,19 +175,25 @@ pub async fn turn_model(
     with(&state, |s| s.turn_model(&place_id, turn))
 }
 
+/// Puts a room's model of a kind (its shape or its look) on the plan.
 #[tauri::command]
 pub async fn place_model(
     state: State<'_, AppState>,
     place_id: String,
+    kind: ModelKind,
     at: Point,
     turn: f64,
 ) -> Result<PlaceModel> {
-    with(&state, |s| s.set_model_place(&place_id, at, turn))
+    with(&state, |s| s.set_model_place(&place_id, kind, at, turn))
 }
 
 #[tauri::command]
-pub async fn remove_model(state: State<'_, AppState>, place_id: String) -> Result<()> {
-    with(&state, |s| s.remove_model(&place_id))
+pub async fn remove_model(
+    state: State<'_, AppState>,
+    place_id: String,
+    kind: ModelKind,
+) -> Result<()> {
+    with(&state, |s| s.remove_model(&place_id, kind))
 }
 
 #[tauri::command]
