@@ -255,7 +255,8 @@ src/                 Svelte interface
   app.css            what every screen shares: tokens, labels, buttons
   transitions.css    how one screen changes into the next
 seed/sample.json     the sample home, for development builds and the browser
-docs/images/         README screenshots, and led.mjs, which draws its LED signs
+docs/images/         README screenshots, and led.mjs, which draws its LED signs;
+                     social-preview.mjs renders the repository's share picture
 ```
 
 The core has no desktop dependencies, so its tests run without a window. The
