@@ -11,8 +11,9 @@ by milanoski, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</
 the same scan as further down.</sub></p>
 
 <p align="center">
-  <b>My Assets, Titles, Household &amp; Official Matters.</b><br>
-  A desktop app for the admin side of life: what you own and where it is,<br>
+  <b>Never wonder where things are.</b><br>
+  MATHOM (My Assets, Titles, Household &amp; Official Matters) is a desktop app<br>
+  for the admin side of life: what you own and where it is,<br>
   with the receipts, warranties and papers that go with it.
 </p>
 
