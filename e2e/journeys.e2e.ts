@@ -1,6 +1,6 @@
 // The journeys people make most, end to end in the browser preview: adding a
-// thing and finding it again, changing the plan of the house, the vault and
-// a theme of their own. Each starts from the sample home, which the preview
+// thing and finding it again, changing the plan of the house, the vault, a
+// theme of their own and a renewal. Each starts from the sample home, which the preview
 // keeps in memory, so they can't affect each other.
 //
 // They check what someone would see, not how it's drawn, so a change that
@@ -201,4 +201,34 @@ test("a theme made from Paper is used straight away and kept", async ({ page }) 
   await page.reload();
   await expect(html).toHaveAttribute("data-theme", theme!);
   await expect(light).toPass({ timeout: 5000 });
+});
+
+test("a renewal added on the board needs you, and moves on to its next date once it's renewed", async ({ page }) => {
+  await page.goto("/#/renewals");
+  const dock = page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Renewals/ });
+  const before = Number((await dock.textContent())?.replace(/\D/g, "") || 0);
+
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  const form = page.getByRole("dialog", { name: "Add a renewal" });
+  await form.getByRole("button", { name: "Insurance", exact: true }).click();
+  await form.getByRole("button", { name: "Travel insurance" }).click();
+  const soon = new Date();
+  soon.setDate(soon.getDate() + 10);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const day = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  await form.getByLabel("Date").fill(day(soon));
+  await form.getByLabel("Its paper or card is kept in").selectOption({ label: "Office › Desk" });
+  await form.getByRole("button", { name: "Add", exact: true }).click();
+
+  // It opens beside the board, inside its reminder window.
+  const panel = page.getByRole("complementary", { name: "Travel insurance" });
+  await expect(panel.getByText("Renews in 10 days")).toBeVisible();
+  await expect(panel.getByText("Office › Desk")).toBeVisible();
+  await expect(page.getByRole("row", { name: /Travel insurance/ })).toBeVisible();
+  await expect(dock).toHaveText(new RegExp(`${before + 1}$`));
+
+  await panel.getByRole("button", { name: "Checked…" }).click();
+  await panel.getByRole("button", { name: "Save" }).click();
+  await expect(panel.getByText(/^Renews in (11|12) months$/)).toBeVisible();
+  await expect(dock).toHaveText(new RegExp(`${before}$`));
 });

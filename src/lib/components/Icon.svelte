@@ -22,7 +22,8 @@
     | "unlock"
     | "scan"
     | "turn"
-    | "upright";
+    | "upright"
+    | "bell";
 </script>
 
 <script lang="ts">
@@ -40,7 +41,9 @@
   stroke-linecap="round"
   stroke-linejoin="round"
 >
-  {#if name === "home"}
+  {#if name === "bell"}
+    <path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9z" /><path d="M10 20a2 2 0 0 0 4 0" />
+  {:else if name === "home"}
     <path d="M12 2l9 5v10l-9 5-9-5V7z" /><path d="M3 7l9 5 9-5" /><path d="M12 12v10" />
   {:else if name === "list"}
     <path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" />

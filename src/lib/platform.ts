@@ -120,6 +120,8 @@ export interface Words {
   hidesFromScreenshots: boolean;
   /** The system's own settings, after "in": "Windows Settings", "System Settings". */
   systemSettings: string;
+  /** Where the system lets an app show notifications, after "in": "System Settings › Notifications". */
+  notificationSettings: string;
   /**
    * Where to type a command, after "in": "Terminal", "PowerShell". Commands
    * shown on Windows are written for PowerShell.
@@ -135,6 +137,7 @@ const WORDS: Record<Os, Words> = {
     deviceUnlock: null,
     hidesFromScreenshots: true,
     systemSettings: "System Settings",
+    notificationSettings: "System Settings › Notifications",
     terminal: "Terminal",
   },
   windows: {
@@ -144,6 +147,7 @@ const WORDS: Record<Os, Words> = {
     deviceUnlock: "Windows Hello",
     hidesFromScreenshots: true,
     systemSettings: "Windows Settings",
+    notificationSettings: "Settings › System › Notifications",
     terminal: "PowerShell",
   },
   linux: {
@@ -153,6 +157,7 @@ const WORDS: Record<Os, Words> = {
     deviceUnlock: null,
     hidesFromScreenshots: false,
     systemSettings: "your desktop's settings",
+    notificationSettings: "your desktop's notification settings",
     terminal: "a terminal",
   },
 };

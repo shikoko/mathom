@@ -16,6 +16,8 @@
   import ItemForm from "./lib/screens/ItemForm.svelte";
   import Items from "./lib/screens/Items.svelte";
   import Places from "./lib/screens/Places.svelte";
+  import RenewalsScreen from "./lib/renewals/RenewalsScreen.svelte";
+  import { renewals } from "./lib/renewals/state.svelte";
   import Search from "./lib/screens/Search.svelte";
   import Settings from "./lib/screens/Settings.svelte";
   import ThemeMaker from "./lib/screens/ThemeMaker.svelte";
@@ -26,11 +28,13 @@
   let main: HTMLElement;
 
   // Look for new versions a little after starting, and now and then after
-  // that; keep the inbox up to date and listen for photos dropped to scan.
+  // that; keep the inbox up to date and listen for photos dropped to scan;
+  // keep the renewals the Dock counts up to date.
   onMount(() => {
     void updates.start();
     inbox.start();
     vault.start();
+    renewals.start();
     return showCutText();
   });
 
@@ -95,6 +99,8 @@
         <ItemForm id={route.id} />
       {:else if route.name === "search"}
         <Search query={route.query} />
+      {:else if route.name === "renewals"}
+        <RenewalsScreen id={route.id} />
       {:else if route.name === "settings"}
         <Settings page={route.page} />
       {:else if route.name === "inbox"}

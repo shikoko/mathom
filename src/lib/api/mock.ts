@@ -5,19 +5,19 @@
 import { isCustom, isSwatch } from "../colours";
 import { boxAround, isSimple, polygonArea } from "../shape";
 import { words } from "../search-words";
-import { os } from "../platform";
 import { provider as providerInfo } from "../assistant/catalogue";
 import { isModelFile } from "../models/files";
 import * as standIn from "./preview/scans";
 import { system } from "./preview/system";
 import { ENDING_SOON_DAYS, Library, drawn, isoDate, newId, now, type ItemRow } from "./preview/library";
 import { modelsIn } from "./preview/models";
+import { aiApps } from "./preview/aiApps";
+import { renewalsIn } from "./preview/renewals";
 import type {
   Api,
   Gap,
   GapKind,
   HomeStats,
-  AiApps,
   AssistantSettings,
   Attachment,
   AttachmentKind,
@@ -64,18 +64,6 @@ const ai = {
   settings: { on: false, provider: null, model: null, keys: {} } as AssistantSettings,
   models: [{ name: "llama3.1:8b", size: 4.9e9, vision: false }],
   stop: false,
-};
-/** AI apps in the preview: off, with the path an installed copy would have. */
-const aiApps: AiApps = {
-  on: false,
-  command: {
-    mac: "/Applications/Mathom.app/Contents/MacOS/mathom",
-    windows: "C:\\Users\\you\\AppData\\Local\\Mathom\\mathom.exe",
-    linux: "/home/you/Applications/Mathom.AppImage",
-  }[os],
-  args: ["mcp"],
-  env: {},
-  warning: null,
 };
 
 const KEY_STARTS: Record<string, string> = { anthropic: "sk-ant-", openai: "sk-", gemini: "AIza" };
@@ -396,6 +384,7 @@ function writePlan(id: string, plan: PlanInput) {
 
 export const mockApi: Api = {
   preview: true,
+  ...renewalsIn(lib),
 
   async overview() {
     const today = isoDate(new Date());
