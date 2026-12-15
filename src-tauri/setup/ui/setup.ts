@@ -353,7 +353,7 @@ async function withProgress(job: () => Promise<unknown>, after: () => void) {
 async function install() {
   if (!canInstall()) return;
   if (await invoke<boolean>("running").catch(() => false)) {
-    set({ notice: "MATHOM is open: close it, then click Install again." });
+    set({ notice: "MATHOM is running: close it, or quit it from its icon in the system tray, then click Install again." });
     return;
   }
   const where = folder();
@@ -365,7 +365,7 @@ async function install() {
 
 async function uninstall() {
   if (await invoke<boolean>("running").catch(() => false)) {
-    set({ notice: "MATHOM is open: close it, then click Uninstall again." });
+    set({ notice: "MATHOM is running: close it, or quit it from its icon in the system tray, then click Uninstall again." });
     return;
   }
   await withProgress(

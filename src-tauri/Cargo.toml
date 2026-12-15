@@ -28,11 +28,15 @@ reqwest = { version = "0.13", default-features = false, features = ["json", "str
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
 serde.workspace = true
 serde_json.workspace = true
-tauri = { version = "2", features = ["protocol-asset"] }
+tauri = { version = "2", features = ["protocol-asset", "tray-icon"] }
+# Starts MATHOM when you sign in, if you ask it to, to remind you of renewals.
+tauri-plugin-autostart = "2"
 tauri-plugin-dialog = "2"
 # Reminders of renewals, as the system's own notifications.
 tauri-plugin-notification = "2"
 tauri-plugin-opener = "2"
+# Starting MATHOM again while it runs in the tray brings its window back.
+tauri-plugin-single-instance = "2"
 # Installs new versions from the project's GitHub releases.
 tauri-plugin-updater = "2"
 # Remembers where the window was (its display, place, size, maximised), for the

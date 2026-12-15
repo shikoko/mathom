@@ -235,4 +235,12 @@ export interface Api {
   setReminderSettings(settings: ReminderSettings): Promise<ReminderSettings>;
   /** Shows a notification to check they get through. */
   testReminder(): Promise<void>;
+  /** Asks where to save a calendar file of every renewal; its file name, or null when cancelled. */
+  saveCalendar(): Promise<string | null>;
+  /** Whether MATHOM starts when you sign in to the computer. */
+  startAtSignIn(): Promise<boolean>;
+  /** Starts MATHOM when you sign in, or stops it; says whether it now does. */
+  setStartAtSignIn(on: boolean): Promise<boolean>;
+  /** Calls back when Renewals is picked in the tray icon's menu. Returns a function that stops it. */
+  onOpenRenewals(callback: () => void): () => void;
 }

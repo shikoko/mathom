@@ -16,8 +16,9 @@ use tauri::{App, WebviewWindow, WebviewWindowBuilder};
 /// Opens the main window from its entry in `tauri.conf.json`, which isn't
 /// created on its own so the frame can be set per system first, in the
 /// colours of the theme it last had. It starts hidden, and shows once it's
-/// back where it was (`window_place`).
-pub fn open_main(app: &App, look: Option<crate::look::Look>) -> tauri::Result<()> {
+/// back where it was (`window_place`), unless `show` is false: MATHOM started
+/// for sign-in stays in the tray (`tray`).
+pub fn open_main(app: &App, look: Option<crate::look::Look>, show: bool) -> tauri::Result<()> {
     let config = app
         .config()
         .app
@@ -36,7 +37,7 @@ pub fn open_main(app: &App, look: Option<crate::look::Look>) -> tauri::Result<()
     #[cfg(windows)]
     let builder = builder.decorations(false);
     let window = builder.build()?;
-    crate::window_place::restore(&window);
+    crate::window_place::restore(&window, show);
     Ok(())
 }
 

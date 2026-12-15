@@ -7,6 +7,7 @@
 import { api, type ReminderSettings, type Renewal, type RenewalInput } from "../api";
 import { app } from "../app.svelte";
 import { isoDate } from "../format";
+import { go, paths } from "../router.svelte";
 import { byDate, dayFrom, needsYou } from "./model";
 
 /** How long "Remind me later" puts reminders off. */
@@ -22,6 +23,8 @@ class Renewals {
   /** The add form is open, or the edit form for one. */
   form = $state<{ editing: Renewal | null } | null>(null);
   settings = $state<ReminderSettings | null>(null);
+  /** Whether MATHOM starts when you sign in; null until asked. */
+  signIn = $state<boolean | null>(null);
   private started = false;
 
   /** Soonest first, with ones just dealt with after the rest. */
@@ -54,6 +57,7 @@ class Renewals {
       this.today = now;
       void this.load();
     }, 60_000);
+    api.onOpenRenewals(() => go(paths.renewals()));
   }
 
   async load() {
@@ -111,6 +115,22 @@ class Renewals {
     const current = await this.loadSettings();
     try {
       this.settings = await api.setReminderSettings({ ...current, ...change });
+    } catch (error) {
+      app.fail(error);
+    }
+  }
+
+  async loadSignIn() {
+    try {
+      this.signIn ??= await api.startAtSignIn();
+    } catch (error) {
+      app.fail(error);
+    }
+  }
+
+  async setSignIn(on: boolean) {
+    try {
+      this.signIn = await api.setStartAtSignIn(on);
     } catch (error) {
       app.fail(error);
     }

@@ -29,16 +29,18 @@ pub fn plugin<R: Runtime>() -> TauriPlugin<R> {
         .build()
 }
 
-/// Puts the window back where it was, then shows it: it starts hidden
-/// (tauri.conf.json), so it isn't seen on the main display first. If the
-/// display it was on isn't connected now, the plugin leaves the place to the
-/// system, so it's never off screen.
-pub fn restore<R: Runtime>(window: &WebviewWindow<R>) {
+/// Puts the window back where it was, then shows it with `show`: it starts
+/// hidden (tauri.conf.json), so it isn't seen on the main display first. If
+/// the display it was on isn't connected now, the plugin leaves the place to
+/// the system, so it's never off screen.
+pub fn restore<R: Runtime>(window: &WebviewWindow<R>, show: bool) {
     if let Err(error) = window.restore_state(KEPT) {
         eprintln!("MATHOM couldn't put its window back where it was: {error}");
     }
-    let _ = window.show();
-    let _ = window.set_focus();
+    if show {
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
 }
 
 /// Saves where the window is now. Installing an update closes MATHOM without

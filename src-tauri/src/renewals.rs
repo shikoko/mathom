@@ -3,14 +3,14 @@
 //! each as the system's notification; one missed while it was closed comes
 //! the next time it starts, after the time of day they're set for.
 
+use std::fs;
 use std::thread;
 use std::time::Duration;
 
 use chrono::{Local, NaiveTime};
-use mathom_core::{
-    Crumb, DueReminder, PlaceKind, ReminderSettings, Renewal, RenewalInput, RenewalVerb,
-};
+use mathom_core::{DueReminder, ReminderSettings, Renewal, RenewalInput, RenewalVerb};
 use tauri::{AppHandle, Manager, State};
+use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_notification::NotificationExt;
 
 use crate::AppState;
@@ -65,12 +65,42 @@ pub async fn reminder_settings(state: State<'_, AppState>) -> Result<ReminderSet
     with(&state, |s| s.reminder_settings())
 }
 
+/// Saves how reminders come, and puts MATHOM's icon in the tray or takes it
+/// away as `keepRunning` says.
 #[tauri::command]
 pub async fn set_reminder_settings(
+    app: AppHandle,
     state: State<'_, AppState>,
     settings: ReminderSettings,
 ) -> Result<ReminderSettings> {
-    with(&state, |s| s.set_reminder_settings(settings))
+    let saved = with(&state, |s| s.set_reminder_settings(settings))?;
+    crate::tray::keep_running(&app, saved.keep_running);
+    Ok(saved)
+}
+
+/// Asks where to save the calendar file of every renewal, and saves it
+/// there. Says the file's name, or None when the user cancels.
+#[tauri::command]
+pub async fn save_calendar(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> std::result::Result<Option<String>, String> {
+    let stamp = chrono::Utc::now().naive_utc();
+    let text = with(&state, |s| s.renewals_calendar(today(), stamp)).map_err(|e| e.to_string())?;
+    let Some(path) = app
+        .dialog()
+        .file()
+        .add_filter("Calendar", &["ics"])
+        .set_file_name("MATHOM renewals.ics")
+        .blocking_save_file()
+    else {
+        return Ok(None);
+    };
+    let path = path.into_path().map_err(|e| e.to_string())?;
+    fs::write(&path, text).map_err(|e| format!("The calendar couldn't be saved there: {e}"))?;
+    Ok(path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned()))
 }
 
 /// Shows a notification like a reminder's, so you can see they get through.
@@ -162,18 +192,6 @@ pub fn when(days: i64) -> String {
     }
 }
 
-/// Where it's kept, without the home: "Office › Desk".
-fn kept(path: &[Crumb]) -> Option<String> {
-    let last = path.len().saturating_sub(1);
-    let names: Vec<&str> = path
-        .iter()
-        .enumerate()
-        .filter(|(i, c)| c.kind != PlaceKind::Home && (c.kind != PlaceKind::Level || *i == last))
-        .map(|(_, c)| c.name.as_str())
-        .collect();
-    (!names.is_empty()).then(|| names.join(" › "))
-}
-
 /// A reminder's title and body.
 pub fn words(reminder: &DueReminder) -> (String, String) {
     let r = &reminder.renewal;
@@ -193,7 +211,7 @@ pub fn words(reminder: &DueReminder) -> (String, String) {
         (RenewalVerb::Renews, _) => "It renews by itself: check it still suits you.",
         (RenewalVerb::Due, _) => "Time to book it or do it.",
     };
-    let body = match kept(&r.place_path) {
+    let body = match r.kept_in() {
         Some(place) => format!("{what} It's kept in {place}."),
         None => what.to_string(),
     };

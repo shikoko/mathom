@@ -3,13 +3,14 @@
 //! warranties kept on items. Each has a date, how often it comes round, how
 //! early it starts reminding, and where its paper is kept.
 
+mod calendar;
 mod remind;
 mod rows;
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::types::Crumb;
+use crate::types::{Crumb, PlaceKind};
 
 pub use remind::DueReminder;
 
@@ -80,6 +81,24 @@ pub struct Renewal {
     pub from_item: bool,
 }
 
+impl Renewal {
+    /// Where it's kept, without the home: "Office › Desk". A level only
+    /// shows when it's kept on the level itself.
+    pub fn kept_in(&self) -> Option<String> {
+        let last = self.place_path.len().saturating_sub(1);
+        let names: Vec<&str> = self
+            .place_path
+            .iter()
+            .enumerate()
+            .filter(|(i, c)| {
+                c.kind != PlaceKind::Home && (c.kind != PlaceKind::Level || *i == last)
+            })
+            .map(|(_, c)| c.name.as_str())
+            .collect();
+        (!names.is_empty()).then(|| names.join(" › "))
+    }
+}
+
 /// A renewal as the add and edit form sends it.
 #[derive(Debug, Clone, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -106,6 +125,10 @@ pub struct ReminderSettings {
     /// After a renewal's first reminder, how many days before the date to
     /// remind again: 0 is the day itself.
     pub again: Vec<u32>,
+    /// Whether closing the window leaves MATHOM running in the tray or the
+    /// menu bar, so reminders still come.
+    #[serde(default)]
+    pub keep_running: bool,
 }
 
 impl Default for ReminderSettings {
@@ -114,6 +137,7 @@ impl Default for ReminderSettings {
             notify: true,
             at: "09:00".into(),
             again: vec![7, 0],
+            keep_running: false,
         }
     }
 }

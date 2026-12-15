@@ -122,6 +122,10 @@ export interface Words {
   systemSettings: string;
   /** Where the system lets an app show notifications, after "in": "System Settings › Notifications". */
   notificationSettings: string;
+  /** Where an app that runs without a window keeps its icon, after "in": "the menu bar", "the system tray". */
+  tray: string;
+  /** Starting a session on the computer, after "when you": "log in", "sign in". */
+  signIn: string;
   /**
    * Where to type a command, after "in": "Terminal", "PowerShell". Commands
    * shown on Windows are written for PowerShell.
@@ -138,6 +142,8 @@ const WORDS: Record<Os, Words> = {
     hidesFromScreenshots: true,
     systemSettings: "System Settings",
     notificationSettings: "System Settings › Notifications",
+    tray: "the menu bar",
+    signIn: "log in",
     terminal: "Terminal",
   },
   windows: {
@@ -148,6 +154,8 @@ const WORDS: Record<Os, Words> = {
     hidesFromScreenshots: true,
     systemSettings: "Windows Settings",
     notificationSettings: "Settings › System › Notifications",
+    tray: "the system tray",
+    signIn: "sign in",
     terminal: "PowerShell",
   },
   linux: {
@@ -158,6 +166,8 @@ const WORDS: Record<Os, Words> = {
     hidesFromScreenshots: false,
     systemSettings: "your desktop's settings",
     notificationSettings: "your desktop's notification settings",
+    tray: "the system tray",
+    signIn: "log in",
     terminal: "a terminal",
   },
 };
