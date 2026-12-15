@@ -50,17 +50,17 @@ drag to look and tap a name to turn to it. Things you scan turn round on their
 own page. It's in the betas now: export the scan from the phone app as a
 splat (SPZ or PLY). A room can keep a mesh scan beside it (GLB, OBJ or USDZ)
 for its shape: its walls, its size and the furniture in it; the set shows
-either. The GIF is the app's own browser preview: its sample Bedroom laid
-out like the scan credited below, and the scan dropped on it.
+either. The GIF is the app's own browser preview: its sample living room
+laid out like the scan credited below, and the scan dropped on it.
 
 <p align="center">
-  <img src="docs/images/splat-room.gif" width="800" alt="MATHOM's home screen. Tapping the Bedroom on the house opens it as a scanned room, real down to the books on its shelves, with names like Desk and Bed pointing into it. Look around goes inside at eye height, looking across the bed to the desk and the window, then turns to an armchair and round to the shelves, then Back to the set steps out again. Inside, the room's name and its things sit on a backing, clear of the edges.">
+  <img src="docs/images/splat-room.gif" width="800" alt="MATHOM's home screen. Tapping the Living room on the house opens it as a scanned room, bright and real down to the painting over the sofa, with names like Sofa, Coffee table and Armchair pointing into it. Look around goes inside at eye height, facing the sofa under the painting, turns to the window and two armchairs, and a tap on Armchair turns to it and lights it up; then Back to the set steps out again. The room's name and its things sit on a backing, clear of the edges.">
 </p>
 
 <p align="center"><sub>The room is a Gaussian splat scan:
-<a href="https://superspl.at/scene/be2f6e31">"Room_dataset_20261203"</a> by
-Iliyas Omarov, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY
-4.0</a>, cropped to the room.</sub></p>
+<a href="https://superspl.at/scene/c37cb759">"Studio 11"</a> by milanoski,
+<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, cropped
+to the living room and thinned to 1.2 million splats.</sub></p>
 
 ## What MATHOM is
 
