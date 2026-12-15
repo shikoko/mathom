@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<!-- The repository's share picture: the source of social-preview.png
+     (1280x640), uploaded by hand on GitHub (Settings, General, Social
+     preview). social-preview.mjs next to this file renders it.
+     The first-run LED house (src/lib/components/LedHouse.svelte), stopped
+     with the Office lit and a passport found in it, beside the first-run
+     screen's words, in the Ion theme. -->
+<html lang="en-GB">
+<head>
+<meta charset="UTF-8">
+<title>MATHOM share picture</title>
+<style>
+  @font-face { font-family: "Google Sans"; src: url(../../node_modules/@fontsource-variable/google-sans/files/google-sans-latin-wght-normal.woff2) format("woff2"); font-weight: 400 700; }
+  @font-face { font-family: "JetBrains Mono"; src: url(../../node_modules/@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2) format("woff2"); font-weight: 100 800; }
+  /* The Ion theme's colours (src/themes.css). */
+  :root {
+    --bg: #0a0c11; --surface-3: #191d26; --text-strong: #f7f9ff; --text-2: #c4cad7;
+    --muted: #9ba2b3; --faint: #838a9c; --accent: #38d9ff; --logo-off: #1e232d;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100vw; height: 100vh; overflow: hidden; }
+  body { position: relative; background: var(--bg); color: var(--text-strong); font-family: "Google Sans", sans-serif; -webkit-font-smoothing: antialiased; }
+  .mono { font-family: "JetBrains Mono", monospace; text-transform: uppercase; letter-spacing: .14em; }
+  .text { position: absolute; z-index: 1; left: 80px; top: 80px; bottom: 76px; display: flex; flex-direction: column; }
+  .wordmark { display: block; }
+  h1 { margin-top: 56px; font-size: 72px; font-weight: 600; line-height: 1; letter-spacing: -.035em; }
+  /* The wordmark's full stop: a square in the accent. */
+  .stop { display: inline-block; width: .15em; height: .15em; margin-left: .06em; background: var(--accent); }
+  .line { margin-top: 26px; font-size: 25px; line-height: 1.4; color: var(--muted); }
+  .name { margin-top: auto; font-size: 15px; line-height: 1.35; color: var(--faint); }
+  .panel { position: absolute; left: 580px; top: 0; width: 620px; height: 640px; }
+  /* The unlit cells fade out towards the edges, so the panel has no frame. */
+  .panel canvas { display: block; mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 58%, transparent 100%); }
+  .tag { position: absolute; transform: translateY(-60%); display: flex; flex-direction: column; gap: 3px; padding: 10px 14px; border-radius: 6px; background: var(--surface-3); white-space: nowrap; }
+  .tag .mono { font-size: 12px; color: var(--muted); }
+  .tag b { font-size: 19px; font-weight: 500; }
+</style>
+</head>
+<body>
+  <div class="text">
+    <svg class="wordmark" aria-label="MATHOM"></svg>
+    <h1>Never wonder<br>where you put it<span class="stop"></span></h1>
+    <p class="line">Everything you own and where it is,<br>with the papers that go with it.</p>
+    <p class="name mono">My Assets, Titles, Household<br>&amp; Official Matters</p>
+  </div>
+  <div class="panel"><canvas></canvas><div class="tag"><span class="mono">Office</span><b>Passport</b></div></div>
+
+<script>
+  const css = getComputedStyle(document.documentElement);
+  const colour = (name) => css.getPropertyValue(name).trim();
+  const ON = colour("--text-strong"), DIM = colour("--text-2"), ACCENT = colour("--accent"), OFF = colour("--logo-off");
+
+  // The wordmark (src/lib/components/Logo.svelte): 5x7 letters with a blank
+  // column after each, unlit cells showing, then a 2x2 full stop in the accent.
+  const GLYPHS = {
+    M: "10001110111010110101100011000110001",
+    A: "01110100011000111111100011000110001",
+    T: "11111001000010000100001000010000100",
+    H: "10001100011000111111100011000110001",
+    O: "01110100011000110001100011000101110",
+  };
+  function wordmark(svg, text, pitch) {
+    const size = pitch - 1;
+    const cells = [];
+    [...text].forEach((letter, n) => {
+      for (let row = 0; row < 7; row++)
+        for (let col = 0; col < 6; col++)
+          cells.push([n * 6 + col, row, col < 5 && GLYPHS[letter][row * 5 + col] === "1" ? ON : OFF]);
+    });
+    for (const dx of [0, 1]) for (const row of [5, 6]) cells.push([text.length * 6 + dx, row, ACCENT]);
+    const w = (text.length * 6 + 2) * pitch - 1, h = 7 * pitch - 1;
+    svg.setAttribute("width", w);
+    svg.setAttribute("height", h);
+    svg.innerHTML = cells.map(([x, y, fill]) => `<rect x="${x * pitch}" y="${y * pitch}" width="${size}" height="${size}" fill="${fill}"/>`).join("");
+  }
+
+  // The isometric view (src/lib/plan.ts, projector and facingWalls).
+  const DEG = Math.PI / 180;
+  const cs = Math.cos(-45 * DEG), ss = Math.sin(-45 * DEG), ct = Math.cos(55 * DEG), st = Math.sin(55 * DEG);
+  const project = (x, y, z = 0) => [x * cs - y * ss, ct * (x * ss + y * cs) - st * z];
+  const depth = (r) => ct * ((r.x + r.w / 2) * ss + (r.y + r.h / 2) * cs);
+  function facingWalls(pts) {
+    let area = 0;
+    pts.forEach((p, i) => { const q = pts[(i + 1) % pts.length]; area += p.x * q.y - q.x * p.y; });
+    const sign = area > 0 ? 1 : -1;
+    return pts.flatMap((p, wall) => {
+      const q = pts[(wall + 1) % pts.length];
+      const len = Math.hypot(q.x - p.x, q.y - p.y) || 1;
+      const n = { x: ((q.y - p.y) / len) * sign, y: (-(q.x - p.x) / len) * sign };
+      return n.x * ss + n.y * cs > 1e-3 ? [{ wall, shaded: n.x * cs - n.y * ss < 0 }] : [];
+    });
+  }
+
+  // The first-run house, as LedHouse.svelte draws it, with one room raised and lit.
+  const ROOMS = [
+    ["Living room", 0, 0, 280, 220], ["Kitchen", 280, 0, 180, 140], ["Bathroom", 460, 0, 160, 140],
+    ["Hallway", 280, 140, 180, 80], ["Office", 460, 140, 160, 260], ["Bedroom", 0, 220, 280, 180],
+    ["Garage", 280, 220, 180, 180],
+  ].map(([name, x, y, w, h]) => ({ name, rect: { x, y, w, h } }));
+  const LIFT = 34, THICK = 10, INSET = 5;
+
+  function ledHouse(panel, { pitch, pad, lit, at, ring }) {
+    const canvas = panel.querySelector("canvas");
+    const tag = panel.querySelector(".tag");
+    const width = panel.clientWidth, height = panel.clientHeight;
+    const cols = Math.floor(width / pitch), rows = Math.floor(height / pitch);
+    canvas.width = width * devicePixelRatio;
+    canvas.height = height * devicePixelRatio;
+    canvas.style.width = width + "px";
+    canvas.style.height = height + "px";
+    // The drawing, small: one pixel for each cell.
+    const lo = document.createElement("canvas");
+    lo.width = cols;
+    lo.height = rows;
+    const pen = lo.getContext("2d", { willReadFrequently: true });
+    const lift = (room) => (room.name === lit ? LIFT : 0);
+
+    // The house fitted into the panel, in cells.
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const { rect: r } of ROOMS)
+      for (const [x, y] of [[r.x, r.y], [r.x + r.w, r.y], [r.x, r.y + r.h], [r.x + r.w, r.y + r.h]])
+        for (const z of [-THICK, LIFT + 14]) {
+          const [sx, sy] = project(x, y, z);
+          minX = Math.min(minX, sx); maxX = Math.max(maxX, sx);
+          minY = Math.min(minY, sy); maxY = Math.max(maxY, sy);
+        }
+    const scale = Math.min((cols - pad * 2) / (maxX - minX), (rows - pad * 2) / (maxY - minY));
+    const ox = (cols - (maxX - minX) * scale) / 2, oy = (rows - (maxY - minY) * scale) / 2;
+    const at3 = (x, y, z) => { const [sx, sy] = project(x, y, z); return [(sx - minX) * scale + ox, (sy - minY) * scale + oy]; };
+    const shape = (pts) => { pen.beginPath(); pts.forEach(([x, y], n) => (n ? pen.lineTo(x, y) : pen.moveTo(x, y))); pen.closePath(); };
+
+    const ordered = [...ROOMS].sort((a, b) => Number(lift(a) > 0) - Number(lift(b) > 0) || depth(a.rect) - depth(b.rect));
+    for (const room of ordered) {
+      const z = lift(room), on = z > 0;
+      const x = room.rect.x + INSET, y = room.rect.y + INSET, w = room.rect.w - INSET * 2, h = room.rect.h - INSET * 2;
+      const corners = [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }];
+      for (const { wall, shaded } of facingWalls(corners)) {
+        const a = corners[wall], b = corners[(wall + 1) % corners.length];
+        shape([at3(a.x, a.y, z), at3(b.x, b.y, z), at3(b.x, b.y, z - THICK), at3(a.x, a.y, z - THICK)]);
+        pen.fillStyle = on ? ACCENT : DIM;
+        pen.globalAlpha = on ? (shaded ? 0.45 : 0.7) : shaded ? 0.14 : 0.22;
+        pen.fill();
+      }
+      shape([at3(x, y, z), at3(x + w, y, z), at3(x + w, y + h, z), at3(x, y + h, z)]);
+      // A room in front hides what's behind it.
+      pen.globalAlpha = 1;
+      pen.globalCompositeOperation = "destination-out";
+      pen.fill();
+      pen.globalCompositeOperation = "source-over";
+      pen.fillStyle = on ? ACCENT : DIM;
+      pen.globalAlpha = on ? 0.6 : 0.3;
+      pen.fill();
+      pen.globalAlpha = on ? 1 : 0.75;
+      pen.strokeStyle = on ? ACCENT : ON;
+      pen.lineWidth = 1;
+      pen.stroke();
+    }
+
+    // Rings going out from where the thing is kept, `ring` of the way through.
+    const [px, py] = at3(at.x, at.y, LIFT);
+    for (const k of [0, 0.5]) {
+      if (ring < k) continue;
+      const q = (ring - k) % 1;
+      pen.beginPath();
+      pen.ellipse(px, py, 1 + q * 7, (1 + q * 7) * 0.58, 0, 0, Math.PI * 2);
+      pen.strokeStyle = ON;
+      pen.globalAlpha = (1 - q) * 0.9;
+      pen.stroke();
+    }
+    pen.globalAlpha = 1;
+    pen.fillStyle = ON;
+    pen.fillRect(Math.round(px) - 1, Math.round(py) - 1, 2, 2);
+
+    // The tag sits off the lit room's far corner.
+    const { x, y, w, h } = ROOMS.find((r) => r.name === lit).rect;
+    const top = [at3(x, y, LIFT), at3(x + w, y, LIFT), at3(x, y + h, LIFT), at3(x + w, y + h, LIFT)];
+    tag.style.left = (Math.max(...top.map(([cx]) => cx)) + 1) * pitch + "px";
+    tag.style.top = (Math.min(...top.map(([, cy]) => cy)) + 1) * pitch + "px";
+
+    // Each pixel becomes a cell: lit in three steps of brightness, faint
+    // areas every other cell like a half-tone, unlit where there's nothing.
+    const data = pen.getImageData(0, 0, cols, rows).data;
+    const ctx = canvas.getContext("2d");
+    ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+    const size = pitch - 2;
+    for (let row = 0; row < rows; row++)
+      for (let col = 0; col < cols; col++) {
+        const i = (row * cols + col) * 4, a = data[i + 3] / 255;
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = OFF;
+        ctx.fillRect(col * pitch, row * pitch, size, size);
+        if (a > 0.12 && !(a <= 0.4 && (row + col) % 2 === 1)) {
+          ctx.globalAlpha = a > 0.7 ? 1 : a > 0.4 ? 0.7 : 0.32;
+          ctx.fillStyle = `rgb(${data[i]} ${data[i + 1]} ${data[i + 2]})`;
+          ctx.fillRect(col * pitch, row * pitch, size, size);
+        }
+      }
+  }
+
+  wordmark(document.querySelector(".wordmark"), "MATHOM", 5);
+  ledHouse(document.querySelector(".panel"), { pitch: 8, pad: 7, lit: "Office", at: { x: 555, y: 255 }, ring: 1.3 });
+</script>
+</body>
+</html>
