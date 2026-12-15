@@ -15,7 +15,7 @@ const BOARD = [
   ["HOUSE PLAN", "WORKS"],
   ["3D HOUSE", "BUILDING"],
   ["DOCUMENTS", "NEXT"],
-  ["RENEWALS", "LATER"],
+  ["RENEWALS", "BETA"],
   ["SYNC", "LATER"],
   ["INSTALLERS", "BETA"],
 ];

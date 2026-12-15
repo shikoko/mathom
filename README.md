@@ -43,7 +43,7 @@ time, and it changes most days.
   [Where your data lives](#where-your-data-lives)).
 
 <p align="center">
-  <img src="docs/images/progress.svg" width="480" alt="A departures board of where things stand. Inventory: works. Search: works. House plan: works. 3D house: building. Documents: next. Renewals: later. Sync: later. Installers: beta.">
+  <img src="docs/images/progress.svg" width="480" alt="A departures board of where things stand. Inventory: works. Search: works. House plan: works. 3D house: building. Documents: next. Renewals: beta. Sync: later. Installers: beta.">
 </p>
 
 ### Where it's heading
@@ -104,8 +104,15 @@ something you choose to turn on.
 - **Search.** Live search across names, tags, places, notes, serial numbers,
   shops and your own fields. The house moves aside to sit next to the results,
   and the rooms with matches light up on it.
+- **Renewals.** Passports and ID cards that end, policies and subscriptions
+  that renew by themselves, and services that fall due, on one departures
+  board, soonest first, with the warranties on your things beside them. Each
+  says where its paper is kept, and reminds you as early as you like before
+  its day, as a notification while MATHOM is open (any that came while it was
+  closed show when it next opens). Say it's renewed and a repeating one moves
+  on to its next date.
 - **Home.** A board of widgets around the house: what you have and what it's
-  worth, warranties ending in the next 90 days, and what you added lately.
+  worth, the renewals coming up, and what you added lately.
   Arrange them to suit you: drag to move them, resize them from their corners,
   and add or take them away.
 - **Your AI app, asking MATHOM.** Turn on AI apps in Settings, and Claude,
@@ -323,8 +330,8 @@ laid out.
 
 - **Documents:** passports, contracts, policies and other papers, with their
   scans and the dates that matter.
-- **Renewals and reminders:** insurance, passports, subscriptions and
-  warranties, with a reminder before each one runs out.
+- **Reminders while MATHOM is closed:** keep running in the tray or menu bar, start
+  when you sign in, and a calendar file of every renewal's date.
 - **Backup and sync:** encrypted, to a folder you choose or a service like
   Google Drive, so the library can be on more than one computer.
 - **Releases:** the first stable release, and installers signed for Windows
