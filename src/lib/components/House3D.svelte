@@ -1,10 +1,8 @@
-<!-- Home's house in 3D. From afar it's the plan, flat, with the rooms' names
-     out on the rails like the SVG house; tap a room and it opens up as a set,
-     seen from the front with the wall on your side gone (house3d/stage.ts).
-     A room with a splat scan shows as scanned, and Look around steps inside
-     it: drag to look, tap a name to turn to it; one with a shape scan too
-     can show that instead. three.js is loaded with it, only when Home shows
-     the house. -->
+<!-- Home's house in 3D. From afar it's the plan, flat, with the rooms' names out on the rails
+     like the SVG house; tap a room and it opens up as a set, seen from the front with the wall
+     on your side gone (house3d/stage.ts). A room with a splat scan shows as scanned, and Look
+     around steps inside it: drag to look, tap a name to turn to it; one with a shape scan too
+     can show that instead. three.js is loaded with it, only when Home shows the house. -->
 <script lang="ts">
   import { onMount, untrack } from "svelte";
   import { cubicInOut } from "svelte/easing";
@@ -58,6 +56,8 @@
     onmodelfail?: (id: string) => void;
     /** Which of a room's shape and look scans shows, and the rooms that show their shape. */
     scans?: ScanShows;
+    /** The camera's inside the room on show's scan (bound: the stage says). */
+    inside?: boolean;
   }
 
   let {
@@ -81,6 +81,7 @@
     ondragpanel,
     onmodelfail,
     scans,
+    inside = $bindable(false),
   }: Props = $props();
 
   /** Narrower than this, the names stay off the stage. */
@@ -97,9 +98,8 @@
   let settled = $state(true);
   /** The house is being turned by hand. */
   let turning = $state(false);
-  /** The room on show has a splat scan, and the camera's inside it. */
+  /** The room on show has a splat scan. */
   let scan = $state(false);
-  let inside = $state(false);
   let hot = $state<string | null>(null);
   let hotPart = $state<string | null>(null);
   /** The piece under the pointer in the set. */
