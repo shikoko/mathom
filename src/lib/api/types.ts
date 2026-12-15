@@ -28,6 +28,9 @@ import type {
   PlanInput,
   Point,
   ProviderId,
+  ReminderSettings,
+  Renewal,
+  RenewalInput,
   Scan,
   ScansStarted,
   SearchResults,
@@ -218,4 +221,18 @@ export interface Api {
   deleteVault(): Promise<void>;
   /** Calls back when the vault opens or locks, including by itself. Returns a function that stops it. */
   onVaultChanged(callback: () => void): () => void;
+
+  /** Every renewal, with warranties from items, soonest first. */
+  renewals(): Promise<Renewal[]>;
+  createRenewal(input: RenewalInput): Promise<Renewal>;
+  updateRenewal(id: string, input: RenewalInput): Promise<Renewal>;
+  deleteRenewal(id: string): Promise<void>;
+  /** Says it was dealt with: a repeating one moves on, a one-off needs its new date. */
+  renew(id: string, date: string | null): Promise<Renewal>;
+  /** Puts its reminders off until a day. */
+  snoozeRenewal(id: string, until: string): Promise<Renewal>;
+  reminderSettings(): Promise<ReminderSettings>;
+  setReminderSettings(settings: ReminderSettings): Promise<ReminderSettings>;
+  /** Shows a notification to check they get through. */
+  testReminder(): Promise<void>;
 }

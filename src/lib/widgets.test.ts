@@ -85,13 +85,13 @@ describe("making room on a full board", () => {
     const house = { x: 0, y: 0, w: 9, h: 8 };
     expect(shrinkClear(house, { x: 6, y: 0, w: 3, h: 3 }, WIDGETS.house.min)).toEqual({ x: 0, y: 0, w: 6, h: 8 });
     expect(shrinkClear(house, { x: 0, y: 6, w: 9, h: 2 }, WIDGETS.house.min)).toEqual({ x: 0, y: 0, w: 9, h: 6 });
-    // Ending soon is 3 wide and at least 2 tall: a 3 × 2 block in its middle leaves nothing big enough.
-    expect(shrinkClear({ x: 9, y: 2, w: 3, h: 3 }, { x: 9, y: 3, w: 3, h: 2 }, WIDGETS.ending.min)).toBeNull();
+    // Renewals is 3 wide and at least 2 tall: a 3 × 2 block in its middle leaves nothing big enough.
+    expect(shrinkClear({ x: 9, y: 2, w: 3, h: 3 }, { x: 9, y: 3, w: 3, h: 2 }, WIDGETS.renewals.min)).toBeNull();
   });
 
   it("sends back what can't shrink, and never the house", () => {
     const way = makeWay("gaps", { x: 9, y: 2, w: 3, h: 3 }, board())!;
-    expect(way.removed).toEqual(["ending"]);
+    expect(way.removed).toEqual(["renewals"]);
     expect(way.shrunk).toEqual([]);
     expect(way.widgets.find((w) => w.kind === "gaps")).toEqual({ kind: "gaps", x: 9, y: 2, w: 3, h: 3 });
     // Over the middle of the house, nothing big enough is left of it.
@@ -116,7 +116,7 @@ describe("making room on a full board", () => {
     expect(way.removed).toEqual([]);
     expect(way.at).toEqual({ x: 9, y: 1, w: 3, h: 2 });
     expect(way.widgets.find((w) => w.kind === "house")).toEqual({ kind: "house", x: 0, y: 0, w: 9, h: 8 });
-    expect(way.shrunk.sort()).toEqual(["ending", "totals"]);
+    expect(way.shrunk.sort()).toEqual(["renewals", "totals"]);
   });
 
   it("makes the house smaller when nothing else can give way", () => {

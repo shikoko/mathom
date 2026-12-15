@@ -204,4 +204,14 @@ export const tauriApi: Api = {
   setVaultSettings: (settings) => invoke("set_vault_settings", { settings }),
   deleteVault: () => invoke("delete_vault"),
   onVaultChanged: (callback) => stopper(listen("vault-changed", () => callback())),
+
+  renewals: () => invoke("renewals"),
+  createRenewal: (input) => invoke("create_renewal", { input }),
+  updateRenewal: (id, input) => invoke("update_renewal", { id, input }),
+  deleteRenewal: (id) => invoke("delete_renewal", { id }),
+  renew: (id, date) => invoke("renew", { id, date }),
+  snoozeRenewal: (id, until) => invoke("snooze_renewal", { id, until }),
+  reminderSettings: () => invoke("reminder_settings"),
+  setReminderSettings: (settings) => invoke("set_reminder_settings", { settings }),
+  testReminder: () => invoke("test_reminder"),
 };

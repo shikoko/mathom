@@ -1,10 +1,12 @@
 <script lang="ts">
   import { paths, router } from "../router.svelte";
   import Icon, { type IconName } from "./Icon.svelte";
+  import { renewals } from "../renewals/state.svelte";
 
   const tabs: { label: string; href: string; icon: IconName; screens: string[] }[] = [
     { label: "Home", href: paths.home(), icon: "home", screens: ["home", "places"] },
     { label: "Items", href: paths.items(), icon: "list", screens: ["items", "item", "add", "edit"] },
+    { label: "Renewals", href: paths.renewals(), icon: "bell", screens: ["renewals"] },
     { label: "Search", href: paths.search(), icon: "search", screens: ["search"] },
   ];
 
@@ -50,6 +52,9 @@
     <a href={tab.href} aria-current={i === current ? "page" : undefined} bind:this={links[i]}>
       <Icon name={tab.icon} />
       {tab.label}
+      {#if tab.icon === "bell" && renewals.needing.length}
+        <span class="count mono" title="{renewals.needing.length} need you">{renewals.needing.length}</span>
+      {/if}
     </a>
   {/each}
 </nav>
@@ -88,6 +93,19 @@
 
   a[aria-current="page"] {
     color: var(--text-strong);
+  }
+
+  /* How many renewals need you, beside the tab's name. */
+  .count {
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: var(--radius-s);
+    background: var(--accent-floor);
+    color: var(--accent);
+    font-size: 11px;
+    line-height: 18px;
+    text-align: center;
   }
 
   /* One fill that slides to the tab you pick, bracketed at its corners by

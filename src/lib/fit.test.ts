@@ -66,7 +66,9 @@ describe("text in widgets", () => {
   });
 
   it("is drawn by a widget's own component, where these checks reach it", () => {
-    const body = home.match(/\{#snippet widgetBody\([\s\S]*?\{\/snippet\}/)?.[0] ?? "";
+    const snippet = home.match(/\{#snippet widgetBody\([\s\S]*?\{\/snippet\}/)?.[0] ?? "";
+    expect([...snippet.matchAll(/<([a-zA-Z][\w.-]*)/g)].map((m) => m[1])).toEqual(["WidgetBody"]);
+    const body = widgets["/src/lib/widgets/WidgetBody.svelte"]?.split("</script>")[1] ?? "";
     expect(body).not.toBe("");
     const tags = [...body.matchAll(/<([a-zA-Z][\w.-]*)/g)].map((m) => m[1]);
     expect(tags.filter((t) => !/^[A-Z]/.test(t))).toEqual([]);

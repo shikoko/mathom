@@ -17,6 +17,7 @@ mod overview;
 pub mod picture;
 mod places;
 mod plan;
+mod renewals;
 mod scans;
 mod search;
 mod seed;
@@ -30,6 +31,10 @@ pub use edits::*;
 pub use error::{Error, Result};
 pub use model_files::MODEL_TYPES;
 pub use model_types::*;
+pub use renewals::{
+    DueReminder, Every, EveryUnit, ReminderSettings, Renewal, RenewalInput, RenewalKind,
+    RenewalVerb,
+};
 pub use scans::ScanTarget;
 pub use stats::{Gap, GapKind, HomeStats, RoomStats, ValueStats};
 pub use store::Store;

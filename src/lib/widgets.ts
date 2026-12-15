@@ -19,7 +19,11 @@ export type WidgetKind =
   | "byroom"
   | "heatmap"
   | "gaps"
-  | "insurance";
+  | "insurance"
+  | "renewals"
+  | "yearahead"
+  | "dueathome"
+  | "nextup";
 
 /** The gallery's sections, in the order it shows them. */
 export const GROUPS = ["Home", "Things", "Dates", "Money", "To do"] as const;
@@ -145,6 +149,38 @@ export const WIDGETS: Record<WidgetKind, WidgetSpec> = {
     min: { w: 3, h: 2 },
     max: { w: 6, h: 4 },
   },
+  renewals: {
+    name: "Renewals",
+    about: "The next passports, policies and services to renew, off the departures board.",
+    group: "Dates",
+    size: { w: 3, h: 3 },
+    min: { w: 3, h: 2 },
+    max: { w: 6, h: ROWS },
+  },
+  yearahead: {
+    name: "Year ahead",
+    about: "Every renewal in the year ahead, on a line from today, the ones that need you lit.",
+    group: "Dates",
+    size: { w: 6, h: 2 },
+    min: { w: 4, h: 2 },
+    max: { w: COLS, h: 4 },
+  },
+  dueathome: {
+    name: "Due at home",
+    about: "The rooms that keep the papers for what needs renewing, lit on the plan.",
+    group: "Dates",
+    size: { w: 4, h: 3 },
+    min: { w: 3, h: 2 },
+    max: { w: 8, h: 6 },
+  },
+  nextup: {
+    name: "Next up",
+    about: "The next renewal that needs you, and a button to say it's done.",
+    group: "Dates",
+    size: { w: 3, h: 3 },
+    min: { w: 2, h: 2 },
+    max: { w: 4, h: 4 },
+  },
   insurance: {
     name: "For insurance",
     about: "What it would cost to replace everything, and how much of it receipts could prove.",
@@ -161,7 +197,7 @@ export const KINDS = Object.keys(WIDGETS) as WidgetKind[];
 export const DEFAULT_BOARD: Widget[] = [
   { kind: "house", x: 0, y: 0, w: 9, h: 8 },
   { kind: "totals", x: 9, y: 0, w: 3, h: 2 },
-  { kind: "ending", x: 9, y: 2, w: 3, h: 3 },
+  { kind: "renewals", x: 9, y: 2, w: 3, h: 3 },
   { kind: "recent", x: 9, y: 5, w: 3, h: 3 },
 ];
 

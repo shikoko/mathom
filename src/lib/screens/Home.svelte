@@ -30,7 +30,7 @@
   import RoomColour from "../components/RoomColour.svelte";
   import HouseCaption from "../components/HouseCaption.svelte";
   import WidgetBoard from "../components/WidgetBoard.svelte";
-  import { money, nameList, plural } from "../format";
+  import { nameList, plural } from "../format";
   import { firstRun } from "../firstRun.svelte";
   import { drawn } from "../motion";
   import {
@@ -53,17 +53,8 @@
   import { mergeEdits, pinEdit, reshapeEdits, showEdits, toLevelEdits } from "../planEdits";
   import { ariaShortcut, cap, keyName, modHeld } from "../platform";
   import { paths } from "../router.svelte";
-  import { WIDGETS, type WidgetKind } from "../widgets";
-  import ByRoom from "../widgets/ByRoom.svelte";
-  import Ending from "../widgets/Ending.svelte";
-  import Figure from "../widgets/Figure.svelte";
-  import Gaps from "../widgets/Gaps.svelte";
-  import Heatmap from "../widgets/Heatmap.svelte";
-  import Insurance from "../widgets/Insurance.svelte";
-  import Recent from "../widgets/Recent.svelte";
-  import Rediscover from "../widgets/Rediscover.svelte";
-  import Totals from "../widgets/Totals.svelte";
-  import Warranties from "../widgets/Warranties.svelte";
+  import type { WidgetKind } from "../widgets";
+  import WidgetBody from "../widgets/WidgetBody.svelte";
 
   const PILLS = 8;
 
@@ -1080,31 +1071,9 @@
   />
 {/snippet}
 
-<!-- What each widget shows. `box` is its size on screen, so lists show as many rows as fit. -->
+<!-- What each widget shows. -->
 {#snippet widgetBody(kind: WidgetKind, box: { width: number; height: number })}
-  {#if kind === "totals"}
-    <Totals {overview} {box} />
-  {:else if kind === "items" || kind === "rooms"}
-    <Figure name={WIDGETS[kind].name} value={overview ? String(kind === "items" ? overview.itemCount : overview.roomCount) : "–"} {box} />
-  {:else if kind === "value"}
-    <Figure name={WIDGETS[kind].name} value={overview ? money(overview.totalValueCents, overview.currency) : "–"} {box} />
-  {:else if kind === "ending"}
-    <Ending items={overview?.endingSoon ?? null} {box} />
-  {:else if kind === "recent"}
-    <Recent items={overview?.recent ?? null} {box} />
-  {:else if kind === "warranties"}
-    <Warranties {stats} {places} {box} />
-  {:else if kind === "rediscover"}
-    <Rediscover {stats} {places} {box} />
-  {:else if kind === "byroom"}
-    <ByRoom {stats} {places} {box} onroom={(id) => (pointed = id)} />
-  {:else if kind === "heatmap"}
-    <Heatmap {stats} {places} {box} level={levelId} onroom={(id) => (pointed = id)} />
-  {:else if kind === "gaps"}
-    <Gaps {stats} {places} {box} />
-  {:else if kind === "insurance"}
-    <Insurance {stats} {places} {box} />
-  {/if}
+  <WidgetBody {kind} {box} {overview} {stats} {places} level={levelId} onroom={(id) => (pointed = id)} />
 {/snippet}
 
 <!-- The spare tile on the plan: a button to add a room there, then its name. -->
