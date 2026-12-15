@@ -25,7 +25,7 @@ export const OVER = {
   "crates/core/src/vault/mod.rs": 874,
   "crates/core/src/vault/tests.rs": 470,
   "crates/core/tests/library.rs": 470,
-  "src-tauri/setup/src/main.rs": 1141,
+  "src-tauri/setup/src/main.rs": 1105,
   "src-tauri/setup/ui/setup.css": 459,
   "src-tauri/setup/ui/setup.ts": 481,
   "src-tauri/src/assistant/ollama.rs": 453,

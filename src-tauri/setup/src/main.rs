@@ -24,15 +24,12 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod record;
+mod window;
 
 use serde::Serialize;
-use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder};
-
-/// The window's size, in logical pixels.
-const SIZE: (f64, f64) = (720.0, 480.0);
+use tauri::{AppHandle, State};
 
 /// MATHOM's identifier: its library and the window's data are in folders by this name.
-#[cfg_attr(not(windows), allow(dead_code))]
 const APP_ID: &str = "io.github.shikoko.mathom";
 
 /// The version being installed (the Build workflow sets it).
@@ -535,40 +532,7 @@ fn main() {
             add_shortcut,
             show_folder
         ])
-        .setup(|app| {
-            let launch = app.state::<Launch>();
-            let title = if launch.uninstall.is_some() {
-                "Uninstall MATHOM"
-            } else if launch.update {
-                "Updating MATHOM"
-            } else {
-                "Install MATHOM"
-            };
-            let window =
-                WebviewWindowBuilder::new(app, "setup", WebviewUrl::App("index.html".into()))
-                    .title(title)
-                    .inner_size(SIZE.0, SIZE.1)
-                    .resizable(false)
-                    .maximizable(false)
-                    .decorations(false)
-                    .shadow(true)
-                    .center()
-                    .theme(Some(tauri::Theme::Dark))
-                    // The Ion theme's window colour (src/themes.css), so nothing flashes.
-                    .background_color(tauri::window::Color(10, 12, 17, 255))
-                    // The window's browser data goes to a temporary folder, not next to the
-                    // app's.
-                    .data_directory(std::env::temp_dir().join("mathom-setup"))
-                    // An update's window is only there for the few seconds the update takes,
-                    // and it starts as MATHOM closes, when Windows may leave a program started
-                    // in the background behind the window in front: it stays on top.
-                    .always_on_top(launch.update)
-                    .build()?;
-            if launch.update {
-                let _ = window.set_focus();
-            }
-            Ok(())
-        })
+        .setup(|app| Ok(window::open(app)?))
         .run(tauri::generate_context!());
     if let Err(error) = built {
         record::note(&format!("couldn't start: {error}"));

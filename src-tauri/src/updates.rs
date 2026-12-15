@@ -195,7 +195,9 @@ pub async fn restart_to_update(app: AppHandle) -> Result<()> {
     let state = app.state::<AppState>();
     let _library = state.0.lock().unwrap_or_else(|e| e.into_inner());
     // On Windows the installer takes over from here (it closes MATHOM and opens the new
-    // version); elsewhere the app is replaced in place, then started again.
+    // version); elsewhere the app is replaced in place, then started again. Either way the
+    // new version, and on Windows the setup's window, open where the window is now.
+    crate::window_place::save(&app);
     if let Err(e) = update.install(installer) {
         found(&app).installing = false;
         return Err(format!("Couldn't install the update ({e})."));
@@ -217,6 +219,7 @@ pub fn install_on_quit<R: Runtime>(app: &AppHandle<R>) {
         found.installing = true;
         (update, installer)
     };
+    crate::window_place::save(app);
     let _ = update.restart_after_install(false).install(installer);
 }
 

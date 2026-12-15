@@ -198,13 +198,17 @@ uninstall entry in Windows' Settings points to it
 It keeps the library unless asked to delete it, and then deletes the saved AI
 keys and the vault's Windows Hello key too. Started with `/S` (with
 `/ALLUSERS` for everyone, from an administrator's prompt), the setup installs
-without a window. Without WebView2, it shows the installer's own pages. Each
-leg of the Build workflow builds, in order: the uninstall window, the app with
-it inside, the two installers, the setup around them, and the setup's update
-signature. To work on the window, `pnpm setup:preview` shows it in a browser,
-with `src-tauri/setup/ui/preview.ts` answering for the program; the address
-says which step to show (`?as=uninstall`, and more in that file). The way it
-works is shikoko/tributary's setup, which it's ported from.
+without a window. Without WebView2, it shows the installer's own pages. Its
+update window opens in the middle of the display MATHOM's window was on: the
+app keeps where its window is (`src-tauri/src/window_place.rs`, on every
+system, so each start opens it where it was) and saves it just before an
+update installs, and the setup reads that file. Each leg of the Build workflow
+builds, in order: the uninstall window, the app with it inside, the two
+installers, the setup around them, and the setup's update signature. To work
+on the window, `pnpm setup:preview` shows it in a browser, with
+`src-tauri/setup/ui/preview.ts` answering for the program; the address says
+which step to show (`?as=uninstall`, and more in that file). The way it works
+is shikoko/tributary's setup, which it's ported from.
 
 Each installer of a beta or a release is attested as it's built: anyone can
 check that this workflow made it, from that commit, with
