@@ -28,6 +28,10 @@ fn export(cfg: &Config) -> Result<(), ExportError> {
     NewPlace::export_all(cfg)?;
     PlaceChanges::export_all(cfg)?;
     PlaceEdit::export_all(cfg)?;
+    // Renewals and reminders.
+    Renewal::export_all(cfg)?;
+    RenewalInput::export_all(cfg)?;
+    ReminderSettings::export_all(cfg)?;
     // The photo inbox.
     Scan::export_all(cfg)?;
     SuggestionInput::export_all(cfg)?;

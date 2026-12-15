@@ -30,6 +30,8 @@ serde.workspace = true
 serde_json.workspace = true
 tauri = { version = "2", features = ["protocol-asset"] }
 tauri-plugin-dialog = "2"
+# Reminders of renewals, as the system's own notifications.
+tauri-plugin-notification = "2"
 tauri-plugin-opener = "2"
 # Installs new versions from the project's GitHub releases.
 tauri-plugin-updater = "2"

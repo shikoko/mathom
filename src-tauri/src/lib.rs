@@ -6,6 +6,7 @@ mod commands;
 mod frame;
 mod look;
 mod platform;
+mod renewals;
 #[cfg(test)]
 mod same_windows;
 #[cfg(windows)]
@@ -27,6 +28,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(window_place::plugin())
         .manage(updates::Pending::default())
@@ -60,6 +62,7 @@ pub fn run() {
             // Copies left by a vault that wasn't locked (a crash, a power cut).
             vault::clear_opened_copies();
             vault::watch(app.handle().clone());
+            renewals::watch(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -93,6 +96,15 @@ pub fn run() {
             commands::open_attachment,
             commands::open_link,
             commands::search,
+            renewals::renewals,
+            renewals::create_renewal,
+            renewals::update_renewal,
+            renewals::delete_renewal,
+            renewals::renew,
+            renewals::snooze_renewal,
+            renewals::reminder_settings,
+            renewals::set_reminder_settings,
+            renewals::test_reminder,
             ai_apps::ai_apps,
             ai_apps::set_ai_apps,
             frame::place_maximise,
