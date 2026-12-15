@@ -3,8 +3,12 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/home.png" alt="MATHOM's home screen: a dot-matrix isometric house of the ground floor with its rooms labelled, a small stack of the home's two levels at its left with the ground floor lit, widgets down the right with totals, warranties ending soon and recently added items, and a dock at the bottom.">
+  <img src="docs/images/home.png" alt="MATHOM's home screen with the living room open as its scan: a bright room with a sofa, a round coffee table and two armchairs by the window, names like Sofa, Coffee table and Lounge chair pointing into it, the things kept there listed under the room's name, widgets down the right with totals, warranties ending soon and recently added items, and a dock at the bottom.">
 </p>
+
+<p align="center"><sub>The room is <a href="https://superspl.at/scene/c37cb759">"Studio 11"</a>
+by milanoski, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>,
+the same scan as further down.</sub></p>
 
 <p align="center">
   <b>My Assets, Titles, Household &amp; Official Matters.</b><br>
