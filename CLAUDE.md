@@ -78,6 +78,9 @@ documents, and renewals and reminders.
   `develop` has moved, even by a merge a moment ago, rebase again, push, wait
   for the checks and check the tip again. Never merge two pull requests at
   once: the second one's branch would no longer start from the tip.
+- A pull request that only changes documentation (Markdown files and what's
+  in `docs/`) doesn't wait for the checks: once it sits on the current tip of
+  `develop`, merge it. It still gets a label, and it isn't built as a beta.
 - Bring `develop` into a branch by rebasing, never by merging it in. Fold
   fix-up commits into the commit they fix before the pull request is merged.
 - Merge every pull request with a merge commit, never "Squash and merge" or
