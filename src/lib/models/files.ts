@@ -2,12 +2,15 @@
 // file's name says it is, how big it really is and which way it lies. The
 // drawing is in models/read.ts, loaded with the house.
 
-import type { Point } from "../api";
+import type { ModelKind, Point } from "../api";
 
 /** The model files MATHOM reads, by extension (MODEL_TYPES in the core): meshes, then splats. */
 export const MODEL_TYPES = ["glb", "gltf", "obj", "usdz", "usd", "usda", "usdc", "spz", "ply"] as const;
 /** Gaussian splats (Scaniverse, Polycam and the like): soft coloured dots, not triangles. */
 export const SPLAT_TYPES = ["spz", "ply"] as const;
+/** The files of a kind of model: a mesh's or a splat's, or either. */
+export const typesOf = (kind?: ModelKind): readonly string[] =>
+  kind === "splat" ? SPLAT_TYPES : kind === "mesh" ? MODEL_TYPES.filter((t) => !(SPLAT_TYPES as readonly string[]).includes(t)) : MODEL_TYPES;
 
 export const extensionOf = (path: string) => (path.split(/[\\/]/).pop() ?? "").split(".").pop()?.toLowerCase() ?? "";
 

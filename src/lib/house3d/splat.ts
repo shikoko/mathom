@@ -1,6 +1,5 @@
-// Rooms' Gaussian splat scans in their sets, drawn by Spark
-// (@sparkjsdev/spark) in a scene of their own over the house. Loaded, with
-// Spark, the first time a room with one opens.
+// Rooms' Gaussian splat scans (their looks) in their sets, drawn by Spark
+// (@sparkjsdev/spark) in a scene of their own over the house.
 //
 // A splat looks real only from where the phone went, inside the room; from
 // outside, its walls and ceiling are a soft fog. So in the set the ceiling,
@@ -42,12 +41,15 @@ export interface RoomSplat {
   outline: Point[];
   /** Shown before it's kept, and now kept: the room's own takes over without loading again. */
   kept?: boolean;
+  /** Its room shows its shape scan instead: it stays loaded, out of sight. */
+  off?: boolean;
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
 
-function plane(edit: SplatEdit): SplatEditSdf {
-  const sdf = new SplatEditSdf({ type: SplatEditSdfType.PLANE, opacity: 0 });
+/** A shape in an edit: a cutting plane, or a box. */
+function shape(edit: SplatEdit, type = SplatEditSdfType.PLANE): SplatEditSdf {
+  const sdf = new SplatEditSdf({ type, opacity: 0 });
   edit.add(sdf);
   return sdf;
 }
@@ -134,10 +136,6 @@ export class SplatRooms {
     const dev = new SplatEdit({ rgbaBlendMode: SplatEditRgbaBlendMode.MULTIPLY, softEdge: 0.22 });
     const band = new SplatEdit({ rgbaBlendMode: SplatEditRgbaBlendMode.ADD_RGBA, softEdge: 0.07 });
     const glow = new SplatEdit({ rgbaBlendMode: SplatEditRgbaBlendMode.ADD_RGBA, softEdge: 0.12 });
-    const bandBox = new SplatEditSdf({ type: SplatEditSdfType.BOX, opacity: 0 });
-    band.add(bandBox);
-    const glowBox = new SplatEditSdf({ type: SplatEditSdfType.BOX, opacity: 0 });
-    glow.add(glowBox);
     const s: Shown = {
       data,
       frame,
@@ -147,15 +145,15 @@ export class SplatRooms {
       develop: -0.3,
       half: halfOf(data.outline),
       cut,
-      ceil: plane(cut),
-      near: plane(cut),
-      slope: plane(cut),
+      ceil: shape(cut),
+      near: shape(cut),
+      slope: shape(cut),
       dev,
-      devPlane: plane(dev),
+      devPlane: shape(dev),
       band,
-      bandBox,
+      bandBox: shape(band, SplatEditSdfType.BOX),
       glow,
-      glowBox,
+      glowBox: shape(glow, SplatEditSdfType.BOX),
       glowAmt: 0,
     };
     for (const e of [cut, dev, band, glow]) frame.add(e);
@@ -185,12 +183,12 @@ export class SplatRooms {
   /** How far the room on show's scan stands in for it: 0 (not yet) to 1. */
   covering(room: string | null): number {
     const s = room ? this.shown.get(room) : undefined;
-    return s?.loaded ? Math.min(1, s.fade * 1.3) : 0;
+    return s?.loaded && !s.data.off ? Math.min(1, s.fade * 1.3) : 0;
   }
 
-  /** The room on show has a scan, loaded. */
+  /** The room on show has a scan, loaded and showing. */
   get ready(): boolean {
-    return !!this.current()?.loaded;
+    return !!this.current()?.loaded && !this.current()?.data.off;
   }
 
   private current(): Shown | null {
@@ -284,7 +282,7 @@ export class SplatRooms {
     }
     for (const [room, s] of this.shown) {
       const found = this.host.find(room);
-      const on = room === this.host.setRoom && !!found && b > 0.001 && s.loaded;
+      const on = room === this.host.setRoom && !!found && b > 0.001 && s.loaded && !s.data.off;
       s.frame.visible = on;
       if (!on || !found || !s.mesh) {
         s.develop = -0.3;

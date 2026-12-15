@@ -1,6 +1,7 @@
-// Which rooms have a splat scan, and the one shown before it's kept, for the
-// models. Spark and the drawing (./splat) load the first time a room with one
-// opens as a set.
+// Which rooms have a splat scan (their look), and the one shown before it's
+// kept, for the models. A room that also has a shape scan (a mesh) can show
+// that instead: its look stays loaded, out of sight. Spark and the drawing
+// (./splat) load the first time a room with one opens as a set.
 
 import type * as THREE from "three";
 import type { Inside } from "./camera";
@@ -21,6 +22,8 @@ export class RoomSplats {
   private loading: Promise<SplatRooms> | null = null;
   /** A room's scan shown before it's kept. */
   private preview: RoomSplat | null = null;
+  /** Rooms that show their shape scan rather than their look. */
+  private shapes = new Set<string>();
 
   /** `meshPreview`: the room a mesh is shown in before it's kept, whose kept splat steps aside. */
   constructor(
@@ -35,7 +38,7 @@ export class RoomSplats {
     for (const l of this.stage.data)
       for (const r of l.roomModels ?? []) {
         if (!r.splat || (p && p.room === r.room && !p.kept) || this.meshPreview() === r.room) continue;
-        list.push({ room: r.room, source: r.url, at: r.at, turn: r.turn, ceiling: r.ceiling, outline: r.outline });
+        list.push({ room: r.room, source: r.url, at: r.at, turn: r.turn, ceiling: r.ceiling, outline: r.outline, off: this.shapes.has(r.room) });
       }
     if (p && !list.some((s) => s.room === p.room)) list.push(p);
     return list;
@@ -61,6 +64,14 @@ export class RoomSplats {
         this.loading = null;
         if (room) this.stage.onmodelfail?.(room);
       });
+  }
+
+  /** The rooms that show their shape scan rather than their look. */
+  setShapes(rooms: string[]) {
+    if (rooms.length === this.shapes.size && rooms.every((r) => this.shapes.has(r))) return;
+    this.shapes = new Set(rooms);
+    this.sync();
+    this.stage.invalidate();
   }
 
   /** Shows a room's scan before it's kept; null takes it away (once kept, after the room's own has taken over). */

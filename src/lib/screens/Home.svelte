@@ -247,7 +247,7 @@
       const ps = layoutPins(places, rs, zs).flatMap((pin) => {
         const place = places.find((p) => p.id === pin.id);
         if (!place || pin.placed === false) return [];
-        const model = brokenModels.has(pin.id) ? undefined : models.byPlace[pin.id];
+        const model = brokenModels.has(pin.id) ? undefined : models.meshes[pin.id];
         const withModel = model
           ? {
               size: [model.width * METRE, model.depth * METRE, model.height * METRE] as [number, number, number],
@@ -256,17 +256,18 @@
           : {};
         return [{ id: pin.id, roomId: pin.roomId, x: pin.x, y: pin.y, name: place.name, ...withModel }];
       });
-      // Rooms' models, where they've been lined up on the plan.
-      const roomModels = rs.flatMap((r) => {
-        const model = brokenModels.has(r.id) ? undefined : models.byPlace[r.id];
-        if (!model?.outline || !model.at || model.ceiling == null) return [];
-        const { at, turn, ceiling, outline } = model;
-        return [{ room: r.id, url: api.fileUrl(model.light), at, turn, ceiling, outline, splat: model.kind === "splat" }];
-      });
+      // Rooms' models (a shape and a look), where they've been lined up on the plan.
+      const roomModels = rs.flatMap((r) =>
+        (brokenModels.has(r.id) ? [] : [models.meshes[r.id], models.splats[r.id]]).flatMap((model) => {
+          if (!model?.outline || !model.at || model.ceiling == null) return [];
+          const { at, turn, ceiling, outline } = model;
+          return [{ room: r.id, url: api.fileUrl(model.light), at, turn, ceiling, outline, splat: model.kind === "splat" }];
+        }),
+      );
       return { id: id ?? "", rooms: rs, zones: zs, pins: ps, roomModels };
     });
   });
-  const piecesWithModels = $derived(new Set(Object.keys(models.byPlace)));
+  const piecesWithModels = $derived(new Set([...Object.keys(models.meshes), ...Object.keys(models.splats)]));
 
   // 3D models of furniture (models/models.svelte.ts): a piece tapped in the set
   // offers "+ Scan"; a model file dropped on a piece, the floor or a room opens
@@ -289,8 +290,7 @@
 
   const level3dOf = (room: string) => levels3d.find((l) => l.rooms.some((r) => r.id === room));
   function modelRoom(target: ModelTarget): string | null {
-    if (target.kind === "new-room") return null;
-    if (target.kind !== "piece") return target.room;
+    if (target.kind !== "piece") return target.kind === "new-room" ? null : target.room;
     return levels3d.flatMap((l) => l.pins).find((p) => p.id === target.id)?.roomId ?? null;
   }
   const roomPieces = (room: string) => (level3dOf(room)?.pins ?? []).filter((p) => p.roomId === room);
@@ -346,9 +346,7 @@
   };
   $effect(() => {
     models.house = modelHouse;
-    return () => {
-      if (models.house === modelHouse) models.house = null;
-    };
+    return () => void (models.house === modelHouse && (models.house = null));
   });
 
   function dropModel(paths: string[], target: ModelTarget | { kind: "panel" } | null) {
@@ -430,10 +428,10 @@
     if (outline && p.fit) {
       const ghosts = p.found.filter((f) => f.take).map((f) => foundOnPlan(f.piece, p.fit!));
       // Once the model's shape is picked, the drawing's no longer the room's.
-      const drawn = p.fit.score < MATCHES && !p.reshape;
+      const drawn = p.fit.score < MATCHES && !p.reshape && !p.toShape;
       return { room, outline, at: { x: p.fit.x, y: p.fit.y }, turn: p.fit.turn, drawn, ghosts };
     }
-    const kept = models.byPlace[room];
+    const kept = models.kept;
     if (p.incoming || !kept?.outline || !kept.at) return null;
     return { room, outline: kept.outline, at: kept.at, turn: kept.turn, drawn: models.keptMatch(room) < MATCHES, ghosts: [] };
   });
@@ -927,6 +925,7 @@
           ondropmodel={dropModel}
           ondragpanel={(over) => (modelOverPanel = over)}
           onmodelfail={(id) => (brokenModels = new Set([...brokenModels, id]))}
+          scans={models}
         />
         {#if models.panel}
           {@const target = models.panel.target}

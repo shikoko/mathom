@@ -6,7 +6,7 @@
   import { api } from "../api";
   import type { HouseStage, Level3D } from "../house3d/stage";
   import { isModelFile } from "../models/files";
-  import type { ModelTarget } from "../models/models.svelte";
+  import type { ModelTarget } from "../models/panel";
 
   type Target = ModelTarget | { kind: "panel" };
 

@@ -1,8 +1,9 @@
 // 3D models in the browser preview: files dropped or picked, by name, and
-// the ones kept, by piece, room or item. Light copies are kept as blob URLs.
+// the ones kept, by piece or room and kind, or by item. Light copies are kept
+// as blob URLs.
 
-import { isModelFile, MODEL_TYPES } from "../../models/files";
-import type { Api, ItemModel, PlaceModel } from "../types";
+import { isModelFile, typesOf } from "../../models/files";
+import type { Api, ItemModel, ModelKind, PlaceModel } from "../types";
 import type { Library } from "./library";
 
 type ModelCalls = Pick<
@@ -24,12 +25,12 @@ type ModelCalls = Pick<
 const tau = Math.PI * 2;
 const round = (turn: number) => ((turn % tau) + tau) % tau;
 
-function pick(multiple: boolean): Promise<File[]> {
+function pick(multiple: boolean, kind?: ModelKind): Promise<File[]> {
   return new Promise((resolve) => {
     const input = document.createElement("input");
     input.type = "file";
     input.multiple = multiple;
-    input.accept = MODEL_TYPES.map((t) => `.${t}`).join(",");
+    input.accept = typesOf(kind).map((t) => `.${t}`).join(",");
     input.addEventListener("change", () => resolve([...(input.files ?? [])]));
     input.addEventListener("cancel", () => resolve([]));
     input.click();
@@ -40,7 +41,9 @@ export function modelsIn(lib: Library) {
   /** Files dropped or picked, by name; staged ones, by id. */
   const modelFiles = new Map<string, File>();
   const stagedFiles = new Map<string, File>();
+  /** By place and kind: a room has a shape (mesh) and a look (splat). */
   const models = new Map<string, PlaceModel>();
+  const key = (placeId: string, kind: ModelKind) => `${placeId} ${kind}`;
   const itemModels = new Map<string, ItemModel>();
   const lightUrl = (light: ArrayBuffer, splat: boolean) =>
     URL.createObjectURL(new Blob([light], { type: splat ? "application/octet-stream" : "model/gltf-binary" }));
@@ -50,8 +53,8 @@ export function modelsIn(lib: Library) {
       return [...models.values()];
     },
 
-    async pickModelFile() {
-      const [file] = await pick(false);
+    async pickModelFile(kind) {
+      const [file] = await pick(false, kind);
       if (file) modelFiles.set(file.name, file);
       return file?.name ?? null;
     },
@@ -80,7 +83,7 @@ export function modelsIn(lib: Library) {
       const kind = facts.kind ?? "mesh";
       if (kind === "splat" && !room) throw "A splat scan goes on a room, or on an item's own page.";
       const file = stagedFiles.get(staged);
-      const old = models.get(placeId);
+      const old = models.get(key(placeId, kind));
       if (old) URL.revokeObjectURL(old.light);
       const model: PlaceModel = {
         placeId,
@@ -97,30 +100,30 @@ export function modelsIn(lib: Library) {
         turn: 0,
         updatedAt: new Date().toISOString(),
       };
-      models.set(placeId, model);
+      models.set(key(placeId, kind), model);
       return model;
     },
 
-    async placeModel(placeId, at, turn) {
-      const model = models.get(placeId);
+    async placeModel(placeId, kind, at, turn) {
+      const model = models.get(key(placeId, kind));
       if (!model) throw "That scan doesn't exist any more.";
       if (lib.row(placeId).kind !== "room") throw "Only a room's scan goes on the plan.";
       if (![at.x, at.y, turn].every(Number.isFinite)) throw "That isn't a place on the plan.";
       const placed = { ...model, at: { x: at.x, y: at.y }, turn: round(turn), updatedAt: new Date().toISOString() };
-      models.set(placeId, placed);
+      models.set(key(placeId, kind), placed);
       return placed;
     },
 
     async turnModel(placeId, turn) {
-      const model = models.get(placeId);
+      const model = models.get(key(placeId, "mesh"));
       if (!model) throw "That scan doesn't exist any more.";
       const turned = { ...model, turn: round(turn), updatedAt: new Date().toISOString() };
-      models.set(placeId, turned);
+      models.set(key(placeId, "mesh"), turned);
       return turned;
     },
 
-    async removeModel(placeId) {
-      models.delete(placeId);
+    async removeModel(placeId, kind) {
+      models.delete(key(placeId, kind));
     },
 
     async itemModel(itemId) {
@@ -159,7 +162,7 @@ export function modelsIn(lib: Library) {
 
   /** Places that were deleted lose their models. */
   const forgetModels = (places: Iterable<string>) => {
-    for (const place of places) models.delete(place);
+    for (const place of places) for (const kind of ["mesh", "splat"] as const) models.delete(key(place, kind));
   };
 
   return { previewModels, modelFiles, forgetModels };

@@ -6,7 +6,7 @@ import { api, errorMessage, type PlaceModel, type Point, type StagedModel } from
 import { app } from "../app.svelte";
 import { clampInside } from "../shape";
 import { fileNameOf, isModelFile } from "./files";
-import type { Found, ModelHouse } from "./models.svelte";
+import type { Found, ModelHouse } from "./panel";
 import { cornersOnPlan, foundOnPlan, looksLikeRoom, roomNameFromFile, type Fit } from "./room";
 
 /** The pieces a room's model found and that were kept: new ones made, the room's own moved to where they stand. */
@@ -53,7 +53,7 @@ export async function roomsFromScans(paths: string[], level: string, house: Mode
       Object.assign(fit, room.at);
       await api.keepModel(staged.id, room.id, light.light, light.facts);
       staged = null;
-      kept(await api.placeModel(room.id, room.at, 0));
+      kept(await api.placeModel(room.id, read.kind, room.at, 0));
       const found = light.pieces.map((piece) => ({ piece, pin: null, take: true }));
       await placeFound(found, room.id, fit, cornersOnPlan(outline, fit), house);
       made++;
