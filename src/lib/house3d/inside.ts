@@ -36,12 +36,32 @@ function toWalls(pts: Point[], p: Point): number {
   return best;
 }
 
+/** The middle of the box round these walls. */
+export function middleOf(walls: Point[]): Point {
+  const xs = walls.map((p) => p.x);
+  const ys = walls.map((p) => p.y);
+  return { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 };
+}
+
+/** Half a scan's size across and front to back, from its walls round its middle. */
+export function halfOf(walls: Point[]): [number, number] {
+  const half = (v: number[]) => (Math.max(...v, 0) - Math.min(...v, 0)) / 2;
+  return [half(walls.map((p) => p.x)), half(walls.map((p) => p.y))];
+}
+
+/** Where to look on going in from `spot`: across to the room's middle, or null when standing at it already. */
+export function intoRoom(walls: Point[], spot: Point): Point | null {
+  if (walls.length < 3) return null;
+  const middle = middleOf(walls);
+  return Math.hypot(middle.x - spot.x, middle.y - spot.y) < 0.5 ? null : middle;
+}
+
 /** Where to stand in a room with these walls and pieces: the open floor furthest from both, leaning to the middle. */
 export function eyeSpot(walls: Point[], pieces: Footprint[]): Point {
   if (walls.length < 3) return { x: 0, y: 0 };
   const xs = walls.map((p) => p.x);
   const ys = walls.map((p) => p.y);
-  const middle = { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 };
+  const middle = middleOf(walls);
   const clear = (p: Point) => Math.min(toWalls(walls, p), ...pieces.map((f) => Math.hypot(p.x - f.x, p.y - f.y) - f.r));
   // Clear enough to stand is all that's needed; past a metre, nearer the middle is better.
   const score = (p: Point) => Math.min(1, clear(p)) - 0.25 * Math.hypot(p.x - middle.x, p.y - middle.y);

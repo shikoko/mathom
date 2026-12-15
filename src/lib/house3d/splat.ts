@@ -13,7 +13,7 @@ import { SparkRenderer, SplatEdit, SplatEditRgbaBlendMode, SplatEditSdf, SplatEd
 import type { Point } from "../api";
 import type { Inside } from "./camera";
 import { SLAB } from "./geometry";
-import { EYE, eyeSpot, lookDir, nearestTurn, yawTo, type Footprint } from "./inside";
+import { EYE, eyeSpot, halfOf, intoRoom, lookDir, nearestTurn, yawTo, type Footprint } from "./inside";
 import { ease, type Level } from "./level";
 import { METRE } from "./set";
 import type { Theme } from "./theme";
@@ -197,14 +197,21 @@ export class SplatRooms {
 
   // Inside.
 
-  /** Into the room at eye height, looking the way the audience was (`spin`, degrees); or back out. */
+  /** Into the room at eye height, looking across it (from its middle, the way the audience was: `spin`, degrees); or back out. */
   setInside(on: boolean, spin = 0) {
     this.inside.target = on && this.ready ? 1 : 0;
     if (on) {
-      this.look = { yaw: -spin, pitch: -10 };
+      this.look = { yaw: this.facingIn() ?? -spin, pitch: -10 };
       this.lookGoal = null;
     }
     this.host.invalidate();
+  }
+
+  /** Standing off to one side of the room, the turn that looks across to its middle. */
+  private facingIn(): number | null {
+    const [eye, s] = [this.eye(), this.current()];
+    const middle = s?.spot && intoRoom(s.data.outline, s.spot);
+    return eye && middle ? yawTo(eye.pos, new THREE.Vector3(middle.x, EYE, middle.y).applyMatrix4(s!.frame.matrixWorld)) : null;
   }
 
   get isInside(): boolean {
@@ -381,12 +388,6 @@ export class SplatRooms {
     for (const [room, s] of this.shown) this.forget(room, s);
     this.spark.dispose?.();
   }
-}
-
-/** Half a scan's size across and front to back, from its walls. */
-function halfOf(outline: Point[]): [number, number] {
-  const half = (v: number[]) => (Math.max(...v, 0) - Math.min(...v, 0)) / 2;
-  return [half(outline.map((p) => p.x)), half(outline.map((p) => p.y))];
 }
 
 /** A light copy's bytes: fetched from its address, or a copy of a preview's (Spark takes the bytes it's given). */

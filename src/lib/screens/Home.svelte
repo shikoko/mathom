@@ -28,9 +28,9 @@
   import { deletePlace } from "../deleting.svelte";
   import LevelStack from "../components/LevelStack.svelte";
   import RoomColour from "../components/RoomColour.svelte";
-  import Thumb from "../components/Thumb.svelte";
+  import HouseCaption from "../components/HouseCaption.svelte";
   import WidgetBoard from "../components/WidgetBoard.svelte";
-  import { money, nameList, plural, withinRoom } from "../format";
+  import { money, nameList, plural } from "../format";
   import { firstRun } from "../firstRun.svelte";
   import { drawn } from "../motion";
   import {
@@ -236,6 +236,8 @@
   // can lift and settle as you move between them. Furniture that has been put
   // on the plan stands in its room; tapping a room opens it as a set.
   let no3d = $state(false);
+  /** The camera's inside the room on show's scan, which fills the house's tile. */
+  let houseInside = $state(false);
   /** Models that wouldn't load: their pieces stay blocks. */
   let brokenModels = $state<Set<string>>(new Set());
   const levels3d = $derived.by((): Level3D[] => {
@@ -902,7 +904,7 @@
 
 <!-- The house, with its levels beside it and its name in the corner. -->
 {#snippet houseTile()}
-  <div class="stage" class:with-levels={levels.length > 0 || editing} class:stacked={levels.length > 0 || editing}>
+  <div class="stage" class:with-levels={levels.length > 0 || editing} class:stacked={levels.length > 0 || editing} class:in-scan={houseInside}>
     {#if in3d}
       <div class="level-view" data-morph="house">
         <House3D
@@ -926,6 +928,7 @@
           ondragpanel={(over) => (modelOverPanel = over)}
           onmodelfail={(id) => (brokenModels = new Set([...brokenModels, id]))}
           scans={models}
+          bind:inside={houseInside}
         />
         {#if models.panel}
           {@const target = models.panel.target}
@@ -1056,31 +1059,11 @@
         <a class="quiet" href={paths.places()}>All places</a>
       </div>
 
-      <div class="caption">
-        {#if room}
-          <div class="room-head">
-            <h1>{room.name}</h1>
-            <p>{summary}</p>
-          </div>
-          <div class="pills">
-            {#each roomItems.slice(0, PILLS) as item (item.id)}
-              <a class="pill" href={paths.item(item.id)}>
-                <Thumb src={item.cover} />
-                {item.name}
-                {#if withinRoom(item.placePath)}<span class="faint">{withinRoom(item.placePath)}</span>{/if}
-              </a>
-            {/each}
-            {#if roomItems.length > PILLS}
-              <a class="pill more" href={paths.items(focus)}>{roomItems.length - PILLS} more</a>
-            {/if}
-          </div>
-        {:else}
-          <div class="room-head">
-            <h1>{level?.name ?? "Your home"}</h1>
-            <p>{levelSummary}{rooms.length ? " · Tap a room to look inside" : ""}</p>
-          </div>
-        {/if}
-      </div>
+      {#if room}
+        <HouseCaption heading={room.name} {summary} items={roomItems} moreHref={paths.items(focus)} pills={PILLS} inside={houseInside} />
+      {:else}
+        <HouseCaption heading={level?.name ?? "Your home"} summary={levelSummary + (rooms.length ? " · Tap a room to look inside" : "")} />
+      {/if}
     {/if}
   </div>
 {/snippet}
@@ -1226,33 +1209,19 @@
     gap: 4px;
   }
 
-  .caption {
-    position: absolute;
-    z-index: 2;
-    left: 0;
-    bottom: 0;
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 12px;
-    max-width: min(60%, 640px);
-    pointer-events: none;
+  /* Inside a room's scan, which fills the tile, the links keep clear of its edges on a backing. */
+  .corner {
+    transition:
+      top 0.3s ease,
+      right 0.3s ease;
   }
 
-  .caption > * {
-    pointer-events: auto;
-  }
-
-  .room-head p {
-    margin-top: 4px;
-    font-size: 13px;
-    color: var(--muted);
-  }
-
-  h1 {
-    font-size: 22px;
-    font-weight: 600;
-    letter-spacing: -0.01em;
+  .in-scan .corner {
+    top: 12px;
+    right: 12px;
+    border-radius: var(--radius);
+    background: color-mix(in srgb, var(--surface-1) 82%, transparent);
+    backdrop-filter: blur(12px);
   }
 
   .first-room {
@@ -1455,29 +1424,4 @@
     gap: 4px;
   }
 
-  .pills {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-
-  .pill {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    height: 40px;
-    padding: 0 12px 0 6px;
-    border-radius: var(--radius);
-    background: var(--surface-2);
-    font-size: 13px;
-  }
-
-  .pill:hover {
-    background: var(--surface-3);
-  }
-
-  .pill.more {
-    padding: 0 12px;
-    color: var(--muted);
-  }
 </style>

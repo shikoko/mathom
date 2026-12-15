@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { eyeSpot, lookDir, nearestTurn, yawTo } from "./inside";
+import { eyeSpot, halfOf, intoRoom, lookDir, middleOf, nearestTurn, yawTo } from "./inside";
 
 const box = (w: number, d: number) => [
   { x: -w / 2, y: -d / 2 },
@@ -65,5 +65,24 @@ describe("looking", () => {
     expect(nearestTurn(-170, 170)).toBe(-190);
     expect(nearestTurn(720, 10)).toBe(730);
     expect(nearestTurn(0, 90)).toBe(90);
+  });
+});
+
+describe("intoRoom", () => {
+  it("looks across to the middle from a spot off to one side", () => {
+    const walls = box(4, 3).map((p) => ({ x: p.x + 1, y: p.y }));
+    expect(middleOf(walls)).toEqual({ x: 1, y: 0 });
+    expect(intoRoom(walls, { x: 2.2, y: -0.9 })).toEqual({ x: 1, y: 0 });
+  });
+
+  it("leaves the way to look alone at the middle", () => {
+    expect(intoRoom(box(4, 3), { x: 0.2, y: -0.1 })).toBeNull();
+    expect(intoRoom([], { x: 2, y: 2 })).toBeNull();
+  });
+});
+
+describe("halfOf", () => {
+  it("measures half the size round the middle", () => {
+    expect(halfOf(box(4, 3))).toEqual([2, 1.5]);
   });
 });
