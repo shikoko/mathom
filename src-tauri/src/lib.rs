@@ -5,6 +5,7 @@ mod bindings;
 mod commands;
 mod frame;
 mod look;
+mod papers;
 mod platform;
 mod renewals;
 #[cfg(test)]
@@ -106,6 +107,17 @@ pub fn run() {
             commands::open_attachment,
             commands::open_link,
             commands::search,
+            papers::papers,
+            papers::create_paper,
+            papers::update_paper,
+            papers::delete_paper,
+            papers::add_paper_files,
+            papers::remove_paper_file,
+            papers::set_paper_pages,
+            papers::find_in_papers,
+            papers::remind_paper,
+            papers::open_paper_file,
+            papers::show_paper_file,
             renewals::renewals,
             renewals::create_renewal,
             renewals::update_renewal,

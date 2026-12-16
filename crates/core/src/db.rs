@@ -20,6 +20,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/013_renewals.sql"),
     include_str!("../migrations/014_renewal_files.sql"),
     include_str!("../migrations/015_ai_changes.sql"),
+    include_str!("../migrations/016_papers.sql"),
 ];
 
 pub fn configure(conn: &Connection) -> Result<()> {

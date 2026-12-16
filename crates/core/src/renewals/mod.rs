@@ -14,6 +14,7 @@ use ts_rs::TS;
 use crate::types::{Crumb, PlaceKind};
 
 pub use remind::DueReminder;
+pub(crate) use rows::day;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "lowercase")]
