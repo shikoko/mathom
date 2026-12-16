@@ -11,7 +11,7 @@ import * as standIn from "./preview/scans";
 import { system } from "./preview/system";
 import { ENDING_SOON_DAYS, Library, drawn, isoDate, newId, now, type ItemRow } from "./preview/library";
 import { modelsIn } from "./preview/models";
-import { aiApps } from "./preview/aiApps";
+import { aiAppsIn } from "./preview/aiApps";
 import { renewalsIn } from "./preview/renewals";
 import type {
   Api,
@@ -385,6 +385,7 @@ function writePlan(id: string, plan: PlanInput) {
 export const mockApi: Api = {
   preview: true,
   ...renewalsIn(lib, (path) => picked.get(path), (id, files) => attachTo(lib, id, "file", files)),
+  ...aiAppsIn(lib, () => mockApi),
 
   async overview() {
     const today = isoDate(new Date());
@@ -983,14 +984,5 @@ export const mockApi: Api = {
   onVaultChanged(callback) {
     vault.listeners.add(callback);
     return () => vault.listeners.delete(callback);
-  },
-
-  async aiApps() {
-    return structuredClone(aiApps);
-  },
-
-  async setAiApps(on) {
-    aiApps.on = on;
-    return structuredClone(aiApps);
   },
 };

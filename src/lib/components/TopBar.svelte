@@ -9,6 +9,8 @@
   import { updates } from "../updates.svelte";
   import { inbox } from "../assistant/inbox.svelte";
   import VaultButton from "../vault/VaultButton.svelte";
+  import ActivityButton from "../activity/ActivityButton.svelte";
+  import { activity } from "../activity/state.svelte";
   import WindowControls from "./WindowControls.svelte";
 
   let { onAdd }: { onAdd: () => void } = $props();
@@ -37,6 +39,7 @@
         {updates.restarting ? "Restarting…" : "Restart to update"}
       </button>
     {/if}
+    {#if activity.list.length && !app.editingPlan}<ActivityButton />{/if}
     {#if inbox.shown && !app.editingPlan}
       <a
         href={paths.inbox()}

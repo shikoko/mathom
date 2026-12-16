@@ -4,9 +4,11 @@
 
 import type {
   AiApps,
+  AiChange,
   AssistantSettings,
   AssistantTest,
   AttachmentKind,
+  BatchUndone,
   DownloadProgress,
   HomeStats,
   Item,
@@ -164,9 +166,19 @@ export interface Api {
   /** Checks, for free, that the assistant can reach its model. */
   testAssistant(): Promise<AssistantTest>;
 
-  /** Whether AI apps like Claude may read the library, and how to connect one. */
+  /** Whether AI apps like Claude may read the library, and change it, and how to connect one. */
   aiApps(): Promise<AiApps>;
   setAiApps(on: boolean): Promise<AiApps>;
+  /** Lets AI apps add things, move them, fix their details and add renewals, or stops them. */
+  setAiChanges(on: boolean): Promise<AiApps>;
+  /** Calls back when another program, like an AI app, has changed the library. Returns a function that stops it. */
+  onLibraryChanged(callback: () => void): () => void;
+  /** What AI apps changed in the last 30 days, newest first. */
+  aiChanges(): Promise<AiChange[]>;
+  /** Takes back a change an AI app made. Refused once what it changed has been changed since. */
+  undoAiChange(id: string): Promise<AiChange>;
+  /** Takes back what's left of a batch, newest first, and says why any couldn't be. */
+  undoAiBatch(batch: string): Promise<BatchUndone>;
 
   /** What waits in the inbox, oldest first. */
   scans(): Promise<Scan[]>;

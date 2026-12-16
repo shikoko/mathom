@@ -4,6 +4,7 @@
 //! Everything here is plain Rust with no desktop dependencies, so it can be
 //! tested on its own and reused by other front ends later.
 
+mod ai_changes;
 mod backup;
 mod db;
 mod edits;
@@ -26,6 +27,9 @@ mod store;
 mod types;
 mod vault;
 
+pub use ai_changes::{
+    AiChange, Asked, BATCH_GAP_MINUTES, BatchUndone, ChangeKind, FieldChange, KEPT_DAYS,
+};
 pub use backup::BACKUPS_DIR;
 pub use edits::*;
 pub use error::{Error, Result};

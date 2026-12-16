@@ -8,6 +8,7 @@ const windows: AiApps = {
   args: ["mcp"],
   env: {},
   warning: null,
+  changes: false,
 };
 const mac: AiApps = { ...windows, command: "/Applications/Mathom.app/Contents/MacOS/mathom" };
 const linux: AiApps = { ...windows, command: "/home/robin/Applications/Mathom.AppImage" };

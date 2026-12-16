@@ -3,22 +3,30 @@
 //! over its standard input and output, so they can look things up in the
 //! library: what the person owns, where it is, and when warranties end.
 //!
-//! It only reads. Every call opens the library read-only, so it sees what the
-//! app has just saved and can never change it, and it answers nothing until
-//! sharing with AI apps is turned on in Settings.
+//! Looking things up opens the library read-only, so it sees what the app
+//! has just saved and can't change it, and nothing is answered until sharing
+//! with AI apps is turned on in Settings. Changing the library takes a
+//! second switch there, Changes (see `changes`): then apps can add things,
+//! move them, fix their details and add renewals, but never delete.
 
+mod args;
+mod changes;
+mod edit;
 mod views;
 
 use std::path::PathBuf;
 
 use chrono::{Days, Local, NaiveDate};
 use mathom_core::{ItemFilter, PlaceKind, Store};
+use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{Implementation, ServerCapabilities, ServerConfig};
 use rmcp::{Json, ServerHandler, ServiceExt, tool, tool_handler, tool_router};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
+pub use args::price;
+pub use changes::{CHANGES_OFF, Changed, app_name};
 use views::money;
 pub use views::*;
 
@@ -29,8 +37,11 @@ boxes inside them), and details \
 like prices, purchase dates, shops, serial numbers, notes and warranty dates. \
 Use `search` to find things or places by words, `get_item` for everything about one thing, \
 `list_places` for the layout of the home, `list_items` for what's in a place, `warranties` \
-for warranty dates and `overview` for totals. It can only read: to add or change something, \
-tell the user what to change in MATHOM.";
+for warranty dates and `overview` for totals. Once the user has turned on Changes in MATHOM, \
+`add_item`, `move_item`, `edit_item` and `add_renewal` change the library when the user asks: \
+take ids from the other tools, don't guess a place (ask, or leave it out), and give each change \
+a short `why`, which the user sees beside it in MATHOM and can undo. Nothing can be deleted: \
+tell the user to do that in MATHOM.";
 
 /// The answer to every call while sharing is off.
 pub const OFF: &str = "MATHOM isn't sharing this library with AI apps. The user can turn \
@@ -55,6 +66,11 @@ impl Library {
             dir: dir.into(),
             today: None,
         }
+    }
+
+    /// Every tool: those that look things up, and those that change things.
+    fn tools() -> ToolRouter<Library> {
+        Self::tool_router() + Self::change_router()
     }
 
     /// The same library, on a day of one's choosing.
@@ -279,7 +295,7 @@ day it is for the user.",
     }
 }
 
-#[tool_handler]
+#[tool_handler(router = Self::tools())]
 impl ServerHandler for Library {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())

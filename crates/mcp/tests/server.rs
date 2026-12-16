@@ -3,140 +3,16 @@
 //! `initialize` handshake; newer ones send the protocol version with every
 //! request instead. Both are tried.
 
-use chrono::NaiveDate;
 use mathom_core::{ItemFilter, Store};
-use mathom_mcp::{Library, OFF};
-use rmcp::ServiceExt;
-use serde_json::{Value, json};
+use mathom_mcp::OFF;
+use serde_json::json;
 use tempfile::TempDir;
-use tokio::io::{
-    AsyncBufReadExt, AsyncWriteExt, BufReader, DuplexStream, Lines, ReadHalf, WriteHalf,
-};
+mod app;
 
-fn today() -> NaiveDate {
-    NaiveDate::from_ymd_opt(2026, 12, 8).unwrap()
-}
-
-fn library(shared: bool) -> TempDir {
-    let dir = TempDir::new().unwrap();
-    let mut store = Store::open(dir.path()).unwrap();
-    store.seed_sample(today()).unwrap();
-    store.set_shares_with_ai_apps(shared).unwrap();
-    dir
-}
-
-/// An AI app on the other end of the pipe.
-struct App {
-    lines: Lines<BufReader<ReadHalf<DuplexStream>>>,
-    write: WriteHalf<DuplexStream>,
-    next: i64,
-    /// Sent with every request by apps on the stateless revision.
-    meta: Option<Value>,
-}
-
-impl App {
-    fn start(dir: &TempDir) -> App {
-        let (app, server) = tokio::io::duplex(1 << 20);
-        let library = Library::new(dir.path()).on(today());
-        tokio::spawn(async move {
-            if let Ok(running) = library.serve(server).await {
-                let _ = running.waiting().await;
-            }
-        });
-        let (read, write) = tokio::io::split(app);
-        App {
-            lines: BufReader::new(read).lines(),
-            write,
-            next: 1,
-            meta: None,
-        }
-    }
-
-    /// Starts like an app from before the stateless revision.
-    async fn handshake(dir: &TempDir) -> App {
-        let mut app = App::start(dir);
-        let init = app
-            .request(
-                "initialize",
-                json!({
-                    "protocolVersion": "2025-11-25",
-                    "capabilities": {},
-                    "clientInfo": { "name": "test-app", "version": "1.0.0" }
-                }),
-            )
-            .await;
-        assert_eq!(init["result"]["serverInfo"]["name"], "mathom", "{init}");
-        assert_eq!(init["result"]["protocolVersion"], "2025-11-25");
-        assert!(init["result"]["capabilities"]["tools"].is_object());
-        app.send(json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }))
-            .await;
-        app
-    }
-
-    /// Starts like an app on the stateless revision.
-    fn stateless(dir: &TempDir) -> App {
-        let mut app = App::start(dir);
-        app.meta = Some(json!({
-            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
-            "io.modelcontextprotocol/clientCapabilities": {},
-            "io.modelcontextprotocol/clientInfo": { "name": "test-app", "version": "1.0.0" }
-        }));
-        app
-    }
-
-    async fn send(&mut self, message: Value) {
-        let line = format!("{message}\n");
-        self.write.write_all(line.as_bytes()).await.unwrap();
-    }
-
-    async fn request(&mut self, method: &str, mut params: Value) -> Value {
-        let id = self.next;
-        self.next += 1;
-        if let Some(meta) = &self.meta {
-            params["_meta"] = meta.clone();
-        }
-        self.send(json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }))
-            .await;
-        loop {
-            let line = self
-                .lines
-                .next_line()
-                .await
-                .unwrap()
-                .expect("the server hung up");
-            let message: Value = serde_json::from_str(&line).unwrap();
-            if message["id"] == id {
-                return message;
-            }
-        }
-    }
-
-    /// Calls a tool and returns its result.
-    async fn call(&mut self, tool: &str, arguments: Value) -> Value {
-        let reply = self
-            .request(
-                "tools/call",
-                json!({ "name": tool, "arguments": arguments }),
-            )
-            .await;
-        assert!(reply["error"].is_null(), "{reply}");
-        reply["result"].clone()
-    }
-
-    /// Calls a tool that should work and returns what it found.
-    async fn found(&mut self, tool: &str, arguments: Value) -> Value {
-        let result = self.call(tool, arguments).await;
-        assert_ne!(result["isError"], true, "{result}");
-        result["structuredContent"].clone()
-    }
-}
-
-fn text(result: &Value) -> &str {
-    result["content"][0]["text"].as_str().unwrap()
-}
+use app::*;
 
 #[tokio::test]
-async fn lists_six_read_only_tools() {
+async fn lists_six_tools_that_read_and_four_that_change() {
     let dir = library(false);
     let mut app = App::handshake(&dir).await;
     let reply = app.request("tools/list", json!({})).await;
@@ -146,16 +22,22 @@ async fn lists_six_read_only_tools() {
     assert_eq!(
         names,
         [
+            "add_item",
+            "add_renewal",
+            "edit_item",
             "get_item",
             "list_items",
             "list_places",
+            "move_item",
             "overview",
             "search",
             "warranties"
         ]
     );
+    let changes = ["add_item", "add_renewal", "edit_item", "move_item"];
     for tool in tools {
-        assert_eq!(tool["annotations"]["readOnlyHint"], true, "{tool}");
+        let changes = changes.contains(&tool["name"].as_str().unwrap());
+        assert_eq!(tool["annotations"]["readOnlyHint"], !changes, "{tool}");
         assert_eq!(tool["inputSchema"]["type"], "object", "{tool}");
         assert_eq!(tool["outputSchema"]["type"], "object", "{tool}");
     }

@@ -206,7 +206,7 @@ pub struct ItemField {
 }
 
 /// What the UI sends to create or update an item. Updates replace every field.
-#[derive(Debug, Clone, Default, Deserialize, TS)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct ItemInput {
     pub name: String,

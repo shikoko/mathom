@@ -14,6 +14,7 @@ export type Route =
   | { name: "places"; addTo: string | null }
   | { name: "settings"; page: string | null }
   | { name: "inbox"; scanId: string | null }
+  | { name: "activity" }
   | { name: "theme"; id: string | null; from: string | null }
   | { name: "vault"; move: string | null }
   | { name: "vault-item"; id: string }
@@ -52,6 +53,8 @@ export function parse(hash: string): Route {
       return { name: "settings", page: id ? decodeURIComponent(id) : null };
     case "inbox":
       return { name: "inbox", scanId: id ? decodeURIComponent(id) : null };
+    case "activity":
+      return { name: "activity" };
     case "theme":
       return { name: "theme", id: id && id !== "new" ? decodeURIComponent(id) : null, from: params.get("from") };
     default:
@@ -93,6 +96,8 @@ export const paths = {
   places: (addTo?: string | null) => (addTo ? `#/places?add=${encodeURIComponent(addTo)}` : "#/places"),
   settings: (page?: string) => (page ? `#/settings/${encodeURIComponent(page)}` : "#/settings"),
   inbox: (scanId?: string | null) => (scanId ? `#/inbox/${encodeURIComponent(scanId)}` : "#/inbox"),
+  /** What AI apps changed, to undo. */
+  activity: () => "#/activity",
   /** Changes a theme you made, or makes a new one starting from another theme. */
   theme: (id: string | null, from?: string | null) =>
     id ? `#/theme/${encodeURIComponent(id)}` : from ? `#/theme/new?from=${encodeURIComponent(from)}` : "#/theme/new",

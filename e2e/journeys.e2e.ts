@@ -237,3 +237,26 @@ test("a renewal added on the board with its policy needs you, and moves on to it
   await expect(panel.getByText(/^Renews in (11|12) months$/)).toBeVisible();
   await expect(dock).toHaveText(new RegExp(`${before}$`));
 });
+
+test("changes an AI app makes land with Undo, and Activity takes back the rest", async ({ page }) => {
+  // The preview plays Claude moving the projector, adding a laser measure,
+  // extending the drill's warranty and adding bike insurance.
+  await page.goto("/?aichanges#/");
+  const toast = (name: string) => page.getByRole("group", { name });
+  await expect(toast("Added Bike insurance")).toBeVisible({ timeout: 15_000 });
+  await toast("Added Laser measure").getByRole("button", { name: "Undo" }).click();
+  await expect(toast("Added Laser measure")).toHaveCount(0);
+  const gone = await search(page, "laser measure");
+  await expect(gone.getByRole("link", { name: /^Laser measure/ })).toHaveCount(0);
+
+  await page.getByRole("banner").getByRole("link", { name: /^Activity/ }).click();
+  await expect(page.getByRole("heading", { name: "Activity", level: 1 })).toBeVisible();
+  await page.getByRole("button", { name: "Undo the 3 left" }).click();
+  await expect(page.getByRole("status").getByText("Undid 3 changes.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "All undone" })).toBeDisabled();
+
+  // The projector is back where it was.
+  await page.getByRole("link", { name: "Projector", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Projector", level: 1 })).toBeVisible();
+  await expect(page.getByRole("main").getByText("TV cabinet").first()).toBeVisible();
+});
