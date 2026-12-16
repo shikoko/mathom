@@ -24,7 +24,8 @@
     | "scan"
     | "turn"
     | "upright"
-    | "bell";
+    | "bell"
+    | "papers";
 </script>
 
 <script lang="ts">
@@ -42,7 +43,10 @@
   stroke-linecap="round"
   stroke-linejoin="round"
 >
-  {#if name === "bell"}
+  {#if name === "papers"}
+    <!-- Two sheets, one behind the other. -->
+    <path d="M8 6V3h9l3 3v12h-3" /><path d="M4 7h9l3 3v11H4z" /><path d="M7 13h6M7 17h4" />
+  {:else if name === "bell"}
     <path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9z" /><path d="M10 20a2 2 0 0 0 4 0" />
   {:else if name === "home"}
     <path d="M12 2l9 5v10l-9 5-9-5V7z" /><path d="M3 7l9 5 9-5" /><path d="M12 12v10" />

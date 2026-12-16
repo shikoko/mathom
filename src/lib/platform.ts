@@ -131,6 +131,8 @@ export interface Words {
    * shown on Windows are written for PowerShell.
    */
   terminal: string;
+  /** The system's file browser, after "Show in": "Finder", "File Explorer". */
+  fileManager: string;
 }
 
 const WORDS: Record<Os, Words> = {
@@ -145,6 +147,7 @@ const WORDS: Record<Os, Words> = {
     tray: "the menu bar",
     signIn: "log in",
     terminal: "Terminal",
+    fileManager: "Finder",
   },
   windows: {
     keyStore: "Windows Credential Manager",
@@ -157,6 +160,7 @@ const WORDS: Record<Os, Words> = {
     tray: "the system tray",
     signIn: "sign in",
     terminal: "PowerShell",
+    fileManager: "File Explorer",
   },
   linux: {
     keyStore: "your desktop's keyring",
@@ -169,6 +173,7 @@ const WORDS: Record<Os, Words> = {
     tray: "the system tray",
     signIn: "log in",
     terminal: "a terminal",
+    fileManager: "the file manager",
   },
 };
 

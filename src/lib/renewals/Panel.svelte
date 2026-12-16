@@ -25,6 +25,7 @@
     type State,
   } from "./model";
   import { renewals } from "./state.svelte";
+  import { papers } from "../papers/state.svelte";
 
   let { renewal: r, onclose }: { renewal: Renewal; onclose: () => void } = $props();
 
@@ -42,6 +43,9 @@
   const days = $derived(daysUntil(r.date, renewals.today));
   const left = $derived(span(days));
   const kept = $derived(placeLabel(r.placePath, ""));
+  /** Papers that say this renewal follows their end date, like the passport itself. */
+  const linked = $derived((papers.list ?? []).filter((p) => p.renewalId === r.id));
+  $effect(() => papers.start());
 
   /** Saying it's dealt with: the date it moves on to, to check or change. */
   let renewing = $state(false);
@@ -180,6 +184,15 @@
       <p class="faint">Like the policy, a scan of it, or the last receipt. They're copied into your library.</p>
     {/if}
   </section>
+
+  {#if linked.length}
+    <section class="files" aria-label="Papers">
+      <span class="label">Papers</span>
+      {#each linked as p (p.id)}
+        <a class="link" href={paths.papers(p.id)}><Icon name="papers" size={14} />{p.title}</a>
+      {/each}
+    </section>
+  {/if}
 
   <footer>
     {#if r.fromItem && r.itemId}

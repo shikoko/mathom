@@ -11,6 +11,7 @@ export type Route =
   | { name: "edit"; id: string }
   | { name: "search"; query: string }
   | { name: "renewals"; id: string | null }
+  | { name: "papers"; id: string | null; query: string; fileId: string | null; page: number | null }
   | { name: "places"; addTo: string | null }
   | { name: "settings"; page: string | null }
   | { name: "inbox"; scanId: string | null }
@@ -49,6 +50,16 @@ export function parse(hash: string): Route {
       return { name: "places", addTo: params.get("add") };
     case "renewals":
       return { name: "renewals", id: id ? decodeURIComponent(id) : null };
+    case "papers": {
+      const page = Number(params.get("page"));
+      return {
+        name: "papers",
+        id: id ? decodeURIComponent(id) : null,
+        query: params.get("q") ?? "",
+        fileId: params.get("file"),
+        page: Number.isInteger(page) && page > 0 ? page : null,
+      };
+    }
     case "settings":
       return { name: "settings", page: id ? decodeURIComponent(id) : null };
     case "inbox":
@@ -92,6 +103,20 @@ export const paths = {
   search: (query = "") => (query ? `#/search?q=${encodeURIComponent(query)}` : "#/search"),
   /** The renewals board; with an id, that renewal open beside it. */
   renewals: (id?: string | null) => (id ? `#/renewals/${encodeURIComponent(id)}` : "#/renewals"),
+  /**
+   * Papers; with an id, that paper open beside them. With `find`, the words
+   * looked for, and the page of a file to open on.
+   */
+  papers: (id?: string | null, find?: { query: string; fileId?: string | null; page?: number | null }) => {
+    const base = id ? `#/papers/${encodeURIComponent(id)}` : "#/papers";
+    if (!find?.query) return base;
+    const params = new URLSearchParams({ q: find.query });
+    if (find.fileId && find.page) {
+      params.set("file", find.fileId);
+      params.set("page", String(find.page));
+    }
+    return `${base}?${params}`;
+  },
   /** With a place, opens the form for adding a place inside it. */
   places: (addTo?: string | null) => (addTo ? `#/places?add=${encodeURIComponent(addTo)}` : "#/places"),
   settings: (page?: string) => (page ? `#/settings/${encodeURIComponent(page)}` : "#/settings"),

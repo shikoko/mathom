@@ -12,6 +12,7 @@
   import { furnitureOf, itemMap, layoutPins, layoutRooms, layoutZones } from "../plan";
   import { go, paths } from "../router.svelte";
   import { inLibrary, inVault } from "../vault/state.svelte";
+  import ItemPapers from "../papers/ItemPapers.svelte";
 
   let { id, vault = false }: { id: string; vault?: boolean } = $props();
 
@@ -372,6 +373,7 @@
         <FileList files={item.files} onopen={open} onremove={remove} onadd={() => attach("file")} adding={busy} />
       </div>
     {/if}
+    {#if !vault}<ItemPapers itemId={item.id} />{/if}
   </div>
 {/if}
 

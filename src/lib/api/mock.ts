@@ -13,6 +13,8 @@ import { ENDING_SOON_DAYS, Library, drawn, isoDate, newId, now, type ItemRow } f
 import { modelsIn } from "./preview/models";
 import { aiAppsIn } from "./preview/aiApps";
 import { renewalsIn } from "./preview/renewals";
+import { papersIn } from "./preview/papers";
+import { pickFiles, picked } from "./preview/picked";
 import type {
   Api,
   Gap,
@@ -37,23 +39,8 @@ import type {
 
 const lib = new Library();
 
-/** Files picked in the preview, by the URL handed out for them. */
-const picked = new Map<string, File>();
-
 /** 3D models in the preview: files dropped or picked, and the ones kept. */
 const { previewModels, modelFiles, forgetModels } = modelsIn(lib);
-
-function pickFiles(kind: AttachmentKind): Promise<File[]> {
-  return new Promise((resolve) => {
-    const input = document.createElement("input");
-    input.type = "file";
-    input.multiple = true;
-    if (kind === "photo") input.accept = "image/*";
-    input.addEventListener("change", () => resolve([...(input.files ?? [])]));
-    input.addEventListener("cancel", () => resolve([]));
-    input.click();
-  });
-}
 
 /**
  * The assistant in the preview: Ollama is "running" with a model that can't
@@ -382,9 +369,12 @@ function writePlan(id: string, plan: PlanInput) {
   }
 }
 
+const renewalCalls = renewalsIn(lib, (path) => picked.get(path), (id, files) => attachTo(lib, id, "file", files));
+
 export const mockApi: Api = {
   preview: true,
-  ...renewalsIn(lib, (path) => picked.get(path), (id, files) => attachTo(lib, id, "file", files)),
+  ...renewalCalls,
+  ...papersIn(lib, renewalCalls),
   ...aiAppsIn(lib, () => mockApi),
 
   async overview() {

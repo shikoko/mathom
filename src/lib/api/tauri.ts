@@ -210,6 +210,18 @@ export const tauriApi: Api = {
   deleteVault: () => invoke("delete_vault"),
   onVaultChanged: (callback) => stopper(listen("vault-changed", () => callback())),
 
+  papers: () => invoke("papers"),
+  createPaper: (input, files) => invoke("create_paper", { input, paths: files.map((f) => f.path) }),
+  updatePaper: (id, input) => invoke("update_paper", { id, input }),
+  deletePaper: (id) => invoke("delete_paper", { id }),
+  addPaperFiles: (id, files) => invoke("add_paper_files", { id, paths: files.map((f) => f.path) }),
+  removePaperFile: (id, fileId) => invoke("remove_paper_file", { id, fileId }),
+  setPaperPages: (id, fileId, pages) => invoke("set_paper_pages", { id, fileId, pages }),
+  findInPapers: (query) => invoke("find_in_papers", { query }),
+  remindPaper: (id) => invoke("remind_paper", { id }),
+  openPaperFile: (id, fileId) => invoke("open_paper_file", { id, fileId }),
+  showPaperFile: (id, fileId) => invoke("show_paper_file", { id, fileId }),
+
   renewals: () => invoke("renewals"),
   createRenewal: (input) => invoke("create_renewal", { input }),
   updateRenewal: (id, input) => invoke("update_renewal", { id, input }),
