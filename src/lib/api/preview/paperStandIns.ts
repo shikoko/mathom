@@ -48,6 +48,8 @@ const P = 64;
 const LEASE = 262;
 const POLICY = 9;
 const INSPECTION = 23;
+/** Days from today to the passport's and the inspection's end, for what the assistant says of them. */
+export const DAYS = { passport: P, inspection: INSPECTION };
 
 export const STAND_INS: StandIn[] = [
   {

@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 
 use rusqlite::{Connection, OptionalExtension, params};
 
-use super::{Lit, PaperFound, PaperHit, PaperKind};
+use super::{Lit, PaperFact, PaperFound, PaperHit, PaperKind};
 use crate::search::words;
 use crate::{Result, Store};
 
@@ -41,22 +41,32 @@ pub(super) fn index_details(conn: &Connection, paper_id: &str) -> Result<()> {
         "DELETE FROM paper_search WHERE paper_id = ?1 AND page = 0",
         [paper_id],
     )?;
-    let row: Option<(String, String, String)> = conn
+    let row: Option<(String, String, String, Option<String>)> = conn
         .query_row(
-            "SELECT title, kind, concat_ws(' ', for_whom, issuer, number, kept_note, note)
+            "SELECT title, kind,
+                    concat_ws(' ', for_whom, issuer, number, kept_note, note, summary), facts
              FROM papers WHERE id = ?1",
             [paper_id],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )
         .optional()?;
-    if let Some((title, kind, details)) = row {
+    if let Some((title, kind, details, facts)) = row {
         let kind = serde_json::from_value(serde_json::Value::String(kind))
             .map(kind_words)
             .unwrap_or_default();
+        // The facts the assistant found are found by too, label and value.
+        let facts: Vec<PaperFact> = facts
+            .and_then(|json| serde_json::from_str(&json).ok())
+            .unwrap_or_default();
+        let facts = facts
+            .iter()
+            .map(|f| format!("{} {}", f.label, f.value))
+            .collect::<Vec<_>>()
+            .join(" ");
         conn.execute(
             "INSERT INTO paper_search (paper_id, file_id, page, title, details, body)
              VALUES (?1, NULL, 0, ?2, ?3, '')",
-            params![paper_id, title, format!("{kind} {details}").trim()],
+            params![paper_id, title, format!("{kind} {details} {facts}").trim()],
         )?;
     }
     Ok(())

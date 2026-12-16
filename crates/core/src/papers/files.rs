@@ -8,7 +8,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
 
-use rusqlite::{OptionalExtension, Row, params};
+use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use super::{PaperFile, PaperRead, as_text};
 use crate::items::{Source, remove_dir, stored_name};
@@ -23,6 +23,35 @@ const COLUMNS: &str = "id, paper_id, file_name, path, mime, size, pages, read_by
 
 /// The most words kept from one page, so a strange PDF can't fill the index.
 const PAGE_CHARS: usize = 100_000;
+
+/// Keeps the words on one page of a file, in place of any read before. A
+/// page with no words keeps none.
+pub(super) fn put_page(
+    conn: &Connection,
+    paper_id: &str,
+    file_id: &str,
+    page: u32,
+    text: &str,
+) -> Result<()> {
+    conn.execute(
+        "DELETE FROM paper_search WHERE file_id = ?1 AND page = ?2",
+        params![file_id, page],
+    )?;
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if text.is_empty() {
+        return Ok(());
+    }
+    let text = match text.char_indices().nth(PAGE_CHARS) {
+        Some((cut, _)) => &text[..cut],
+        None => &text,
+    };
+    conn.execute(
+        "INSERT INTO paper_search (paper_id, file_id, page, title, details, body)
+         VALUES (?1, ?2, ?3, '', '', ?4)",
+        params![paper_id, file_id, page, text],
+    )?;
+    Ok(())
+}
 
 impl Store {
     /// Copies a file into the library as one of a paper's. The original stays
@@ -107,19 +136,7 @@ impl Store {
         let tx = self.conn.transaction()?;
         tx.execute("DELETE FROM paper_search WHERE file_id = ?1", [file_id])?;
         for (n, text) in (1u32..).zip(pages) {
-            let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-            if text.is_empty() {
-                continue;
-            }
-            let text = match text.char_indices().nth(PAGE_CHARS) {
-                Some((cut, _)) => &text[..cut],
-                None => &text,
-            };
-            tx.execute(
-                "INSERT INTO paper_search (paper_id, file_id, page, title, details, body)
-                 VALUES (?1, ?2, ?3, '', '', ?4)",
-                params![paper_id, file_id, n, text],
-            )?;
+            put_page(&tx, paper_id, file_id, n, text)?;
         }
         tx.execute(
             "UPDATE paper_files SET pages = ?2, read_by = ?3 WHERE id = ?1",

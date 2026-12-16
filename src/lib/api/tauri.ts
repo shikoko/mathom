@@ -221,6 +221,8 @@ export const tauriApi: Api = {
   remindPaper: (id) => invoke("remind_paper", { id }),
   openPaperFile: (id, fileId) => invoke("open_paper_file", { id, fileId }),
   showPaperFile: (id, fileId) => invoke("show_paper_file", { id, fileId }),
+  readPaper: (id, pictures, retitle) => invoke("read_paper", { id, pictures, retitle }),
+  askPapers: (question) => invoke("ask_papers", { question }),
 
   renewals: () => invoke("renewals"),
   createRenewal: (input) => invoke("create_renewal", { input }),

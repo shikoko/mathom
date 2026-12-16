@@ -1,121 +1,34 @@
 //! The AI providers someone can bring their own key for: Anthropic (Claude),
 //! OpenAI and Google (Gemini). Checking a key only lists the provider's
-//! models, which is free, so nothing is spent until something is scanned.
+//! models, which is free, so nothing is spent until something is asked
+//! (see `asking`).
 
 use std::time::Duration;
 
 use reqwest::{Client, RequestBuilder, Response};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::Provider;
-use super::reading::Ask;
 
 /// The Claude API version MATHOM is written against.
 pub const ANTHROPIC_VERSION: &str = "2026-10-21";
 
 const TIMEOUT: Duration = Duration::from_secs(20);
 
-/// How long a photo may take. Most take a few seconds.
-const READ_TIMEOUT: Duration = Duration::from_secs(180);
-
-/// The most a reply may run to. A busy photo needs a few thousand.
-const MOST_TOKENS: u32 = 16_000;
-
-/// Asks a provider what's on a photo, sent as a base64 JPEG. Returns the
-/// text of its answer, which `Ask::read` reads.
-pub async fn read_photo(
-    http: &Client,
+/// The text of an answer, or why there isn't one: `declined` says what the
+/// provider wouldn't do, and `too_much` what to say when it ran out of room.
+pub(super) fn answer_text(
     provider: Provider,
-    key: &str,
-    model: &str,
-    ask: &Ask,
-    photo: &str,
+    body: &Value,
+    declined: &str,
+    too_much: &str,
 ) -> Result<String, String> {
-    let request = match provider {
-        Provider::Anthropic => anthropic(http.post("https://api.anthropic.com/v1/messages"), key)
-            .json(&json!({
-                "model": model,
-                "max_tokens": MOST_TOKENS,
-                "system": ask.system,
-                "messages": [{
-                    "role": "user",
-                    "content": [
-                        { "type": "image", "source": { "type": "base64", "media_type": "image/jpeg", "data": photo } },
-                        { "type": "text", "text": ask.prompt }
-                    ]
-                }],
-                // Low effort: a photo needs looking at, not long thought.
-                "output_config": {
-                    "effort": "low",
-                    "format": { "type": "json_schema", "schema": ask.schema }
-                }
-            })),
-        Provider::Openai => http
-            .post("https://api.openai.com/v1/responses")
-            .bearer_auth(key)
-            .json(&json!({
-                "model": model,
-                "instructions": ask.system,
-                "input": [{
-                    "role": "user",
-                    "content": [
-                        { "type": "input_image", "image_url": format!("data:image/jpeg;base64,{photo}"), "detail": "high" },
-                        { "type": "input_text", "text": ask.prompt }
-                    ]
-                }],
-                "text": { "format": {
-                    "type": "json_schema", "name": "things_on_the_photo", "strict": true, "schema": ask.schema
-                } },
-                "max_output_tokens": MOST_TOKENS,
-                // Don't keep the photo on OpenAI's side.
-                "store": false
-            })),
-        Provider::Gemini => http
-            .post(format!(
-                "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-            ))
-            .header("x-goog-api-key", key)
-            .json(&json!({
-                "systemInstruction": { "parts": [{ "text": ask.system }] },
-                // Google suggests the words before a single picture.
-                "contents": [{
-                    "role": "user",
-                    "parts": [
-                        { "text": ask.prompt },
-                        { "inlineData": { "mimeType": "image/jpeg", "data": photo } }
-                    ]
-                }],
-                "generationConfig": {
-                    "responseMimeType": "application/json",
-                    "responseJsonSchema": ask.schema,
-                    "maxOutputTokens": MOST_TOKENS
-                }
-            })),
-        Provider::Ollama => return Err("Ollama is asked on this computer.".into()),
-    };
-    let response = request.timeout(READ_TIMEOUT).send().await.map_err(|e| {
-        if e.is_timeout() {
-            format!(
-                "{} took more than three minutes. Try again.",
-                provider.maker()
-            )
-        } else {
-            unreachable(provider, &e)
-        }
-    })?;
-    let body = read(provider, response).await?;
-    answer_text(provider, &body)
-}
-
-/// The text of an answer, or why there isn't one.
-fn answer_text(provider: Provider, body: &Value) -> Result<String, String> {
-    let too_much = "There was too much on this photo to list in one go. Try a closer photo.";
-    let refused = format!("{} wouldn't describe this photo.", provider.maker());
+    let refused = format!("{} declined {declined}.", provider.maker());
     let text = match provider {
         Provider::Anthropic => {
             match body["stop_reason"].as_str() {
                 Some("refusal") => return Err(refused),
-                Some("max_tokens") => return Err(too_much.into()),
+                Some("max_tokens") => return Err(too_much.to_string()),
                 _ => {}
             }
             body["content"]
@@ -128,7 +41,7 @@ fn answer_text(provider: Provider, body: &Value) -> Result<String, String> {
         }
         Provider::Openai => {
             if body["status"] == "incomplete" {
-                return Err(too_much.into());
+                return Err(too_much.to_string());
             }
             let mut text = String::new();
             for part in body["output"]
@@ -152,7 +65,7 @@ fn answer_text(provider: Provider, body: &Value) -> Result<String, String> {
             }
             let candidate = &body["candidates"][0];
             match candidate["finishReason"].as_str() {
-                Some("MAX_TOKENS") => return Err(too_much.into()),
+                Some("MAX_TOKENS") => return Err(too_much.to_string()),
                 Some("STOP") | None => {}
                 Some(_) if candidate["content"]["parts"].is_null() => return Err(refused),
                 Some(_) => {}
@@ -225,7 +138,7 @@ pub async fn check_model(
     send(provider, request).await.map(|_| ())
 }
 
-fn anthropic(request: RequestBuilder, key: &str) -> RequestBuilder {
+pub(super) fn anthropic(request: RequestBuilder, key: &str) -> RequestBuilder {
     request
         .header("x-api-key", key)
         .header("anthropic-version", ANTHROPIC_VERSION)
@@ -278,7 +191,7 @@ pub async fn read(provider: Provider, response: Response) -> Result<Value, Strin
     })
 }
 
-fn unreachable(provider: Provider, error: &reqwest::Error) -> String {
+pub(super) fn unreachable(provider: Provider, error: &reqwest::Error) -> String {
     if error.is_timeout() {
         format!("{} took too long to answer. Try again.", provider.maker())
     } else {
@@ -336,6 +249,15 @@ mod tests {
         assert_eq!(model_ids(Provider::Gemini, &gemini), ["gemini-4-hydrogen"]);
     }
 
+    fn read_answer(provider: Provider, body: &Value) -> Result<String, String> {
+        answer_text(
+            provider,
+            body,
+            "to describe this photo",
+            "There was too much.",
+        )
+    }
+
     #[test]
     fn finds_the_answer_in_each_providers_reply() {
         let anthropic = json!({ "stop_reason": "end_turn", "content": [
@@ -343,12 +265,12 @@ mod tests {
             { "type": "text", "text": "{\"items\": []}" }
         ] });
         assert_eq!(
-            answer_text(Provider::Anthropic, &anthropic).unwrap(),
+            read_answer(Provider::Anthropic, &anthropic).unwrap(),
             r#"{"items": []}"#
         );
         let cut_off = json!({ "stop_reason": "max_tokens", "content": [] });
         assert!(
-            answer_text(Provider::Anthropic, &cut_off)
+            read_answer(Provider::Anthropic, &cut_off)
                 .unwrap_err()
                 .contains("too much")
         );
@@ -357,13 +279,13 @@ mod tests {
             { "type": "reasoning", "summary": [] },
             { "type": "message", "content": [{ "type": "output_text", "text": "{}" }] }
         ] });
-        assert_eq!(answer_text(Provider::Openai, &openai).unwrap(), "{}");
+        assert_eq!(read_answer(Provider::Openai, &openai).unwrap(), "{}");
         let refusal = json!({ "status": "completed", "output": [
             { "type": "message", "content": [{ "type": "refusal", "refusal": "No." }] }
         ] });
         assert_eq!(
-            answer_text(Provider::Openai, &refusal).unwrap_err(),
-            "OpenAI wouldn't describe this photo."
+            read_answer(Provider::Openai, &refusal).unwrap_err(),
+            "OpenAI declined to describe this photo."
         );
 
         let gemini = json!({ "candidates": [{ "finishReason": "STOP", "content": { "parts": [
@@ -371,15 +293,15 @@ mod tests {
             { "text": "{\"title\": \"Shelf\"}" }
         ] } }] });
         assert_eq!(
-            answer_text(Provider::Gemini, &gemini).unwrap(),
+            read_answer(Provider::Gemini, &gemini).unwrap(),
             r#"{"title": "Shelf"}"#
         );
         let blocked = json!({ "promptFeedback": { "blockReason": "SAFETY" } });
-        assert!(answer_text(Provider::Gemini, &blocked).is_err());
+        assert!(read_answer(Provider::Gemini, &blocked).is_err());
         let empty =
             json!({ "candidates": [{ "finishReason": "STOP", "content": { "parts": [] } }] });
         assert!(
-            answer_text(Provider::Gemini, &empty)
+            read_answer(Provider::Gemini, &empty)
                 .unwrap_err()
                 .contains("empty")
         );

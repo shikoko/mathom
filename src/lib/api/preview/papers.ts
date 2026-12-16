@@ -1,11 +1,14 @@
 // Papers in the browser preview: the stand-ins (paperStandIns.ts) kept in
 // memory as the core keeps papers (crates/core/src/papers), with the words
 // the Papers screen reads off their pages, and a find that works like the
-// core's: every word must start a word somewhere in the paper.
+// core's: every word must start a word somewhere in the paper. The
+// assistant reads them and answers questions as paperAssistant.ts says.
 
-import type { Api, Lit, Paper, PaperFile, PaperFound, PaperHit, PaperInput, PickedFile } from "../types";
+import type { Api, AssistantSettings, Lit, Paper, PaperFact, PaperFile, PaperFound, PaperHit, PaperInput, PickedFile } from "../types";
 import { words } from "../../search-words";
 import { isoDate, newId, now, type Library } from "./library";
+import { cannedAnswer, readingOf } from "./paperAssistant";
+export { startingAssistant } from "./paperAssistant";
 import { pdfOf, STAND_INS } from "./paperStandIns";
 import receiptPhoto from "./receipt.jpg";
 
@@ -22,6 +25,8 @@ type PaperCalls = Pick<
   | "remindPaper"
   | "openPaperFile"
   | "showPaperFile"
+  | "readPaper"
+  | "askPapers"
 >;
 
 /** What the preview keeps: a paper as the form sends it, its files, and the words on their pages. */
@@ -29,9 +34,16 @@ interface Row extends PaperInput {
   id: string;
   files: PaperFile[];
   pages: Map<string, string[]>;
+  summary: string | null;
+  facts: PaperFact[];
+  readWith: string | null;
+  readAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
+
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const unread = { summary: null, facts: [], readWith: null, readAt: null };
 
 const day = (n: number) => {
   const d = new Date();
@@ -71,7 +83,11 @@ function snippet(text: string, terms: string[], around = 7): Lit[] | null {
   return out;
 }
 
-export function papersIn(lib: Library, renewals: Pick<Api, "renewals" | "createRenewal">): PaperCalls {
+export function papersIn(
+  lib: Library,
+  renewals: Pick<Api, "renewals" | "createRenewal">,
+  assistant: () => AssistantSettings,
+): PaperCalls {
   let rows: Row[] | null = null;
 
   const placeAt = (path: string) => {
@@ -110,6 +126,7 @@ export function papersIn(lib: Library, renewals: Pick<Api, "renewals" | "createR
         note: null,
         files: [file],
         pages: new Map(),
+        ...unread,
         createdAt: created,
         updatedAt: created,
       };
@@ -168,7 +185,7 @@ export function papersIn(lib: Library, renewals: Pick<Api, "renewals" | "createR
 
     async createPaper(input, files) {
       const at = now();
-      const row: Row = { ...checked(input), id: newId(), files: filesFrom(files), pages: new Map(), createdAt: at, updatedAt: at };
+      const row: Row = { ...checked(input), id: newId(), files: filesFrom(files), pages: new Map(), ...unread, createdAt: at, updatedAt: at };
       (await own()).push(row);
       return shown(row);
     },
@@ -212,7 +229,8 @@ export function papersIn(lib: Library, renewals: Pick<Api, "renewals" | "createR
       const has = (text: string) => (t: string) => words(text).some((w) => w.startsWith(t));
       const found: { score: number; found: PaperFound }[] = [];
       for (const row of await own()) {
-        const details = [row.forWhom, row.issuer, row.number, row.keptNote, row.note, row.kind].filter(Boolean).join(" ");
+        const facts = row.facts.map((f) => `${f.label} ${f.value}`);
+        const details = [row.forWhom, row.issuer, row.number, row.keptNote, row.note, row.kind, row.summary, ...facts].filter(Boolean).join(" ");
         const pages = row.files.flatMap((f) => (row.pages.get(f.id) ?? []).map((text, i) => ({ f, page: i + 1, text })));
         const all = [row.title, details, ...pages.map((p) => p.text)].join(" ");
         if (!terms.every(has(all))) continue;
@@ -258,5 +276,45 @@ export function papersIn(lib: Library, renewals: Pick<Api, "renewals" | "createR
     },
 
     async showPaperFile() {},
+
+    async readPaper(id, _pictures, retitle) {
+      const settings = assistant();
+      if (!settings.on) throw "Turn the assistant on in Settings first.";
+      const row = await rowOf(id);
+      const file = row.files[0];
+      if (!file) throw "There's nothing on this paper to read yet: add its PDF or a photo of each page.";
+      await pause(1800);
+      const read = readingOf(row.title, row.pages.get(file.id)?.[0] ?? "");
+      const filled: string[] = [];
+      if (retitle && read.title && read.title !== row.title) (row.title = read.title), filled.push("title");
+      if (row.kind === "other" && read.kind && read.kind !== "other") (row.kind = read.kind), filled.push("kind");
+      if (!row.dated && read.dated) (row.dated = read.dated), filled.push("dated");
+      row.summary = read.summary;
+      row.facts = read.facts.map((f) => ({ label: f.label, value: f.value, fileId: file.id, page: f.page, spot: f.spot ?? null }));
+      if (read.photoWords && file.mime?.startsWith("image/")) {
+        row.pages.set(file.id, [read.photoWords]);
+        Object.assign(file, { pages: 1, readBy: "assistant" });
+      }
+      Object.assign(row, { readWith: settings.model, readAt: now(), updatedAt: now() });
+      return { paper: await shown(row), filled };
+    },
+
+    async askPapers(question) {
+      const settings = assistant();
+      if (!settings.on) throw "Turn the assistant on in Settings first.";
+      if (!question.trim()) throw "Ask something, like when your passport ends.";
+      const list = await own();
+      if (!list.length) throw "Add a paper first, then ask about it.";
+      await pause(1400);
+      const canned = cannedAnswer(question);
+      const row = canned && list.find((r) => r.title === canned.title);
+      const sent = { pages: canned ? 3 : 0, model: settings.model ?? "", millis: 1400 };
+      if (!canned || !row) {
+        const said = "Your papers don't say. Try asking with words that would be on the page.";
+        return { found: false, short: "", said, quote: "", paperId: null, fileId: null, page: null, ...sent };
+      }
+      const { title: _, page, ...answer } = canned;
+      return { found: true, ...answer, paperId: row.id, fileId: row.files[0]?.id ?? null, page, ...sent };
+    },
   };
 }

@@ -30,9 +30,12 @@ import type {
   NewPlace,
   OllamaStatus,
   Overview,
+  PagePicture,
   Paper,
+  PaperAnswer,
   PaperFound,
   PaperInput,
+  PaperReadout,
   Place,
   PlaceChanges,
   PlaceEdit,
@@ -262,6 +265,13 @@ export interface Api {
   openPaperFile(id: string, fileId: string): Promise<void>;
   /** Shows one of its files in its folder, in the system's file manager. */
   showPaperFile(id: string, fileId: string): Promise<void>;
+  /**
+   * Has the assistant read a paper, with the scanned PDF pages the screen drew: fills in what it doesn't say yet,
+   * keeps the facts and a summary, and the words on its photos. `retitle` when its name was only guessed.
+   */
+  readPaper(id: string, pictures: PagePicture[], retitle: boolean): Promise<PaperReadout>;
+  /** Asks the assistant a question, answered from the papers' details and the pages with its words. */
+  askPapers(question: string): Promise<PaperAnswer>;
 
   /** Every renewal, with warranties from items, soonest first. */
   renewals(): Promise<Renewal[]>;

@@ -8,10 +8,11 @@
   import { cubicOut } from "svelte/easing";
   import { fade, fly } from "svelte/transition";
   import { api, errorMessage, type ItemSummary, type Paper, type PaperKind, type PickedFile, type Place, type Renewal } from "../api";
+  import { assistant } from "../assistant/assistant.svelte";
   import Icon from "../components/Icon.svelte";
   import { placeLabel } from "../format";
   import { renewals } from "../renewals/state.svelte";
-  import { KINDS, kindFrom, titleFrom } from "./model";
+  import { bareName, KINDS, kindFrom, titleFrom } from "./model";
   import { papers } from "./state.svelte";
 
   let {
@@ -43,6 +44,10 @@
   let itemId = $state(start?.itemId ?? untrack(() => forItem) ?? "");
   let renewalId = $state(start?.renewalId ?? "");
   let remind = $state(false);
+  /** A new paper is read by the assistant once it's kept, while it's on. */
+  const offerReading = !start && !!untrack(() => assistant.settings?.on);
+  let readIt = $state(offerReading);
+  const guessed = titleFrom(first);
   let note = $state(start?.note ?? "");
   let error = $state("");
   let saving = $state(false);
@@ -83,11 +88,14 @@
       error = "Pick its PDF or a photo of each page.";
       return;
     }
+    // Left unnamed for the assistant to name, it goes by its file's name till then.
+    const unnamed = readIt && !title.trim();
+    const name = unnamed ? bareName(files[0]?.name ?? "") || "Paper" : title;
     saving = true;
     try {
       const saved = await papers.save(
         {
-          title,
+          title: name,
           kind,
           forWhom: forWhom || null,
           issuer: issuer || null,
@@ -105,6 +113,7 @@
       );
       if (remind && !saved.renewalId && saved.ends) await papers.remind(saved);
       onsaved(saved);
+      if (readIt) void papers.readWith(saved, unnamed || name === guessed);
     } catch (e) {
       error = errorMessage(e);
     } finally {
@@ -154,7 +163,10 @@
     {/each}
   </div>
 
-  <label><span class="label">Name</span><input bind:value={title} placeholder="Passport" required {@attach focus} /></label>
+  <label>
+    <span class="label">Name</span>
+    <input bind:value={title} placeholder={readIt ? "Left empty, the assistant names it" : "Passport"} required={!readIt} {@attach focus} />
+  </label>
   <div class="two">
     <label><span class="label">For</span><input bind:value={forWhom} placeholder="Who it's for" /></label>
     <label><span class="label">From</span><input bind:value={issuer} placeholder="Who issued it" /></label>
@@ -192,6 +204,9 @@
   </div>
   {#if ends && !renewalId}
     <label class="check"><input type="checkbox" bind:checked={remind} />Remind me before it ends, in Renewals</label>
+  {/if}
+  {#if offerReading}
+    <label class="check"><input type="checkbox" bind:checked={readIt} />Have the assistant read it and fill in what's left empty</label>
   {/if}
   <label><span class="label">Note</span><textarea bind:value={note} rows="2"></textarea></label>
 

@@ -2,18 +2,21 @@
 //! receipts, kept as a PDF or as photos of their pages. Each says where its
 //! paper original is kept, and can belong to an item and lead to a renewal.
 //! The words on their pages are read once, and kept so they can be found.
+//! The assistant can read a paper too: the words on photos of its pages,
+//! its details, the facts worth having to hand, and a line on what it is.
 //!
 //! The screens say "papers": the system already has a folder named for the
 //! other word, and the vault must never write that word to disk.
 
 mod files;
 mod find;
+mod reading;
 mod rows;
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::types::Crumb;
+use crate::types::{Crumb, PhotoBox};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "lowercase")]
@@ -40,6 +43,8 @@ pub enum PaperKind {
 pub enum PaperRead {
     /// From the PDF's own text.
     Pdf,
+    /// By the assistant, off a photo of the page.
+    Assistant,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -71,6 +76,13 @@ pub struct Paper {
     pub note: Option<String>,
     /// Its PDF, or a photo of each page, in order.
     pub files: Vec<PaperFile>,
+    /// What the assistant says it is, in a line or two.
+    pub summary: Option<String>,
+    /// The facts the assistant found worth having to hand.
+    pub facts: Vec<PaperFact>,
+    /// The model that read it, and when; null until the assistant has.
+    pub read_with: Option<String>,
+    pub read_at: Option<String>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -89,6 +101,60 @@ pub struct PaperFile {
     pub pages: Option<u32>,
     /// How its words were read; null until they are.
     pub read_by: Option<PaperRead>,
+}
+
+/// Something on a paper worth having to hand, like its policy number, and
+/// where it is.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PaperFact {
+    pub label: String,
+    pub value: String,
+    /// The file and its page, counted from 1, that it's on.
+    pub file_id: Option<String>,
+    pub page: Option<u32>,
+    /// Where on the page, when the page is a photo.
+    pub spot: Option<PhotoBox>,
+}
+
+/// What the assistant read off a paper, to keep. Its details fill only what
+/// the paper doesn't say yet; its facts and summary replace any before.
+#[derive(Debug, Clone, Default)]
+pub struct PaperReading {
+    pub kind: Option<PaperKind>,
+    pub title: Option<String>,
+    pub for_whom: Option<String>,
+    pub issuer: Option<String>,
+    pub number: Option<String>,
+    pub dated: Option<String>,
+    pub ends: Option<String>,
+    pub summary: Option<String>,
+    pub facts: Vec<PaperFact>,
+    /// The words on pages that are photos: the file, its page from 1, and
+    /// the words.
+    pub pages: Vec<(String, u32, String)>,
+    /// The model that read it.
+    pub model: String,
+}
+
+/// A paper after the assistant read it, and which of its details it filled.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PaperReadout {
+    pub paper: Paper,
+    /// As the fields are named: title, kind, forWhom, issuer, number,
+    /// dated, ends.
+    pub filled: Vec<String>,
+}
+
+/// A page with words from a question on it, for the assistant to answer
+/// from.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PaperSource {
+    pub paper_id: String,
+    pub file_id: String,
+    pub page: u32,
+    pub words: String,
 }
 
 /// A paper as the add and edit form sends it.
