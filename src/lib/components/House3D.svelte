@@ -18,7 +18,7 @@
   import { wheelFactor, ZOOM } from "../house3d/zoom";
   import HouseCorner from "./HouseCorner.svelte";
   import HouseDropTag from "./HouseDropTag.svelte";
-  import ModelChip from "./ModelChip.svelte";
+  import PieceTools from "../furnish/PieceTools.svelte";
   import { TILT_RANGE } from "../plan";
   import { theme } from "../theme.svelte";
   import { customThemes } from "../theming/custom.svelte";
@@ -380,20 +380,9 @@
     if (c.kind === "piece") onselect?.(c.key);
   }
 
-  // "+ Scan" by a piece: the one picked, or one whose name is pointed at
-  // (it stays a moment, to reach it).
-  let lingering = $state<string | null>(null);
-  let linger: ReturnType<typeof setTimeout> | undefined;
-  function nameOver(id: string | null) {
-    clearTimeout(linger);
-    if (id) lingering = id;
-    else linger = setTimeout(() => (lingering = null), 1400);
-  }
-  const chipFor = $derived(focus && settled ? (lingering ?? selected) : null);
-  const chip = $derived.by(() => {
-    const a = chipFor ? anchors.get(chipFor) : undefined;
-    return a?.seen && chipFor && list.some((c) => c.key === chipFor) ? { id: chipFor, x: a.x, y: a.y } : null;
-  });
+  // A piece picked: moved where it stands, or "+ Scan" by it (and by a room's name pointed at).
+  let tools = $state<PieceTools>();
+  const nameOver = (id: string | null) => tools?.nameOver(id);
 
   // Model files dragged over the house: what they'd land on (HouseDropTag).
   let dragging = $state(false);
@@ -401,8 +390,6 @@
   const dropOn = $derived(dragging && target?.kind === "piece" ? target.id : null);
   const dropRoom = $derived(dragging && target?.kind === "room" ? target.room : null);
 
-  const nameOf = (id: string) => level?.pins.find((p) => p.id === id)?.name ?? "";
-  const roomName = (id: string) => level?.rooms.find((r) => r.id === id)?.name ?? "";
 </script>
 
 {#snippet mark(kind: Call["kind"])}
@@ -526,20 +513,12 @@
     {/each}
   {/if}
 
-  {#if chip && onmodel}
-    <ModelChip
-      x={chip.x}
-      y={chip.y}
-      name={nameOf(chip.id) || roomName(chip.id)}
-      has={withModels.has(chip.id)}
-      onover={(over) => nameOver(over ? chip.id : null)}
-      onclick={() => {
-        const id = chip.id;
-        // The chip goes with the panel, before the pointer can leave it.
-        clearTimeout(linger);
-        lingering = null;
-        onmodel(id);
-      }}
+  {#if stage && canvas && focus}
+    <PieceTools
+      bind:this={tools}
+      {...{ stage, canvas, level, focus, selected, anchors, settled, inside, withModels, onmodel, onselect }}
+      named={new Set(list.map((c) => c.key))}
+      aside={aside > 0}
     />
   {/if}
 

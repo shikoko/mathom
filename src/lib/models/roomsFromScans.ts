@@ -2,27 +2,38 @@
 // empty Home, or off the rooms), and the pieces a room's scan found put in
 // it. Each scan makes its room on the level; those that aren't rooms are said.
 
-import { api, errorMessage, type PlaceModel, type Point, type StagedModel } from "../api";
+import { api, errorMessage, type ModelKind, type PieceBox, type PlaceModel, type Point, type StagedModel } from "../api";
 import { app } from "../app.svelte";
 import { clampInside } from "../shape";
 import { fileNameOf, isModelFile } from "./files";
 import type { Found, ModelHouse } from "./panel";
 import { cornersOnPlan, foundOnPlan, looksLikeRoom, roomNameFromFile, type Fit } from "./room";
 
-/** The pieces a room's model found and that were kept: new ones made, the room's own moved to where they stand. */
-export async function placeFound(found: Found[], room: string, fit: Fit | { x: number; y: number; turn: number }, corners: Point[], house: ModelHouse) {
+/**
+ * The pieces a room's model found and that were kept: new ones made, the
+ * room's own moved to where they stand, and where the model has each kept,
+ * so they can be moved in it.
+ */
+export async function placeFound(found: Found[], room: string, fit: Fit | { x: number; y: number; turn: number }, corners: Point[], house: ModelHouse, kind: ModelKind = "mesh") {
+  const boxes: PieceBox[] = [];
   for (const f of found) {
     if (!f.take) continue;
     const spot = clampInside(corners, foundOnPlan(f.piece, fit), 8);
     const pin = { x: Math.round(spot.x), y: Math.round(spot.y) };
     const parentId = house.zoneAt(room, pin) ?? room;
-    if (f.pin) {
-      await api.editPlaces([{ id: f.pin, parentId, plan: { pin } }]);
+    let id = f.pin;
+    if (id) {
+      // Where the new scan has it, as it has it: not where it was moved by hand before.
+      await api.editPlaces([{ id, parentId, plan: { pin } }]);
+      await api.turnPiece(id, null);
     } else {
-      const made = await api.createPlace({ parentId, kind: "furniture", name: f.piece.name });
-      await api.setPlan(made.id, { pin });
+      id = (await api.createPlace({ parentId, kind: "furniture", name: f.piece.name })).id;
+      await api.setPlan(id, { pin });
     }
+    const { x, z, width, depth, height, angle } = f.piece;
+    boxes.push({ placeId: id, roomId: room, kind, x, z, width, depth, height, angle });
   }
+  if (boxes.length) await api.keepPieceBoxes(boxes);
 }
 
 /** Progress, as Home shows it: how many are done, of how many, and the one being read. */
@@ -55,7 +66,7 @@ export async function roomsFromScans(paths: string[], level: string, house: Mode
       staged = null;
       kept(await api.placeModel(room.id, read.kind, room.at, 0));
       const found = light.pieces.map((piece) => ({ piece, pin: null, take: true }));
-      await placeFound(found, room.id, fit, cornersOnPlan(outline, fit), house);
+      await placeFound(found, room.id, fit, cornersOnPlan(outline, fit), house, read.kind);
       made++;
     } catch (error) {
       if (staged) void api.discardStagedModel(staged.id).catch(() => {});
