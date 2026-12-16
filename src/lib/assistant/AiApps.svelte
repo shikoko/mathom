@@ -1,11 +1,13 @@
 <script lang="ts">
   // AI apps: Claude, Cursor and other apps that speak MCP can look things up
   // in the library through `mathom mcp`. Off until it's turned on here; once
-  // it's on, it shows what to paste into each app.
+  // it's on, it shows what to paste into each app, and Changes lets them
+  // change things too.
   import { onMount } from "svelte";
   import { fly } from "svelte/transition";
   import { api, type AiApps } from "../api";
   import { app } from "../app.svelte";
+  import AiChanges from "./AiChanges.svelte";
   import { APPS, snippet, type AppId } from "./ai-apps";
 
   let apps = $state<AiApps | null>(null);
@@ -64,7 +66,7 @@
 
 <p class="lead">
   Let AI apps on this computer, like Claude, Cursor or Claude Code, look things up in your library, so you can ask them
-  “where’s the drill?” or “which warranties end this year?”. They can read it but never change it.
+  “where’s the drill?” or “which warranties end this year?”. They can only read it, unless you turn on Changes below.
 </p>
 
 {#if apps?.on && shown}
@@ -97,13 +99,15 @@
     </span>
     <span class="always mono">WHEN YOU ASK</span>
   </div>
-  <div class="row">
-    <span class="text">
-      <span>Nothing changes</span>
-      <span class="hint">They can’t add, change or delete anything. Turning this off stops them straight away.</span>
-    </span>
-    <span class="always mono">READ ONLY</span>
-  </div>
+  {#if !apps?.changes}
+    <div class="row">
+      <span class="text">
+        <span>Nothing changes</span>
+        <span class="hint">They can’t add, change or delete anything. Turning this off stops them straight away.</span>
+      </span>
+      <span class="always mono">READ ONLY</span>
+    </div>
+  {/if}
   <div class="row">
     <span class="text">
       <span>Not the vault</span>
@@ -112,6 +116,10 @@
     <span class="always mono">NEVER</span>
   </div>
 </div>
+
+{#if apps?.on}
+  <AiChanges {apps} onapps={(a) => (apps = a)} />
+{/if}
 
 <style>
   .ai-head {

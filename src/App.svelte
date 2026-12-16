@@ -1,5 +1,9 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import Activity from "./lib/activity/Activity.svelte";
+  import ChangeToasts from "./lib/activity/ChangeToasts.svelte";
+  import { activity } from "./lib/activity/state.svelte";
+  import { api } from "./lib/api";
   import { app } from "./lib/app.svelte";
   import DropOverlay from "./lib/assistant/DropOverlay.svelte";
   import { inbox } from "./lib/assistant/inbox.svelte";
@@ -29,13 +33,21 @@
 
   // Look for new versions a little after starting, and now and then after
   // that; keep the inbox up to date and listen for photos dropped to scan;
-  // keep the renewals the Dock counts up to date.
+  // keep the renewals the Dock counts up to date, and what AI apps changed.
   onMount(() => {
     void updates.start();
     inbox.start();
     vault.start();
     renewals.start();
-    return showCutText();
+    // An AI app changed something: what's on screen loads again.
+    const stop = api.onLibraryChanged(() => app.changed());
+    const stopActivity = activity.start();
+    const stopCut = showCutText();
+    return () => {
+      stop();
+      stopActivity();
+      stopCut();
+    };
   });
 
   // The vault closes when you leave it.
@@ -103,6 +115,8 @@
         <RenewalsScreen id={route.id} />
       {:else if route.name === "settings"}
         <Settings page={route.page} />
+      {:else if route.name === "activity"}
+        <Activity />
       {:else if route.name === "inbox"}
         <Inbox scanId={route.scanId} />
       {:else if route.name === "theme"}
@@ -125,6 +139,7 @@
 
 <DropOverlay />
 <Toasts />
+<ChangeToasts />
 <DeleteAsk />
 
 <style>

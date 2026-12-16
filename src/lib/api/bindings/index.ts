@@ -1,14 +1,18 @@
 // Every type in this folder. Written by src-tauri/src/bindings.rs.
 export type * from "./AiApps";
+export type * from "./AiChange";
 export type * from "./AssistantSettings";
 export type * from "./AssistantTest";
 export type * from "./Attachment";
 export type * from "./AttachmentKind";
+export type * from "./BatchUndone";
+export type * from "./ChangeKind";
 export type * from "./Crumb";
 export type * from "./Detail";
 export type * from "./DownloadProgress";
 export type * from "./Every";
 export type * from "./EveryUnit";
+export type * from "./FieldChange";
 export type * from "./FieldKind";
 export type * from "./Gap";
 export type * from "./GapKind";

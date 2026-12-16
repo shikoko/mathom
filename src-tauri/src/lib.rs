@@ -72,6 +72,7 @@ pub fn run() {
             vault::clear_opened_copies();
             vault::watch(app.handle().clone());
             renewals::watch(app.handle().clone());
+            ai_apps::watch(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -122,6 +123,10 @@ pub fn run() {
             tray::set_start_at_sign_in,
             ai_apps::ai_apps,
             ai_apps::set_ai_apps,
+            ai_apps::set_ai_changes,
+            ai_apps::ai_changes,
+            ai_apps::undo_ai_change,
+            ai_apps::undo_ai_batch,
             frame::place_maximise,
             look::set_window_look,
             look::save_theme_file,

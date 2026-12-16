@@ -31,7 +31,7 @@ export const OVER = {
   "src-tauri/src/assistant/ollama.rs": 453,
   "src-tauri/src/assistant/reading.rs": 450,
   "src-tauri/src/vault/mod.rs": 432,
-  "src/lib/api/mock.ts": 996,
+  "src/lib/api/mock.ts": 988,
   "src/lib/components/House.svelte": 2383,
   "src/lib/components/House3D.svelte": 607,
   "src/lib/house3d/stage.ts": 660,

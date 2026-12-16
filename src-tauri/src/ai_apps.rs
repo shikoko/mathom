@@ -1,19 +1,28 @@
 //! AI apps: programs on this computer like Claude, Cursor or VS Code that
 //! read the library through `mathom mcp`, MATHOM's MCP server (see the
-//! `mathom-mcp` crate). This starts that server, and tells Settings what an
-//! AI app needs to start it.
+//! `mathom-mcp` crate), and change it once Changes is on. This starts that
+//! server, tells Settings what an AI app needs to start it, and lets the
+//! window know when an app has changed something.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::time::Duration;
 
-use mathom_core::Error;
+use mathom_core::{AiChange, BatchUndone, Error};
 use serde::Serialize;
-use tauri::State;
+use tauri::{AppHandle, Emitter, Manager, State};
 use ts_rs::TS;
 
 use crate::AppState;
-use crate::commands::with;
+use crate::commands::{today, with};
+
+/// Sent to the window when another program, like an AI app through `mathom
+/// mcp`, has changed the library, so what's on screen loads again.
+pub const LIBRARY_CHANGED: &str = "library-changed";
+
+/// How often to look for changes made outside the app.
+const LOOK_EVERY: Duration = Duration::from_millis(1500);
 
 /// The app's identifier, which names its data folder. It's the one in
 /// `tauri.conf.json`, as a test checks.
@@ -63,6 +72,9 @@ pub fn serve() -> ExitCode {
 pub struct AiApps {
     /// Whether they may read the library.
     pub on: bool,
+    /// Whether they may change it too: add things, move them, fix their
+    /// details and add renewals.
+    pub changes: bool,
     /// The program an AI app starts, and what it passes it.
     pub command: String,
     pub args: Vec<String>,
@@ -74,7 +86,7 @@ pub struct AiApps {
 }
 
 impl AiApps {
-    fn new(on: bool, data_dir: &Path) -> AiApps {
+    fn new(on: bool, changes: bool, data_dir: &Path) -> AiApps {
         let program = program();
         let mut env = BTreeMap::new();
         if default_data_dir().as_deref() != Some(data_dir) {
@@ -85,6 +97,7 @@ impl AiApps {
         }
         AiApps {
             on,
+            changes,
             warning: warning(&program),
             command: program.to_string_lossy().into_owned(),
             args: vec!["mcp".to_string()],
@@ -118,7 +131,11 @@ fn warning(program: &Path) -> Option<String> {
 #[tauri::command]
 pub async fn ai_apps(state: State<'_, AppState>) -> Result<AiApps, Error> {
     with(&state, |s| {
-        Ok(AiApps::new(s.shares_with_ai_apps()?, s.data_dir()))
+        Ok(AiApps::new(
+            s.shares_with_ai_apps()?,
+            s.lets_ai_apps_change()?,
+            s.data_dir(),
+        ))
     })
 }
 
@@ -126,8 +143,63 @@ pub async fn ai_apps(state: State<'_, AppState>) -> Result<AiApps, Error> {
 pub async fn set_ai_apps(state: State<'_, AppState>, on: bool) -> Result<AiApps, Error> {
     with(&state, |s| {
         s.set_shares_with_ai_apps(on)?;
-        Ok(AiApps::new(on, s.data_dir()))
+        Ok(AiApps::new(on, s.lets_ai_apps_change()?, s.data_dir()))
     })
+}
+
+#[tauri::command]
+pub async fn set_ai_changes(state: State<'_, AppState>, on: bool) -> Result<AiApps, Error> {
+    with(&state, |s| {
+        s.set_lets_ai_apps_change(on)?;
+        Ok(AiApps::new(s.shares_with_ai_apps()?, on, s.data_dir()))
+    })
+}
+
+/// What AI apps changed in the last 30 days, newest first. Older changes
+/// are forgotten on the way, and can't be undone after.
+#[tauri::command]
+pub async fn ai_changes(state: State<'_, AppState>) -> Result<Vec<AiChange>, Error> {
+    with(&state, |s| {
+        s.forget_old_ai_changes(today())?;
+        s.ai_changes(today())
+    })
+}
+
+#[tauri::command]
+pub async fn undo_ai_change(state: State<'_, AppState>, id: String) -> Result<AiChange, Error> {
+    with(&state, |s| s.undo_ai_change(&id))
+}
+
+#[tauri::command]
+pub async fn undo_ai_batch(
+    state: State<'_, AppState>,
+    batch: String,
+) -> Result<BatchUndone, Error> {
+    with(&state, |s| s.undo_ai_batch(&batch))
+}
+
+/// Looks now and then for changes another program made to the library, and
+/// tells the window when there are some. The app's own changes don't count.
+pub fn watch(app: AppHandle) {
+    std::thread::spawn(move || {
+        let mut seen = None;
+        loop {
+            std::thread::sleep(LOOK_EVERY);
+            let state = app.state::<AppState>();
+            // Busy with something of its own: look next time.
+            let Ok(store) = state.0.try_lock() else {
+                continue;
+            };
+            let Ok(version) = store.data_version() else {
+                continue;
+            };
+            drop(store);
+            if seen.is_some_and(|seen| seen != version) {
+                let _ = app.emit(LIBRARY_CHANGED, ());
+            }
+            seen = Some(version);
+        }
+    });
 }
 
 #[cfg(test)]
@@ -144,12 +216,12 @@ mod tests {
     #[test]
     fn the_usual_library_needs_no_setting() {
         let usual = default_data_dir().unwrap();
-        let apps = AiApps::new(true, &usual);
+        let apps = AiApps::new(true, false, &usual);
         assert!(apps.env.is_empty());
         assert_eq!(apps.args, ["mcp"]);
         assert!(Path::new(&apps.command).is_absolute());
 
-        let other = AiApps::new(true, Path::new("/somewhere/else"));
+        let other = AiApps::new(true, false, Path::new("/somewhere/else"));
         assert_eq!(other.env["MATHOM_DATA_DIR"], "/somewhere/else");
     }
 

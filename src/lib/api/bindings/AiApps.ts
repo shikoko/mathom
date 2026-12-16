@@ -9,6 +9,11 @@ export type AiApps = {
    */
   on: boolean;
   /**
+   * Whether they may change it too: add things, move them, fix their
+   * details and add renewals.
+   */
+  changes: boolean;
+  /**
    * The program an AI app starts, and what it passes it.
    */
   command: string;

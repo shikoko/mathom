@@ -149,6 +149,11 @@ export const tauriApi: Api = {
 
   aiApps: () => invoke("ai_apps"),
   setAiApps: (on) => invoke("set_ai_apps", { on }),
+  setAiChanges: (on) => invoke("set_ai_changes", { on }),
+  onLibraryChanged: (callback) => stopper(listen("library-changed", () => callback())),
+  aiChanges: () => invoke("ai_changes"),
+  undoAiChange: (id) => invoke("undo_ai_change", { id }),
+  undoAiBatch: (batch) => invoke("undo_ai_batch", { batch }),
 
   scans: () => invoke("scans"),
   async pickPhotosToScan() {

@@ -50,6 +50,8 @@ fn export(cfg: &Config) -> Result<(), ExportError> {
     ollama::Status::export_all(cfg)?;
     ollama::Progress::export_all(cfg)?;
     ai_apps::AiApps::export_all(cfg)?;
+    AiChange::export_all(cfg)?;
+    BatchUndone::export_all(cfg)?;
     // Updates, and the window's own buttons.
     updates::UpdateInfo::export_all(cfg)?;
     updates::DownloadProgress::export_all(cfg)?;
