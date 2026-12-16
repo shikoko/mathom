@@ -113,7 +113,14 @@ something you choose to turn on.
   end dates. MATHOM reads the words on a PDF's pages so you can find them:
   type a few and it shows the papers that have them, with the words lit on
   the page. Each says where the paper original is kept, the item it's for,
-  and can turn its end date into a renewal that reminds you.
+  and can turn its end date into a renewal that reminds you. With the AI
+  assistant set up, it can read a paper for you: photos and scanned pages
+  become words you can find, empty fields fill in, and the facts that
+  matter are listed, each boxed where it sits on the page. Type a question
+  in the find box, like "what's the excess on my home insurance?", and the
+  answer comes back with the line it's from and the page, opened at it.
+  Papers go to the AI provider you set up only when you ask it to read or
+  answer, and with Ollama they never leave your computer.
 - **Renewals.** Passports and ID cards that end, policies and subscriptions
   that renew by themselves, and services that fall due, on one departures
   board, soonest first, with the warranties on your things beside them. Each
@@ -351,10 +358,6 @@ laid out.
 
 ## Roadmap
 
-- **Papers, read by the assistant:** what a paper says picked out for you
-  (its number, dates and the facts that matter, boxed on the page), photos
-  read like PDFs, and questions about your papers answered with the page
-  the answer is on.
 - **Backup and sync:** encrypted, to a folder you choose or a service like
   Google Drive, so the library can be on more than one computer.
 - **Releases:** the first stable release, and installers signed for Windows
