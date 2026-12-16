@@ -43,7 +43,7 @@ time, and it changes most days.
   [Where your data lives](#where-your-data-lives)).
 
 <p align="center">
-  <img src="docs/images/progress.svg" width="480" alt="A departures board of where things stand. Inventory: works. Search: works. House plan: works. 3D house: building. Documents: next. Renewals: beta. Sync: later. Installers: beta.">
+  <img src="docs/images/progress.svg" width="548" alt="A departures board of where things stand. Inventory, search and the house plan: works. 3D house, renewals, AI assistant, AI apps, vault and installers: beta. Documents and sync: designing.">
 </p>
 
 ### Where it's heading
