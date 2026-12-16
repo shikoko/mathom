@@ -7,6 +7,7 @@ mod commands;
 mod frame;
 mod keys;
 mod look;
+mod maker;
 mod papers;
 mod platform;
 mod renewals;
@@ -58,6 +59,10 @@ pub fn run() {
             store.clear_staged_models()?;
             store.sweep_item_models();
             std::fs::create_dir_all(store.models_dir())?;
+            app.manage(maker::Maker::new(
+                &data_dir,
+                store.models_dir().join("incoming"),
+            ));
             // Photos are shown straight from the library folder, scans from
             // the inbox's, and furniture's 3D models from theirs.
             app.asset_protocol_scope()
@@ -100,6 +105,13 @@ pub fn run() {
             commands::piece_poses,
             commands::keep_piece_boxes,
             commands::turn_piece,
+            maker::maker,
+            maker::save_maker_key,
+            maker::maker_credits,
+            maker::forget_maker_key,
+            maker::make::read_shop,
+            maker::make::make_model,
+            maker::make::stage_shop_model,
             commands::remove_model,
             commands::item_model,
             commands::keep_item_model,
