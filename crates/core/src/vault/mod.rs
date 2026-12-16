@@ -325,8 +325,7 @@ impl Store {
                 "INSERT INTO vault_items (id, sealed) VALUES (?1, ?2)",
                 params![id, sealed],
             )?;
-            tx.execute("DELETE FROM items WHERE id = ?1", [item_id])?;
-            tx.execute("DELETE FROM item_search WHERE item_id = ?1", [item_id])?;
+            crate::ai_changes::forget_item(&tx, item_id)?;
             tx.commit()?;
             Ok(record)
         })();

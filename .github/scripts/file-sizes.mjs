@@ -22,7 +22,7 @@ export const OVER = {
   "crates/core/src/items.rs": 618,
   "crates/core/src/scans.rs": 517,
   "crates/core/src/types.rs": 465,
-  "crates/core/src/vault/mod.rs": 874,
+  "crates/core/src/vault/mod.rs": 873,
   "crates/core/src/vault/tests.rs": 470,
   "crates/core/tests/library.rs": 470,
   "src-tauri/setup/src/main.rs": 1105,

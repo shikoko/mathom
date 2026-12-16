@@ -64,6 +64,32 @@ impl Store {
         Ok(Store { conn, data_dir })
     }
 
+    /// Opens an existing library to change it, for programs beside the app
+    /// such as the server AI apps talk to. Like [`Store::open_read_only`], it
+    /// never makes or updates a library; that's the app's to do.
+    pub fn open_existing(data_dir: impl AsRef<Path>) -> Result<Self> {
+        let data_dir = data_dir.as_ref().to_path_buf();
+        let path = data_dir.join(DB_FILE);
+        if !path.is_file() {
+            return Err(Error::NoLibrary);
+        }
+        let conn = Connection::open_with_flags(
+            &path,
+            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        db::configure(&conn)?;
+        db::check_version(&conn)?;
+        Ok(Store { conn, data_dir })
+    }
+
+    /// A number that changes whenever another program, like the server AI
+    /// apps talk to, has changed the library since it was last asked.
+    pub fn data_version(&self) -> Result<i64> {
+        Ok(self
+            .conn
+            .pragma_query_value(None, "data_version", |row| row.get(0))?)
+    }
+
     pub fn data_dir(&self) -> &Path {
         &self.data_dir
     }
