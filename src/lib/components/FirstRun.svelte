@@ -5,6 +5,7 @@
   // dropped anywhere on Home).
   import { cubicOut } from "svelte/easing";
   import { fade, fly } from "svelte/transition";
+  import { backup } from "../backup/state.svelte";
   import { STEPS, firstRun } from "../firstRun.svelte";
   import Icon from "./Icon.svelte";
   import LedHouse from "./LedHouse.svelte";
@@ -57,6 +58,7 @@
         </p>
         <div class="actions">
           <button class="btn primary" onclick={() => firstRun.start()}>Get started</button>
+          <button class="btn" onclick={() => (backup.restoreOpen = true)}>Restore from a backup</button>
         </div>
       </div>
     </div>
@@ -165,6 +167,7 @@
 
   .actions {
     display: flex;
+    align-items: center;
     gap: 10px;
     margin-top: 8px;
   }

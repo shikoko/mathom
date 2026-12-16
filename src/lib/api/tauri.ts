@@ -5,7 +5,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
 import { MODEL_TYPES, typesOf } from "../models/files";
-import type { Api, AttachmentKind, DownloadProgress, PickedFile, UpdateProgress } from "./types";
+import type { Api, AttachmentKind, BackupProgress, BackupStatus, DownloadProgress, PickedFile, UpdateProgress } from "./types";
 
 const PICTURES = ["jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "avif", "bmp", "tif", "tiff"];
 /** What the assistant can scan: what the core can turn upright and shrink. */
@@ -238,4 +238,28 @@ export const tauriApi: Api = {
   startAtSignIn: () => invoke("start_at_sign_in"),
   setStartAtSignIn: (on) => invoke("set_start_at_sign_in", { on }),
   onOpenRenewals: (callback) => stopper(listen("open-renewals", () => callback())),
+
+  backupStatus: () => invoke("backup_status"),
+  backupPlaces: () => invoke("backup_places"),
+  async pickFolder(title) {
+    const picked = await open({ directory: true, multiple: false, title });
+    return typeof picked === "string" ? picked : null;
+  },
+  setUpBackup: (folder, passphrase) => invoke("set_up_backup", { folder, passphrase }),
+  startBackup: (every, models) => invoke("start_backup", { every, models }),
+  setBackup: (changes) => invoke("set_backup", changes),
+  setBackupPassphrase: (passphrase) => invoke("set_backup_passphrase", { passphrase }),
+  backUpHereInstead: () => invoke("back_up_here_instead"),
+  turnOffBackup: () => invoke("turn_off_backup"),
+  forgetRestored: () => invoke("forget_restored"),
+  backUpNow: () => invoke("back_up_now"),
+  stopBackup: () => invoke("stop_backup"),
+  backupCopies: () => invoke("backup_copies"),
+  putBackCopy: (id) => invoke("put_back_copy", { id }),
+  findBackups: (folder) => invoke("find_backups", { folder }),
+  openBackup: (dir, how) =>
+    invoke("open_backup", "passphrase" in how ? { dir, passphrase: how.passphrase } : { dir, recoveryKey: how.recoveryKey }),
+  restoreBackup: (id) => invoke("restore_backup", { id }),
+  onBackupChanged: (callback) => stopper(listen<BackupStatus>("backup-changed", (e) => callback(e.payload))),
+  onRestoring: (callback) => stopper(listen<BackupProgress>("backup-restoring", (e) => callback(e.payload))),
 };

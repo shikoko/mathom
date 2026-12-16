@@ -8,10 +8,11 @@ import { words } from "../search-words";
 import { provider as providerInfo } from "../assistant/catalogue";
 import { isModelFile } from "../models/files";
 import * as standIn from "./preview/scans";
-import { system } from "./preview/system";
+import { previewKeyStore, system } from "./preview/system";
 import { ENDING_SOON_DAYS, Library, drawn, isoDate, newId, now, type ItemRow } from "./preview/library";
 import { modelsIn } from "./preview/models";
 import { aiAppsIn } from "./preview/aiApps";
+import { backupCalls } from "./preview/backup";
 import { renewalsIn } from "./preview/renewals";
 import { papersIn } from "./preview/papers";
 import { pickFiles, picked } from "./preview/picked";
@@ -25,7 +26,6 @@ import type {
   AttachmentKind,
   Item,
   ItemInput,
-  KeyStore,
   PickedFile,
   PlaceChanges,
   PlanInput,
@@ -54,11 +54,6 @@ const ai = {
 };
 
 const KEY_STARTS: Record<string, string> = { anthropic: "sk-ant-", openai: "sk-", gemini: "AIza" };
-
-/** Where the preview "keeps" keys: the system's store, or with `?keys=file` before the `#`, a file. */
-function previewKeyStore(): KeyStore {
-  return new URLSearchParams(location.search).get("keys") === "file" ? "file" : "system";
-}
 
 /**
  * The inbox in the preview: it starts with one scanned photo, and anything
@@ -376,6 +371,7 @@ export const mockApi: Api = {
   ...renewalCalls,
   ...papersIn(lib, renewalCalls),
   ...aiAppsIn(lib, () => mockApi),
+  ...backupCalls,
 
   async overview() {
     const today = isoDate(new Date());
@@ -787,10 +783,6 @@ export const mockApi: Api = {
       throw `That key wasn't accepted. ${info.maker} said: invalid API key`;
     }
     return info.models.map((m) => m.id);
-  },
-
-  async keyStore() {
-    return previewKeyStore();
   },
 
   async turnOnAssistant(provider, model, key) {

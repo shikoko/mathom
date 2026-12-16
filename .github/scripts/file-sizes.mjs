@@ -31,7 +31,7 @@ export const OVER = {
   "src-tauri/src/assistant/ollama.rs": 453,
   "src-tauri/src/assistant/reading.rs": 450,
   "src-tauri/src/vault/mod.rs": 432,
-  "src/lib/api/mock.ts": 978,
+  "src/lib/api/mock.ts": 970,
   "src/lib/components/House.svelte": 2383,
   "src/lib/components/House3D.svelte": 605,
   "src/lib/house3d/stage.ts": 650,
@@ -44,7 +44,7 @@ export const OVER = {
   "src/lib/screens/ItemDetail.svelte": 733,
   "src/lib/screens/ItemForm.svelte": 1048,
   "src/lib/screens/Places.svelte": 1085,
-  "src/lib/screens/Settings.svelte": 662,
+  "src/lib/screens/Settings.svelte": 620,
   "src/lib/shape.ts": 643,
   "src/lib/vault/Vault.svelte": 621,
 };

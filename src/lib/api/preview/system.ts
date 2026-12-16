@@ -2,7 +2,12 @@
 // through the browser's own download and file picker, and the window, its
 // buttons and updates are the browser's, so those do nothing here.
 
-import type { Api } from "../types";
+import type { Api, KeyStore } from "../types";
+
+/** Where the preview "keeps" keys: the system's store, or with `?keys=file` before the `#`, a file. */
+export function previewKeyStore(): KeyStore {
+  return new URLSearchParams(location.search).get("keys") === "file" ? "file" : "system";
+}
 
 type System = Pick<
   Api,
@@ -19,6 +24,7 @@ type System = Pick<
   | "watchMaximised"
   | "placeMaximise"
   | "onMaximise"
+  | "keyStore"
 >;
 
 const nothing = async () => {};
@@ -61,4 +67,8 @@ export const system: System = {
   watchMaximised: () => () => {},
   placeMaximise: nothing,
   onMaximise: () => () => {},
+
+  async keyStore() {
+    return previewKeyStore();
+  },
 };
