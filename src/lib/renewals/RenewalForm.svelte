@@ -1,11 +1,21 @@
 <script lang="ts">
   // Adding a renewal, or changing one: what kind it is, with a few names to
   // start from, the date and what happens on it, how often it comes round,
-  // how early to remind you, and where its paper or card is kept.
+  // how early to remind you, where its paper or card is kept, and files to
+  // keep with it, copied in as it's saved.
   import { untrack } from "svelte";
   import { cubicOut } from "svelte/easing";
   import { fade, fly } from "svelte/transition";
-  import { api, errorMessage, type Every, type Place, type Renewal, type RenewalKind, type RenewalVerb } from "../api";
+  import {
+    api,
+    errorMessage,
+    type Every,
+    type PickedFile,
+    type Place,
+    type Renewal,
+    type RenewalKind,
+    type RenewalVerb,
+  } from "../api";
   import Icon from "../components/Icon.svelte";
   import { placeLabel } from "../format";
   import { everyText, KINDS, VERBS } from "./model";
@@ -61,6 +71,8 @@
   let remind = $state(start?.remindDays ?? 30);
   let placeId = $state(start?.placeId ?? "");
   let note = $state(start?.note ?? "");
+  let files = $state<PickedFile[]>([]);
+  let picking = $state(false);
   let error = $state("");
   let saving = $state(false);
 
@@ -95,6 +107,18 @@
     if (fromIdeas) pick(IDEAS[next][0]);
   }
 
+  async function pickFiles() {
+    picking = true;
+    try {
+      const picked = await api.pickFiles("file");
+      files = [...files, ...picked.filter((p) => !files.some((f) => f.path === p.path))];
+    } catch (e) {
+      error = errorMessage(e);
+    } finally {
+      picking = false;
+    }
+  }
+
   async function save(event: SubmitEvent) {
     event.preventDefault();
     error = "";
@@ -113,6 +137,7 @@
           note: note.trim() || null,
         },
         start?.id ?? null,
+        files,
       );
       onsaved(saved);
     } catch (e) {
@@ -192,6 +217,22 @@
     <span class="label">Note</span>
     <textarea bind:value={note} rows="2" placeholder="Renews by itself unless you tell them by the day before."></textarea>
   </label>
+  <div class="files" role="group" aria-labelledby="renewal-files">
+    <span class="label" id="renewal-files">{start ? "Add files" : "Files"}</span>
+    <div class="picked">
+      {#each files as f (f.path)}
+        <span class="picked-file">
+          <Icon name="file" size={14} /><span class="name">{f.name}</span>
+          <button type="button" aria-label="Leave out {f.name}" onclick={() => (files = files.filter((x) => x !== f))}>
+            <Icon name="close" size={12} />
+          </button>
+        </span>
+      {/each}
+      <button type="button" class="idea add" disabled={picking} onclick={pickFiles}>
+        <Icon name="plus" size={12} />{files.length ? "More" : "Pick files"}
+      </button>
+    </div>
+  </div>
 
   <p class="hint">{VERBS.find((v) => v.id === verb)?.hint}</p>
   {#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -316,6 +357,56 @@
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 12px;
+  }
+
+  .files {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .picked {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .picked-file {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+    height: 26px;
+    padding: 0 4px 0 8px;
+    border-radius: var(--radius-s);
+    background: var(--surface-3);
+    font-size: 12px;
+  }
+
+  .picked-file .name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .picked-file button {
+    display: flex;
+    padding: 3px;
+    border: 0;
+    border-radius: var(--radius-s);
+    background: transparent;
+    color: var(--faint);
+  }
+
+  .picked-file button:hover {
+    background: var(--surface-4);
+    color: var(--text);
+  }
+
+  .idea.add {
+    display: flex;
+    align-items: center;
+    gap: 6px;
   }
 
   .hint {

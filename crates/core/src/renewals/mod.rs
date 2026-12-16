@@ -4,6 +4,7 @@
 //! early it starts reminding, and where its paper is kept.
 
 mod calendar;
+mod files;
 mod remind;
 mod rows;
 
@@ -79,6 +80,25 @@ pub struct Renewal {
     pub snoozed_until: Option<String>,
     /// A warranty kept on its item, so it's changed on the item.
     pub from_item: bool,
+    /// Files kept with it, like the policy, oldest first. A warranty's are
+    /// its item's.
+    pub files: Vec<RenewalFile>,
+}
+
+/// A file kept with a renewal, like the policy or a scan of the passport.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct RenewalFile {
+    pub id: String,
+    /// What it is, like "Receipt", when its name says.
+    pub label: Option<String>,
+    pub file_name: String,
+    /// Absolute path on this computer.
+    pub path: String,
+    pub mime: Option<String>,
+    pub size: i64,
+    /// One of the files on a warranty's item: it's removed on the item's page.
+    pub on_item: bool,
 }
 
 impl Renewal {

@@ -203,7 +203,7 @@ test("a theme made from Paper is used straight away and kept", async ({ page }) 
   await expect(light).toPass({ timeout: 5000 });
 });
 
-test("a renewal added on the board needs you, and moves on to its next date once it's renewed", async ({ page }) => {
+test("a renewal added on the board with its policy needs you, and moves on to its next date once it's renewed", async ({ page }) => {
   await page.goto("/#/renewals");
   const dock = page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /^Renewals/ });
   const before = Number((await dock.textContent())?.replace(/\D/g, "") || 0);
@@ -218,12 +218,17 @@ test("a renewal added on the board needs you, and moves on to its next date once
   const day = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   await form.getByLabel("Date").fill(day(soon));
   await form.getByLabel("Its paper or card is kept in").selectOption({ label: "Office › Desk" });
+  const chooser = page.waitForEvent("filechooser");
+  await form.getByRole("button", { name: "Pick files" }).click();
+  // Paths are from the repository's root, where the tests run.
+  await (await chooser).setFiles("e2e/files/Travel policy.pdf");
   await form.getByRole("button", { name: "Add", exact: true }).click();
 
   // It opens beside the board, inside its reminder window.
   const panel = page.getByRole("complementary", { name: "Travel insurance" });
   await expect(panel.getByText("Renews in 10 days")).toBeVisible();
   await expect(panel.getByText("Office › Desk")).toBeVisible();
+  await expect(panel.getByText("Travel policy.pdf")).toBeVisible();
   await expect(page.getByRole("row", { name: /Travel insurance/ })).toBeVisible();
   await expect(dock).toHaveText(new RegExp(`${before + 1}$`));
 

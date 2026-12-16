@@ -1,12 +1,13 @@
 <script lang="ts">
   import { api, type Attachment, type Item, type ItemField, type Place, type PlaceKind } from "../api";
   import { app } from "../app.svelte";
+  import FileList from "../components/FileList.svelte";
   import House from "../components/House.svelte";
   import Icon from "../components/Icon.svelte";
   import ItemPhotos from "../components/ItemPhotos.svelte";
   import ItemScanView from "../models/ItemScan.svelte";
   import { ItemScan } from "../models/itemModel.svelte";
-  import { countdown, daysUntil, fileSize, money, shortDate, warranty } from "../format";
+  import { countdown, daysUntil, money, shortDate, warranty } from "../format";
   import { drawn } from "../motion";
   import { furnitureOf, itemMap, layoutPins, layoutRooms, layoutZones } from "../plan";
   import { go, paths } from "../router.svelte";
@@ -431,23 +432,7 @@
     {#if item.files.length}
       <div class="files">
         <span class="label">Files</span>
-        <div class="file-list">
-          {#each item.files as file (file.id)}
-            <div class="file">
-              <button class="open" onclick={() => open(file)} title="Open {file.fileName}">
-                <Icon name="file" />
-                <span class="file-name">{file.fileName}</span>
-                <span class="mono size">{file.label?.toUpperCase() ?? fileSize(file.size)}</span>
-              </button>
-              <button class="remove-file" aria-label="Remove {file.fileName}" onclick={() => remove(file)}>
-                <Icon name="close" size={14} />
-              </button>
-            </div>
-          {/each}
-          <button class="file add-file" onclick={() => attach("file")} disabled={busy}>
-            <Icon name="plus" />Add a file
-          </button>
-        </div>
+        <FileList files={item.files} onopen={open} onremove={remove} onadd={() => attach("file")} adding={busy} />
       </div>
     {/if}
   </div>
@@ -857,90 +842,5 @@
     display: flex;
     align-items: baseline;
     gap: 16px;
-  }
-
-  .file-list {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    min-width: 0;
-  }
-
-  .file {
-    display: flex;
-    align-items: center;
-    max-width: 320px;
-    min-height: 40px;
-    border: 0;
-    border-radius: var(--radius);
-    background: var(--surface-2);
-  }
-
-  .file:hover {
-    background: var(--surface-3);
-  }
-
-  .open {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-height: 40px;
-    padding: 0 4px 0 12px;
-    border: 0;
-    background: transparent;
-    font-size: 13px;
-    text-align: left;
-  }
-
-  .open :global(svg) {
-    flex: none;
-    color: var(--muted);
-  }
-
-  .file-name {
-    flex: 1;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .size {
-    font-size: 11px;
-    color: var(--faint);
-  }
-
-  .remove-file {
-    display: flex;
-    margin-right: 4px;
-    padding: 6px;
-    border: 0;
-    border-radius: var(--radius);
-    background: transparent;
-    color: var(--faint);
-    opacity: 0;
-  }
-
-  .file:hover .remove-file,
-  .remove-file:focus-visible {
-    opacity: 1;
-  }
-
-  .remove-file:hover {
-    background: var(--surface-4);
-    color: var(--text);
-  }
-
-  .add-file {
-    gap: 8px;
-    padding: 0 12px;
-    background: transparent;
-    color: var(--faint);
-    font-size: 13px;
-  }
-
-  .add-file:hover:not(:disabled) {
-    color: var(--text);
   }
 </style>

@@ -2,7 +2,17 @@
 // from today so every countdown reads the same any day, and the warranties
 // on the sample items, as the core lists them (crates/core/src/renewals).
 
-import type { Api, Every, ReminderSettings, Renewal, RenewalInput, RenewalKind, RenewalVerb } from "../types";
+import type {
+  Api,
+  Every,
+  PickedFile,
+  ReminderSettings,
+  Renewal,
+  RenewalFile,
+  RenewalInput,
+  RenewalKind,
+  RenewalVerb,
+} from "../types";
 import { nextDate } from "../../renewals/model";
 import { isoDate, newId, type Library } from "./library";
 
@@ -14,6 +24,9 @@ type RenewalCalls = Pick<
   | "deleteRenewal"
   | "renew"
   | "snoozeRenewal"
+  | "addRenewalFiles"
+  | "removeRenewalFile"
+  | "openRenewalFile"
   | "reminderSettings"
   | "setReminderSettings"
   | "testReminder"
@@ -28,6 +41,7 @@ interface Row extends RenewalInput {
   id: string;
   renewedOn: string | null;
   snoozedUntil: string | null;
+  files: RenewalFile[];
 }
 
 /** An id for a warranty kept on an item (FROM_ITEM in the core). */
@@ -49,7 +63,7 @@ type Seed = [
   every: string | null,
   remind: number,
   kept: string | null,
-  extra?: { item?: string; note?: string; renewedDaysAgo?: number },
+  extra?: { item?: string; note?: string; renewedDaysAgo?: number; files?: string[] },
 ];
 
 const yearly = "1 year";
@@ -59,6 +73,7 @@ const SEEDS: Seed[] = [
   }],
   ["Home insurance", "insurance", 9, "renews", yearly, 30, "Office/Bookshelf", {
     note: "Renews by itself unless you tell them by the day before.",
+    files: ["Policy schedule 2026.pdf", "Contents list.xlsx"],
   }],
   ["Cloud storage", "subscriptions", 12, "renews", "1 month", 3, null],
   ["Car inspection", "car", 23, "due", "2 year", 30, "Hallway/Closet"],
@@ -68,6 +83,7 @@ const SEEDS: Seed[] = [
   }],
   ["Passport", "documents", 64, "ends", "10 year", 90, "Office/Desk", {
     note: "New ones can take a few weeks. Some countries want 6 months left to let you in.",
+    files: ["Passport scan.pdf"],
   }],
   ["Boiler service", "home", 78, "due", yearly, 30, "Kitchen"],
   ["Fridge water filter", "home", 104, "due", "6 month", 7, "Kitchen/Pantry"],
@@ -104,11 +120,26 @@ function seed(lib: Library): Row[] {
       note: extra.note ?? null,
       renewedOn: extra.renewedDaysAgo == null ? null : day(-extra.renewedDaysAgo),
       snoozedUntil: null,
+      files: (extra.files ?? []).map((fileName) => stored(fileName, "", 182_000)),
     };
   });
 }
 
-export function renewalsIn(lib: Library): RenewalCalls {
+/** A file as the core keeps it with a renewal; `path` is where the preview opens it from. */
+function stored(fileName: string, path: string, size: number, mime: string | null = null): RenewalFile {
+  const label = /receipt|invoice/i.test(fileName) ? "Receipt" : null;
+  return { id: newId(), label, fileName, path, mime, size, onItem: false };
+}
+
+/**
+ * Renewals kept in `lib`. `picked` finds a file picked in the preview by its
+ * path; `attach` puts files on an item, for a warranty kept on its item.
+ */
+export function renewalsIn(
+  lib: Library,
+  picked: (path: string) => File | undefined = () => undefined,
+  attach: (itemId: string, files: PickedFile[]) => void = () => {},
+): RenewalCalls {
   let rows: Row[] | null = null;
   const own = () => (rows ??= seed(lib));
   let settings: ReminderSettings = { notify: true, at: "09:00", again: [7, 0], keepRunning: false };
@@ -150,6 +181,7 @@ export function renewalsIn(lib: Library): RenewalCalls {
           renewedOn: null,
           snoozedUntil: null,
           fromItem: true,
+          files: i.files.map((a) => ({ ...stored(a.fileName, a.path, a.size, a.mime), id: a.id, onItem: true })),
         }),
       );
     return [...own().map((r) => shown(r, today)), ...warranties].sort(
@@ -185,7 +217,7 @@ export function renewalsIn(lib: Library): RenewalCalls {
     },
 
     async createRenewal(input) {
-      const row: Row = { ...checked(input), id: newId(), renewedOn: null, snoozedUntil: null };
+      const row: Row = { ...checked(input), id: newId(), renewedOn: null, snoozedUntil: null, files: [] };
       own().push(row);
       return find(row.id);
     },
@@ -216,6 +248,31 @@ export function renewalsIn(lib: Library): RenewalCalls {
     async snoozeRenewal(id, until) {
       ownRow(id).snoozedUntil = until;
       return find(id);
+    },
+
+    async addRenewalFiles(id, files) {
+      if (id.startsWith(FROM_ITEM)) {
+        attach(id.slice(FROM_ITEM.length), files);
+        return find(id);
+      }
+      const row = ownRow(id);
+      for (const { path, name } of files) {
+        const file = picked(path);
+        row.files.push(stored(name, path, file?.size ?? 0, file?.type || null));
+      }
+      return find(id);
+    },
+
+    async removeRenewalFile(id, fileId) {
+      if (id.startsWith(FROM_ITEM)) throw "A warranty's files are removed on its item's page.";
+      const row = ownRow(id);
+      row.files = row.files.filter((f) => f.id !== fileId);
+      return find(id);
+    },
+
+    async openRenewalFile(id, fileId) {
+      const file = find(id).files.find((f) => f.id === fileId);
+      if (file?.path) window.open(file.path, "_blank");
     },
 
     async reminderSettings() {

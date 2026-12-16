@@ -4,6 +4,7 @@
 //! the next time it starts, after the time of day they're set for.
 
 use std::fs;
+use std::path::PathBuf;
 use std::thread;
 use std::time::Duration;
 
@@ -12,6 +13,7 @@ use mathom_core::{DueReminder, ReminderSettings, Renewal, RenewalInput, RenewalV
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_notification::NotificationExt;
+use tauri_plugin_opener::OpenerExt;
 
 use crate::AppState;
 use crate::commands::{today, with};
@@ -58,6 +60,49 @@ pub async fn snooze_renewal(
     until: String,
 ) -> Result<Renewal> {
     with(&state, |s| s.snooze_renewal(&id, &until, today()))
+}
+
+/// Copies files into the library with a renewal (onto the item, for a
+/// warranty kept on its item). Returns the renewal.
+#[tauri::command]
+pub async fn add_renewal_files(
+    state: State<'_, AppState>,
+    id: String,
+    paths: Vec<PathBuf>,
+) -> Result<Renewal> {
+    with(&state, |s| {
+        for path in &paths {
+            s.add_renewal_file(&id, path)?;
+        }
+        s.renewal(&id, today())
+    })
+}
+
+/// Returns the renewal.
+#[tauri::command]
+pub async fn remove_renewal_file(
+    state: State<'_, AppState>,
+    id: String,
+    file_id: String,
+) -> Result<Renewal> {
+    with(&state, |s| {
+        s.remove_renewal_file(&id, &file_id)?;
+        s.renewal(&id, today())
+    })
+}
+
+/// Opens one of a renewal's files with the app the system uses for it.
+#[tauri::command]
+pub async fn open_renewal_file(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    file_id: String,
+) -> Result<()> {
+    let file = with(&state, |s| s.renewal_file(&id, &file_id))?;
+    app.opener()
+        .open_path(&file.path, None::<&str>)
+        .map_err(|e| mathom_core::Error::Invalid(format!("Couldn't open {}: {e}", file.file_name)))
 }
 
 #[tauri::command]
