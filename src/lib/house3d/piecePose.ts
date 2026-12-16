@@ -148,3 +148,25 @@ export function gapText(metres: number): string {
   const cm = Math.round(metres * 100);
   return cm >= 100 ? `${(cm / 100).toFixed(2)} m` : `${cm} cm`;
 }
+
+/**
+ * How far to turn a model that faces the way a piece's front does (its own
+ * +Z) so its back is to the wall nearest the piece: 0 or half a turn. A
+ * piece stood at `angle` has its back toward (-sin, cos) on the plan.
+ */
+export function backToWall(pose: Pose, corners: Point[]): number {
+  let near: Point | null = null;
+  let best = Infinity;
+  corners.forEach((a, i) => {
+    const b = corners[(i + 1) % corners.length];
+    const [dx, dy] = [b.x - a.x, b.y - a.y];
+    const t = Math.max(0, Math.min(1, ((pose.x - a.x) * dx + (pose.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+    const q = { x: a.x + dx * t, y: a.y + dy * t };
+    const d = Math.hypot(q.x - pose.x, q.y - pose.y);
+    if (d < best) [best, near] = [d, q];
+  });
+  if (!near) return 0;
+  const to = near as Point;
+  const back = (to.x - pose.x) * -Math.sin(pose.angle) + (to.y - pose.y) * Math.cos(pose.angle);
+  return back >= 0 ? 0 : Math.PI;
+}

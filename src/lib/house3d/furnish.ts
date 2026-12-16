@@ -7,6 +7,8 @@
 //
 // A piece whose room's scan didn't name it has its box found in the scan
 // (fitBox.ts) the first time it's picked; the box is kept once it moves.
+// A piece with a model of its own, made or scanned, stands as that model
+// (standIns.ts), lifted out of its scan wherever it is.
 
 import * as THREE from "three";
 import type { SplatMesh } from "@sparkjsdev/spark";
@@ -16,11 +18,13 @@ import type { Level } from "./level";
 import { fitBox } from "./fitBox";
 import { liftMesh, meshPoints, type MeshLift } from "./liftMesh";
 import { boxFor, boxInScan, boxOnPlan, cornersAt, homeOf, placedAt, samePose, toScan, type Home, type Pose } from "./pieceBox";
-import { gapLines, makePatch, makeRing, pickBox, ringRadius } from "./pieceMarks";
-import { gapsOf, gapText, tryPose, type Room } from "./piecePose";
+import { PieceOver, type Tag } from "./furnishOver";
+import { makePatch, pickBox, ringRadius } from "./pieceMarks";
+import { gapsOf, tryPose, type Room } from "./piecePose";
 import { METRE, pieceSize } from "./set";
 import type { ShownRoom } from "./shown";
 import type { SplatLift } from "./splatPieces";
+import { StandIns } from "./standIns";
 import type { Theme } from "./theme";
 import type { PieceBox3D, Pin3D, RoomModel3D } from "./types";
 
@@ -49,13 +53,6 @@ export interface FurnishHost {
   invalidate(): void;
 }
 
-/** A distance shown while a piece is moved, where it is on the canvas. */
-export interface Tag {
-  x: number;
-  y: number;
-  text: string;
-}
-
 interface Piece {
   pin: string;
   /** Where its room's scan has it. */
@@ -74,10 +71,9 @@ interface Piece {
 export class Furnish {
   private pieces = new Map<string, Piece>();
   /** Drawn over everything, a scan's splats too: the ring round the piece picked, and lines to what's round the one in hand. */
-  readonly over = new THREE.Group();
-  private ring: THREE.Mesh | null = null;
-  private lines: THREE.LineSegments | null = null;
-  private tagsAt: { at: THREE.Vector3; text: string }[] = [];
+  readonly overlay = new PieceOver();
+  /** Pieces' own models, standing in for them. */
+  private standIns: StandIns;
   /** The piece in hand, being moved or turned. */
   carrying: string | null = null;
   /** The piece whose ring shows. */
@@ -86,7 +82,8 @@ export class Furnish {
   private misses = new Set<string>();
 
   constructor(private host: FurnishHost) {
-    this.over.matrixAutoUpdate = false;
+    const colours = () => ({ bg: host.theme.palette.bg, accent: host.theme.palette.accent });
+    this.standIns = new StandIns({ colours, invalidate: () => host.invalidate() });
   }
 
   /** A piece's pin, its level, and the room it's in now. */
@@ -107,9 +104,11 @@ export class Furnish {
   sync() {
     this.misses.clear();
     const seen = new Set<string>();
+    const models = new Map<string, { url: string; height: number }>();
     for (const level of this.host.levels)
       for (const pin of level.data.pins) {
         const kept = homeOf(pin.id, level.data);
+        if (kept && pin.model) models.set(pin.id, { url: pin.model.url, height: kept.h });
         const p = this.pieces.get(pin.id);
         if (!kept && !p) continue;
         seen.add(pin.id);
@@ -125,6 +124,7 @@ export class Furnish {
         if (p.held && samePose(p.held, this.placed(p, pin))) p.held = null;
       }
     for (const [id, p] of this.pieces) if (!seen.has(id)) (this.unlift(p), this.pieces.delete(id));
+    this.standIns.want(models);
   }
 
   /**
@@ -269,7 +269,8 @@ export class Furnish {
       const at = this.where(p.pin);
       const pose = this.poseOf(p.pin);
       if (!at || !pose) continue;
-      const away = !!p.held || this.carrying === p.pin || !samePose(this.placed(p, at.data), p.home);
+      const standing = this.standIns.ready(p.pin);
+      const away = standing || !!p.held || this.carrying === p.pin || !samePose(this.placed(p, at.data), p.home);
       this.lift(p, at.level, away);
       const { group } = at.level;
       const shape = this.host.roomMesh(p.home.room);
@@ -282,7 +283,7 @@ export class Furnish {
         chunk.position.set(pose.x, SLAB, pose.y);
         chunk.rotation.set(0, -pose.angle, 0);
         chunk.scale.setScalar(METRE);
-        chunk.visible = shape.group.visible;
+        chunk.visible = shape.group.visible && !standing;
         for (const m of p.shape.mats)
           for (const k of ["uFade", "uDim", "uHeight", "uReveal"]) if (u) m.uniforms[k].value = u[k].value;
         for (const m of p.shape.mats) m.uniforms.uSel.value = sel ? 1 : 0;
@@ -300,7 +301,12 @@ export class Furnish {
       if (p.look && look && splatScan) {
         const local = toScan(pose, splatScan);
         look.tools.standSplat(p.look.lift, local.x, local.z, pose.angle - splatScan.turn);
-        p.look.lift.mesh.opacity = look.fade;
+        p.look.lift.mesh.opacity = standing ? 0 : look.fade;
+      }
+      // Its own model, in its place.
+      if (standing) {
+        const inLook = look && splatScan ? { frame: look.frame, fade: look.fade, ...toScan(pose, splatScan), angle: pose.angle - splatScan.turn } : null;
+        this.standIns.stand(p.pin, group, pose, at.data.model?.turn ?? 0, !!shape?.group?.visible, shape?.mats[0]?.uniforms ?? null, sel, inLook);
       }
       // A tap finds it by its box where it stands, in its room's set.
       p.pickBox ??= pickBox(p.home, p.pin);
@@ -319,47 +325,19 @@ export class Furnish {
   /** The ring round the piece picked, and lines to what's round the one in hand, over the set's level. */
   private tickOver(b: number) {
     const found = this.host.setRoom ? this.where(this.ringFor ?? this.carrying ?? "") : null;
-    if (found) {
-      found.level.group.updateMatrixWorld(true);
-      this.over.matrix.copy(found.level.group.matrixWorld);
-      this.over.matrixWorldNeedsUpdate = true;
-    }
-    const pal = this.host.theme.palette;
+    if (found) this.overlay.follow(found.level.group);
     const ringed = this.ringFor ? this.pieces.get(this.ringFor) : null;
-    const ringPose = ringed && found ? this.poseOf(ringed.pin) : null;
-    if (ringed && ringPose && b > 0.5) {
-      const r = ringRadius(ringed.home) * METRE;
-      if (this.ring?.userData.r !== r) {
-        this.ring?.removeFromParent();
-        this.ring = makeRing(r, pal);
-        this.over.add(this.ring);
-      }
-      this.ring.position.set(ringPose.x, SLAB + 0.3, ringPose.y);
-      this.ring.visible = true;
-    } else if (this.ring) this.ring.visible = false;
+    const ringPose = ringed && found && b > 0.5 ? this.poseOf(ringed.pin) : null;
+    this.overlay.ringAt(ringPose, ringed ? ringRadius(ringed.home) * METRE : 0, this.host.theme);
     const inHand = this.carrying ? this.pieces.get(this.carrying) : null;
     const pose = inHand ? this.poseOf(inHand.pin) : null;
     const room = inHand ? this.roomFor(inHand.pin) : null;
-    if (inHand && pose && room) {
-      const gaps = gapsOf(inHand.home, pose, room);
-      const y = SLAB + 0.6;
-      this.lines = gapLines(gaps, y, pal, this.lines);
-      if (this.lines.parent !== this.over) this.over.add(this.lines);
-      this.lines.visible = true;
-      this.tagsAt = gaps.map((g) => ({ at: new THREE.Vector3((g.from.x + g.to.x) / 2, y, (g.from.y + g.to.y) / 2), text: gapText(g.metres) }));
-    } else {
-      if (this.lines) this.lines.visible = false;
-      this.tagsAt = [];
-    }
+    this.overlay.gaps(inHand && pose && room ? gapsOf(inHand.home, pose, room) : null, this.host.theme);
   }
 
   /** The distances' words, where they are on the canvas. */
   tags(): Tag[] {
-    const v = new THREE.Vector3();
-    return this.tagsAt.flatMap((t) => {
-      v.copy(t.at).applyMatrix4(this.over.matrix).project(this.host.camera);
-      return v.z > 1 ? [] : [{ x: ((v.x + 1) / 2) * this.host.w, y: ((1 - v.y) / 2) * this.host.h, text: t.text }];
-    });
+    return this.overlay.tags(this.host.camera, this.host.w, this.host.h);
   }
 
   /** Where a spot on a piece is on the canvas: its middle on the floor, `up` metres up, `out` metres off its front. */
@@ -381,17 +359,19 @@ export class Furnish {
   /** Off the levels before they're built again (what's on them is let go of). */
   detach() {
     for (const p of this.pieces.values()) for (const o of [p.shape?.chunk, p.patch, p.pickBox]) o?.removeFromParent();
+    this.standIns.detach();
   }
 
   /** A new theme: pieces are lifted again in its colours. */
   setTheme() {
     for (const p of this.pieces.values()) this.unlift(p);
-    for (const o of [this.ring, this.lines]) o?.removeFromParent();
-    [this.ring, this.lines] = [null, null];
+    this.overlay.reset();
+    this.standIns.recolour();
   }
 
   dispose() {
     this.setTheme();
+    this.standIns.dispose();
     this.pieces.clear();
   }
 }
