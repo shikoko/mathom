@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { api, type Place, type SearchResults } from "../api";
+  import { api, type Crumb, type Place, type SearchResults } from "../api";
   import { app } from "../app.svelte";
   import House from "../components/House.svelte";
   import Icon from "../components/Icon.svelte";
@@ -8,10 +8,12 @@
   import { drawn } from "../motion";
   import { furnitureOf, layoutPins, layoutRooms, layoutZones, levelsOf } from "../plan";
   import { paths, replaceQuietly } from "../router.svelte";
+  import { spotOf } from "../papers/model";
+  import SearchPapers from "../papers/SearchPapers.svelte";
 
   let { query: initial }: { query: string } = $props();
 
-  type Tab = "all" | "items" | "places";
+  type Tab = "all" | "items" | "places" | "papers";
 
   // svelte-ignore state_referenced_locally
   let query = $state(initial);
@@ -51,16 +53,19 @@
     return () => clearTimeout(timer);
   });
 
-  const items = $derived(tab === "places" ? [] : (results?.items ?? []));
-  const matchedPlaces = $derived(tab === "items" ? [] : (results?.places ?? []));
-  const total = $derived(items.length + matchedPlaces.length);
+  const items = $derived(tab === "places" || tab === "papers" ? [] : (results?.items ?? []));
+  const matchedPlaces = $derived(tab === "items" || tab === "papers" ? [] : (results?.places ?? []));
+  /** Where the originals of the papers found are kept. */
+  let paperPlaces = $state<Crumb[][]>([]);
+  const paperSpots = $derived(paperPlaces.map(spotOf));
+  const total = $derived(items.length + matchedPlaces.length + paperSpots.length);
 
   const byId = $derived(new Map(places.map((p) => [p.id, p])));
   const levels = $derived(levelsOf(places));
   /** Results on each level. */
   const levelHits = $derived.by(() => {
     const hits = new Map<string, number>();
-    for (const id of [...items.map((i) => i.levelId), ...matchedPlaces.map((p) => p.levelId)]) {
+    for (const id of [...items, ...matchedPlaces, ...paperSpots].map((x) => x.levelId)) {
       if (id) hits.set(id, (hits.get(id) ?? 0) + 1);
     }
     return hits;
@@ -82,7 +87,7 @@
   const zones = $derived(layoutZones(places, rooms));
   const hitRooms = $derived([
     ...new Set(
-      [...items.map((i) => i.roomId), ...matchedPlaces.map((p) => p.roomId)].filter((id): id is string => !!id),
+      [...items, ...matchedPlaces, ...paperSpots].map((x) => x.roomId).filter((id): id is string => !!id),
     ),
   ]);
   /**
@@ -91,9 +96,7 @@
    */
   const lit = $derived([
     ...new Set(
-      [...items.map((i) => i.zoneId ?? i.roomId), ...matchedPlaces.map((p) => p.zoneId ?? p.roomId)].filter(
-        (id): id is string => !!id,
-      ),
+      [...items, ...matchedPlaces, ...paperSpots].map((x) => x.zoneId ?? x.roomId).filter((id): id is string => !!id),
     ),
   ]);
   const pins = $derived.by(() => {
@@ -107,6 +110,7 @@
       const furniture = furnitureOf(place);
       if (furniture) wanted.add(furniture);
     }
+    for (const spot of paperSpots) if (spot.furnitureId) wanted.add(spot.furnitureId);
     return layoutPins(places, rooms, zones)
       .filter((pin) => wanted.has(pin.id))
       .map((pin) => ({ ...pin, on: true }));
@@ -161,6 +165,7 @@
         <button aria-pressed={tab === "all"} onclick={() => (tab = "all")}>All</button>
         <button aria-pressed={tab === "items"} onclick={() => (tab = "items")}>Items</button>
         <button aria-pressed={tab === "places"} onclick={() => (tab = "places")}>Places</button>
+        <button aria-pressed={tab === "papers"} onclick={() => (tab = "papers")}>Papers</button>
       </div>
       {#if results}
         <span class="mono faint count">{total} {total === 1 ? "RESULT" : "RESULTS"}</span>
@@ -179,7 +184,9 @@
         </div>
       {/if}
     {:else if results && total === 0}
-      <p class="empty">Nothing matches “{query.trim()}”. Search looks at names, tags, places, notes and serial numbers.</p>
+      <p class="empty">
+        Nothing matches “{query.trim()}”. Search looks at names, tags, places, notes, serial numbers and the words in your papers.
+      </p>
     {/if}
 
     {#if matchedPlaces.length}
@@ -214,6 +221,8 @@
         {/each}
       </div>
     {/if}
+
+    <SearchPapers {query} show={tab === "all" || tab === "papers"} bind:places={paperPlaces} />
   </section>
 
   <aside class="house" aria-label="Where the results are">

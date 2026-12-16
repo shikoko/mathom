@@ -20,6 +20,7 @@
   import ItemForm from "./lib/screens/ItemForm.svelte";
   import Items from "./lib/screens/Items.svelte";
   import Places from "./lib/screens/Places.svelte";
+  import PapersScreen from "./lib/papers/PapersScreen.svelte";
   import RenewalsScreen from "./lib/renewals/RenewalsScreen.svelte";
   import { renewals } from "./lib/renewals/state.svelte";
   import Search from "./lib/screens/Search.svelte";
@@ -113,6 +114,8 @@
         <Search query={route.query} />
       {:else if route.name === "renewals"}
         <RenewalsScreen id={route.id} />
+      {:else if route.name === "papers"}
+        <PapersScreen id={route.id} query={route.query} fileId={route.fileId} page={route.page} />
       {:else if route.name === "settings"}
         <Settings page={route.page} />
       {:else if route.name === "activity"}

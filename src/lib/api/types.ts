@@ -23,6 +23,9 @@ import type {
   NewPlace,
   OllamaStatus,
   Overview,
+  Paper,
+  PaperFound,
+  PaperInput,
   Place,
   PlaceChanges,
   PlaceEdit,
@@ -233,6 +236,25 @@ export interface Api {
   deleteVault(): Promise<void>;
   /** Calls back when the vault opens or locks, including by itself. Returns a function that stops it. */
   onVaultChanged(callback: () => void): () => void;
+
+  /** Every paper, by title. */
+  papers(): Promise<Paper[]>;
+  /** Keeps a new paper with copies of its files. Nothing is kept when a file can't be copied. */
+  createPaper(input: PaperInput, files: PickedFile[]): Promise<Paper>;
+  updatePaper(id: string, input: PaperInput): Promise<Paper>;
+  deletePaper(id: string): Promise<void>;
+  addPaperFiles(id: string, files: PickedFile[]): Promise<Paper>;
+  removePaperFile(id: string, fileId: string): Promise<Paper>;
+  /** Keeps the words read off each page of one of its PDFs, so they can be found. */
+  setPaperPages(id: string, fileId: string, pages: string[]): Promise<Paper>;
+  /** Papers with every word of `query` in them, best first, with where they are on their pages. */
+  findInPapers(query: string): Promise<PaperFound[]>;
+  /** Makes a renewal of its end date, so it reminds before then. */
+  remindPaper(id: string): Promise<Paper>;
+  /** Opens one of its files with the app the system uses for it. */
+  openPaperFile(id: string, fileId: string): Promise<void>;
+  /** Shows one of its files in its folder, in the system's file manager. */
+  showPaperFile(id: string, fileId: string): Promise<void>;
 
   /** Every renewal, with warranties from items, soonest first. */
   renewals(): Promise<Renewal[]>;

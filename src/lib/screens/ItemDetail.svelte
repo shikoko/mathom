@@ -1,17 +1,18 @@
 <script lang="ts">
-  import { api, type Attachment, type Item, type ItemField, type Place, type PlaceKind } from "../api";
+  import { api, type Attachment, type Item, type Place, type PlaceKind } from "../api";
   import { app } from "../app.svelte";
   import FileList from "../components/FileList.svelte";
   import House from "../components/House.svelte";
   import Icon from "../components/Icon.svelte";
+  import ItemFacts from "../components/ItemFacts.svelte";
   import ItemPhotos from "../components/ItemPhotos.svelte";
   import ItemScanView from "../models/ItemScan.svelte";
   import { ItemScan } from "../models/itemModel.svelte";
-  import { countdown, daysUntil, money, shortDate, warranty } from "../format";
   import { drawn } from "../motion";
   import { furnitureOf, itemMap, layoutPins, layoutRooms, layoutZones } from "../plan";
   import { go, paths } from "../router.svelte";
   import { inLibrary, inVault } from "../vault/state.svelte";
+  import ItemPapers from "../papers/ItemPapers.svelte";
 
   let { id, vault = false }: { id: string; vault?: boolean } = $props();
 
@@ -43,7 +44,6 @@
   });
 
   const photo = $derived(item?.photos[Math.min(photoIndex, (item?.photos.length ?? 1) - 1)] ?? null);
-  const status = $derived(warranty(item?.warrantyUntil ?? null));
   const rooms = $derived(layoutRooms(places, item?.levelId ?? null));
   const zones = $derived(layoutZones(places, rooms));
   const place = $derived(places.find((p) => p.id === item?.placeId) ?? null);
@@ -128,34 +128,6 @@
     if (item?.photos.length) stage = "photos";
     else attach("photo");
   }
-  const details = $derived(
-    item
-      ? [
-          { term: "Bought", value: item.purchasedOn ? shortDate(item.purchasedOn) : null, mono: true },
-          { term: "Price", value: item.priceCents === null ? null : money(item.priceCents, item.currency ?? currency), mono: true },
-          { term: "From", value: item.purchasedFrom, mono: false },
-          { term: "Serial number", value: item.serial, mono: true },
-        ].filter((row) => row.value)
-      : [],
-  );
-
-  /** A link field shown as its site and path, without the scheme. */
-  function shortLink(url: string) {
-    return url.replace(/^https?:\/\//i, "").replace(/\/$/, "");
-  }
-
-  function fieldValue(field: ItemField) {
-    return field.kind === "date" ? shortDate(field.value) : field.value;
-  }
-
-  async function openLink(url: string) {
-    try {
-      await api.openLink(url);
-    } catch (error) {
-      app.fail(error);
-    }
-  }
-
   async function attach(kind: "photo" | "file") {
     if (!item || busy) return;
     busy = true;
@@ -386,41 +358,7 @@
       </div>
     </section>
 
-    {#if details.length || item.fields.length || status.state !== "none"}
-      <dl class="facts">
-        {#each details as row}
-          <div class="fact">
-            <dt class="label">{row.term}</dt>
-            <dd class:mono={row.mono}>{row.value}</dd>
-          </div>
-        {/each}
-        {#each item.fields as field, i (i)}
-          <div class="fact">
-            <dt class="label">{field.label}</dt>
-            {#if field.kind === "link"}
-              <dd>
-                <button class="field-link" onclick={() => openLink(field.value)} title={field.value}>{shortLink(field.value)}</button>
-              </dd>
-            {:else}
-              <dd class:mono={field.kind !== "text"}>{fieldValue(field)}</dd>
-            {/if}
-          </div>
-        {/each}
-        {#if status.state !== "none"}
-          <div class="fact">
-            <dt class="label">Warranty</dt>
-            {#if status.state === "expired"}
-              <dd class="mono dim">Ended {shortDate(item.warrantyUntil!)}</dd>
-            {:else}
-              {@const left = countdown(daysUntil(item.warrantyUntil!))}
-              <dd class="mono" class:soon={status.state === "soon"} title="Until {shortDate(item.warrantyUntil!)}">
-                {left.value} {left.unit} left
-              </dd>
-            {/if}
-          </div>
-        {/if}
-      </dl>
-    {/if}
+    <ItemFacts {item} {currency} />
 
     {#if item.notes}
       <div class="notes">
@@ -435,6 +373,7 @@
         <FileList files={item.files} onopen={open} onremove={remove} onadd={() => attach("file")} adding={busy} />
       </div>
     {/if}
+    {#if !vault}<ItemPapers itemId={item.id} />{/if}
   </div>
 {/if}
 
@@ -771,58 +710,6 @@
     color: var(--accent);
     font-size: 14px;
     white-space: nowrap;
-  }
-
-  /* What's known about it, in a row of tiles. */
-  .facts {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-    gap: 8px;
-    margin: 0;
-  }
-
-  .fact {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    min-width: 0;
-    padding: 14px 16px;
-    border-radius: var(--radius);
-    background: var(--surface-2);
-  }
-
-  .fact dd {
-    margin: 0;
-    color: var(--text-strong);
-    font-size: 15px;
-    overflow-wrap: anywhere;
-  }
-
-  .fact dd.dim {
-    color: var(--muted);
-  }
-
-  .fact dd.soon {
-    color: var(--accent);
-  }
-
-  .field-link {
-    max-width: 100%;
-    padding: 0;
-    border: 0;
-    background: none;
-    overflow: hidden;
-    color: inherit;
-    font: inherit;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    text-decoration: underline;
-    text-decoration-color: var(--surface-5);
-    text-underline-offset: 3px;
-  }
-
-  .field-link:hover {
-    text-decoration-color: var(--text);
   }
 
   .notes {

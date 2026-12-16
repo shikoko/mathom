@@ -6,6 +6,7 @@
   const tabs: { label: string; href: string; icon: IconName; screens: string[] }[] = [
     { label: "Home", href: paths.home(), icon: "home", screens: ["home", "places"] },
     { label: "Items", href: paths.items(), icon: "list", screens: ["items", "item", "add", "edit"] },
+    { label: "Papers", href: paths.papers(), icon: "papers", screens: ["papers"] },
     { label: "Renewals", href: paths.renewals(), icon: "bell", screens: ["renewals"] },
     { label: "Search", href: paths.search(), icon: "search", screens: ["search"] },
   ];

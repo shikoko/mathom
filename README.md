@@ -43,7 +43,7 @@ time, and it changes most days.
   [Where your data lives](#where-your-data-lives)).
 
 <p align="center">
-  <img src="docs/images/progress.svg" width="548" alt="A departures board of where things stand. Inventory, search and the house plan: works. 3D house, renewals, AI assistant, AI apps, vault and installers: beta. Documents and sync: designing.">
+  <img src="docs/images/progress.svg" width="548" alt="A departures board of where things stand. Inventory, search and the house plan: works. 3D house, renewals, papers, AI assistant, AI apps, vault and installers: beta. Sync: designing.">
 </p>
 
 ### Where it's heading
@@ -106,8 +106,14 @@ something you choose to turn on.
   and fields of your own (text, number, date or link). Photos and files are
   copied into the library, so moving the originals breaks nothing.
 - **Search.** Live search across names, tags, places, notes, serial numbers,
-  shops and your own fields. The house moves aside to sit next to the results,
-  and the rooms with matches light up on it.
+  shops, your own fields and the words in your papers. The house moves aside
+  to sit next to the results, and the rooms with matches light up on it.
+- **Papers.** Passports, leases, policies, certificates, manuals and receipts,
+  kept as a PDF or a photo of each page, on one list with their numbers and
+  end dates. MATHOM reads the words on a PDF's pages so you can find them:
+  type a few and it shows the papers that have them, with the words lit on
+  the page. Each says where the paper original is kept, the item it's for,
+  and can turn its end date into a renewal that reminds you.
 - **Renewals.** Passports and ID cards that end, policies and subscriptions
   that renew by themselves, and services that fall due, on one departures
   board, soonest first, with the warranties on your things beside them. Each
@@ -345,8 +351,10 @@ laid out.
 
 ## Roadmap
 
-- **Documents:** passports, contracts, policies and other papers, with their
-  scans and the dates that matter.
+- **Papers, read by the assistant:** what a paper says picked out for you
+  (its number, dates and the facts that matter, boxed on the page), photos
+  read like PDFs, and questions about your papers answered with the page
+  the answer is on.
 - **Backup and sync:** encrypted, to a folder you choose or a service like
   Google Drive, so the library can be on more than one computer.
 - **Releases:** the first stable release, and installers signed for Windows

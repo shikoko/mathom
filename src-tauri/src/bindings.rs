@@ -28,6 +28,10 @@ fn export(cfg: &Config) -> Result<(), ExportError> {
     NewPlace::export_all(cfg)?;
     PlaceChanges::export_all(cfg)?;
     PlaceEdit::export_all(cfg)?;
+    // Papers.
+    Paper::export_all(cfg)?;
+    PaperInput::export_all(cfg)?;
+    PaperFound::export_all(cfg)?;
     // Renewals and reminders.
     Renewal::export_all(cfg)?;
     RenewalInput::export_all(cfg)?;
