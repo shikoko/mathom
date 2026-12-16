@@ -6,6 +6,8 @@
 
 mod ai_changes;
 mod backup;
+pub mod copies;
+mod crypto;
 mod db;
 mod edits;
 mod error;

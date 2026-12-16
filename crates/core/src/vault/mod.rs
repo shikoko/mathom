@@ -11,7 +11,7 @@
 //! change is sealed and written back straight away. Locking drops the copy and
 //! wipes the key.
 
-mod crypto;
+use crate::crypto;
 mod settings;
 
 use std::collections::HashSet;
@@ -24,7 +24,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
-pub use crypto::Secret;
+pub use crate::crypto::Secret;
 use crypto::{Cost, recovery};
 pub use settings::VaultSettings;
 
@@ -39,7 +39,7 @@ use crate::types::{
 use crate::{Error, Result, Store, db, search};
 
 /// Where encrypted photos and files live, inside the data folder.
-const VAULT_DIR: &str = "vault";
+pub(crate) const VAULT_DIR: &str = "vault";
 /// What the path of a photo or file in the vault starts with. They aren't on
 /// disk as they are, so the desktop shell serves them decrypted by id.
 pub const VAULT_PATH: &str = "vault:";
