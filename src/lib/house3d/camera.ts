@@ -1,12 +1,14 @@
 // Where the stage's camera is: between the house from afar (a long lens, far
 // off, nearly flat like the plan) and a room open as a set (closer, wider,
-// framed clear of the rails and of a panel over the house); or, with a
-// room's splat scan, inside the room at eye height, looking round.
+// framed clear of the rails and of a panel over the house, and zoomed in or
+// out from there: zoom.ts); or, with a room's splat scan, inside the room at
+// eye height, looking round.
 
 import * as THREE from "three";
 import type { Point } from "../api";
 import type { Orbit } from "../plan";
 import { WALL } from "./geometry";
+import type { SetFrame, Zoomed } from "./zoom";
 
 /** The house from afar: a long lens, nearly flat like the plan. */
 export const HOUSE_FOV = 14;
@@ -43,7 +45,8 @@ export interface Inside {
   amount: number;
 }
 
-export function placeCamera(camera: THREE.PerspectiveCamera, view: View, set: SetRoom | null, inside: Inside | null) {
+/** Places the camera; with a set, says how it's framed, for zooming. */
+export function placeCamera(camera: THREE.PerspectiveCamera, view: View, set: SetRoom | null, inside: Inside | null, zoom: Zoomed): SetFrame | null {
   const [x, y, z, r] = view.look.toArray();
   const s = view.pose.spin * DEG;
   const t = view.pose.tilt * DEG;
@@ -60,8 +63,9 @@ export function placeCamera(camera: THREE.PerspectiveCamera, view: View, set: Se
   const b = view.blend;
   const fit = set ? fitSet(camera, view, set, dir) : null;
   if (fit) {
-    target = target.lerp(fit.target, b);
-    dist = Math.exp(lerp(Math.log(far), Math.log(fit.dist), b));
+    const { x: sx, y: sy, z: sz } = zoom.slide;
+    target = target.lerp(fit.target.clone().add(new THREE.Vector3(sx, sy, sz)), b);
+    dist = Math.exp(lerp(Math.log(far), Math.log(fit.dist * zoom.away), b));
     fov = lerp(HOUSE_FOV, SET.fov, b);
   }
   camera.fov = fov;
@@ -79,10 +83,31 @@ export function placeCamera(camera: THREE.PerspectiveCamera, view: View, set: Se
   }
   camera.updateProjectionMatrix();
   camera.updateMatrixWorld();
+  return fit && set ? frameOf(fit, set) : null;
+}
+
+/** The set as framed, for zoom.ts: how far off, which ways, and the room's box round its middle. */
+function frameOf(fit: Fit, set: SetRoom): SetFrame {
+  const xs = set.corners.map((c) => c.x);
+  const zs = set.corners.map((c) => c.y);
+  const t = fit.target;
+  const lo = { x: Math.min(...xs) - t.x, y: set.base - t.y, z: Math.min(...zs) - t.z };
+  const hi = { x: Math.max(...xs) - t.x, y: set.base + WALL - t.y, z: Math.max(...zs) - t.z };
+  return { dist: fit.dist, right: fit.right, up: fit.up, tanH: fit.tanH, tanV: fit.tanV, lo, hi };
+}
+
+/** Where the camera stands to fit a set, and the ways across and up the canvas and its lens, seen from there. */
+interface Fit {
+  target: THREE.Vector3;
+  dist: number;
+  right: THREE.Vector3;
+  up: THREE.Vector3;
+  tanH: number;
+  tanV: number;
 }
 
 /** Where the camera stands to fit the room on show as a set, seen along `dir`. */
-function fitSet(camera: THREE.PerspectiveCamera, view: View, set: SetRoom, dir: THREE.Vector3): { target: THREE.Vector3; dist: number } {
+function fitSet(camera: THREE.PerspectiveCamera, view: View, set: SetRoom, dir: THREE.Vector3): Fit {
   const pts = set.corners.flatMap((c) => [new THREE.Vector3(c.x, set.base, c.y), new THREE.Vector3(c.x, set.base + WALL, c.y)]);
   const fwd = dir.clone().negate();
   const right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0)).normalize();
@@ -120,5 +145,5 @@ function fitSet(camera: THREE.PerspectiveCamera, view: View, set: SetRoom, dir: 
   }
   // Centred in what's left of a panel over the house.
   target.addScaledVector(right, (view.aside / view.w) * tanH * dist);
-  return { target, dist };
+  return { target, dist, right, up, tanH, tanV };
 }

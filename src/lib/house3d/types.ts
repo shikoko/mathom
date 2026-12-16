@@ -98,8 +98,10 @@ export interface Frame3D {
   settled: boolean;
   /** A room is open as a set, or opening. */
   open: boolean;
-  /** The house is being turned by hand, from afar: names stay put and their lines follow. */
+  /** The house is being turned by hand from afar, or a set zoomed: names stay put and their lines follow. */
   turning: boolean;
+  /** How close the camera is coming to the set on show (zoom.ts): 1 as framed, or with no set. */
+  zoom: number;
   /** The room on show has a splat scan, loaded, to look around inside. */
   scan: boolean;
   /** Inside the room on show's scan. */
