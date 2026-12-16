@@ -65,6 +65,9 @@ export const tauriApi: Api = {
   turnModel: (placeId, turn) => invoke("turn_model", { placeId, turn }),
   placeModel: (placeId, kind, at, turn) => invoke("place_model", { placeId, kind, at, turn }),
   removeModel: (placeId, kind) => invoke("remove_model", { placeId, kind }),
+  piecePoses: () => invoke("piece_poses"),
+  keepPieceBoxes: (boxes) => invoke("keep_piece_boxes", { boxes }),
+  turnPiece: (placeId, turn) => invoke("turn_piece", { placeId, turn }),
   itemModel: (itemId) => invoke("item_model", { itemId }),
   keepItemModel: (staged, itemId, light, facts) =>
     invoke("keep_item_model", light, { headers: { "x-staged": staged, "x-item": itemId, "x-facts": JSON.stringify(facts) } }),

@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use chrono::{Local, NaiveDate};
 use mathom_core::{
     AttachmentKind, Error, HomeStats, Item, ItemFilter, ItemInput, ItemModel, ItemSummary,
-    ModelFacts, ModelKind, NewPlace, Overview, Place, PlaceChanges, PlaceEdit, PlaceModel,
-    PlanInput, Point, SearchResults, StagedModel, Store,
+    ModelFacts, ModelKind, NewPlace, Overview, PieceBox, PiecePoses, Place, PlaceChanges,
+    PlaceEdit, PlaceModel, PlanInput, Point, SearchResults, StagedModel, Store,
 };
 use tauri::ipc::{InvokeBody, Request};
 use tauri::{AppHandle, State};
@@ -194,6 +194,27 @@ pub async fn remove_model(
     kind: ModelKind,
 ) -> Result<()> {
     with(&state, |s| s.remove_model(&place_id, kind))
+}
+
+/// Where rooms' scans have their pieces, and how pieces turned by hand face.
+#[tauri::command]
+pub async fn piece_poses(state: State<'_, AppState>) -> Result<PiecePoses> {
+    with(&state, |s| s.piece_poses())
+}
+
+#[tauri::command]
+pub async fn keep_piece_boxes(state: State<'_, AppState>, boxes: Vec<PieceBox>) -> Result<()> {
+    with(&state, |s| s.keep_piece_boxes(boxes))
+}
+
+/// Turns a piece where it stands; none faces it as its room's scan has it.
+#[tauri::command]
+pub async fn turn_piece(
+    state: State<'_, AppState>,
+    place_id: String,
+    turn: Option<f64>,
+) -> Result<()> {
+    with(&state, |s| s.turn_piece(&place_id, turn))
 }
 
 #[tauri::command]

@@ -16,6 +16,7 @@ import { paintModel, standModel, type Shown, type ShownRoom } from "./shown";
 import { buildOverlay, disposeOverlay, type Overlay } from "./overlay";
 import { RoomMeshes } from "./roomMeshes";
 import { RoomSplats, type SplatStage } from "./roomSplats";
+import type { Look } from "./furnish";
 import type { Theme } from "./theme";
 import type { Overlay3D, Pin3D, Preview3D, RoomPreview3D } from "./types";
 
@@ -44,6 +45,8 @@ export class Models {
   private lit: typeof Light | null = null;
   /** Rooms' splat scans. */
   readonly splats: RoomSplats;
+  /** A piece is out of its room's scan, standing on its own (furnish.ts). */
+  lifted: (pin: string) => boolean = () => false;
 
   constructor(private stage: Stage) {
     this.meshes = new RoomMeshes({
@@ -88,6 +91,21 @@ export class Models {
   /** Models in the set a tap can land on. */
   pickable(): THREE.Object3D[] {
     return [...this.shown.values(), this.preview].flatMap((s) => (s?.group?.visible ? [s.group] : []));
+  }
+
+  /** A room's shape scan, once loaded; and its look, once loaded and showing in its set. */
+  roomMesh(room: string): ShownRoom | null {
+    return this.meshes.shown.get(room) ?? null;
+  }
+
+  lookOf(room: string): Look | null {
+    const look = this.splats.rooms?.lookOf(room);
+    return look && this.splats.pieces ? { ...look, tools: this.splats.pieces } : null;
+  }
+
+  /** The drawing code for models, once loaded. */
+  get lightNow(): typeof Light | null {
+    return this.lit;
   }
 
   private lightModule(): Promise<typeof Light> {
@@ -264,7 +282,7 @@ export class Models {
         const scanned = spot ? (scans.get(spot.room)?.shows ?? 0) : 0;
         if (scanned > 0 || (covering && spot?.room === solo)) {
           // In the set, picked, its blocks show through a mesh faintly, to see which it is; a splat scan lights it.
-          const faint = spot?.room === solo && pin.id === picked ? 0.62 : 1;
+          const faint = spot?.room === solo && pin.id === picked && !this.lifted(pin.id) ? 0.62 : 1;
           put(l.pieces.get(pin.id), 0, Math.max(spot?.room === solo ? splat : 0, scanned * faint));
           if (s?.group) s.group.visible = false;
           continue;

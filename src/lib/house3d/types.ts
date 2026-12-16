@@ -13,6 +13,8 @@ export interface Pin3D {
   size?: [number, number, number];
   /** Its model's light copy, and how far it's turned from facing into the room (radians). */
   model?: { url: string; turn: number };
+  /** Turned by hand: the way its width runs on the plan (radians). */
+  turn?: number;
 }
 
 /** A model shown before it's kept: on a piece, or on a spot on a room's floor for a new one. */
@@ -81,6 +83,24 @@ export interface Level3D {
   pins: Pin3D[];
   /** Rooms with a model. */
   roomModels?: RoomModel3D[];
+  /** Where rooms' models have their pieces. */
+  pieceBoxes?: PieceBox3D[];
+}
+
+/** Where a room's model has a piece: a box in the model's own metres, round its middle, on its floor. */
+export interface PieceBox3D {
+  pin: string;
+  room: string;
+  /** In the room's look (a splat) rather than its shape (a mesh). */
+  splat: boolean;
+  x: number;
+  z: number;
+  /** The way its width runs, in radians, as the model's outline turns. */
+  angle: number;
+  /** In metres: along its width, front to back, and tall. */
+  w: number;
+  d: number;
+  h: number;
 }
 
 /** Where a room, zone or piece of furniture is on the canvas. */

@@ -15,12 +15,14 @@
   import { app } from "../app.svelte";
   import House, { type HousePin } from "../components/House.svelte";
   import House3D from "../components/House3D.svelte";
-  import type { Level3D, Overlay3D, Preview3D, RoomPreview3D } from "../house3d/types";
-  import { METRE, newPieceSpot } from "../house3d/set";
+  import type { Overlay3D, Preview3D, RoomPreview3D } from "../house3d/types";
+  import { newPieceSpot } from "../house3d/set";
   import { fileNameOf, isModelFile, matchPiece } from "../models/files";
   import { foundOnPlan, MATCHES } from "../models/room";
   import ModelPanel from "../models/ModelPanel.svelte";
   import { models, type ModelHouse, type ModelTarget } from "../models/models.svelte";
+  import { houseLevels } from "../furnish/houseLevels";
+  import { pieces } from "../furnish/pieces.svelte";
   import FirstRun from "../components/FirstRun.svelte";
   import FirstSteps from "../components/FirstSteps.svelte";
   import Icon from "../components/Icon.svelte";
@@ -112,6 +114,7 @@
   $effect(() => {
     void app.version;
     void models.load();
+    void pieces.load();
     Promise.all([api.overview(), api.places(), api.homeStats()]).then(([o, p, s]) => {
       overview = o;
       places = p;
@@ -231,35 +234,9 @@
   let houseCovered = $state(false);
   /** Models that wouldn't load: their pieces stay blocks. */
   let brokenModels = $state<Set<string>>(new Set());
-  const levels3d = $derived.by((): Level3D[] => {
-    if (no3d) return [];
-    const list = levels.length ? levels.map((l) => l.id) : [null];
-    return list.map((id) => {
-      const rs = layoutRooms(places, id);
-      const zs = layoutZones(places, rs);
-      const ps = layoutPins(places, rs, zs).flatMap((pin) => {
-        const place = places.find((p) => p.id === pin.id);
-        if (!place || pin.placed === false) return [];
-        const model = brokenModels.has(pin.id) ? undefined : models.meshes[pin.id];
-        const withModel = model
-          ? {
-              size: [model.width * METRE, model.depth * METRE, model.height * METRE] as [number, number, number],
-              model: { url: api.fileUrl(model.light), turn: model.turn },
-            }
-          : {};
-        return [{ id: pin.id, roomId: pin.roomId, x: pin.x, y: pin.y, name: place.name, ...withModel }];
-      });
-      // Rooms' models (a shape and a look), where they've been lined up on the plan.
-      const roomModels = rs.flatMap((r) =>
-        (brokenModels.has(r.id) ? [] : [models.meshes[r.id], models.splats[r.id]]).flatMap((model) => {
-          if (!model?.outline || !model.at || model.ceiling == null) return [];
-          const { at, turn, ceiling, outline } = model;
-          return [{ room: r.id, url: api.fileUrl(model.light), at, turn, ceiling, outline, splat: model.kind === "splat" }];
-        }),
-      );
-      return { id: id ?? "", rooms: rs, zones: zs, pins: ps, roomModels };
-    });
-  });
+  const levels3d = $derived(
+    no3d ? [] : houseLevels(places, levels.map((l) => l.id), { meshes: models.meshes, splats: models.splats, broken: brokenModels, poses: pieces.poses }),
+  );
   const piecesWithModels = $derived(new Set([...Object.keys(models.meshes), ...Object.keys(models.splats)]));
 
   // 3D models of furniture (models/models.svelte.ts): a piece tapped in the set
