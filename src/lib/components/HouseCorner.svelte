@@ -1,6 +1,7 @@
-<!-- The 3D house's bottom right corner. From afar, back to the usual turn once the house has been
-     turned. In a set: closer, further and back to the whole room (the wheel, a pinch and the
-     + - 0 keys do the same), and for a room with scans, which shows and Look around. -->
+<!-- The 3D house's bottom right corner. Closer, further and back to as framed (the wheel, a pinch
+     and the + - 0 keys do the same): in a set always, from afar once zoomed. From afar, back to the
+     usual view once the house has been turned. In a set, for a room with scans, which shows and
+     Look around. -->
 <script lang="ts">
   import { app } from "../app.svelte";
   import type { HouseStage } from "../house3d/stage";
@@ -27,28 +28,43 @@
   let { stage, focus, zoom, both, scan, inside, scans, aside }: Props = $props();
 
   const level = $derived(Math.round(zoom * 10) / 10);
+  const whole = $derived(focus ? "The whole room" : "The whole home");
 </script>
 
-{#if !focus && app.orbited}
+{#snippet zoomer()}
+  <div class="zoom" role="group" aria-label="Zoom">
+    <button title="Further (−)" aria-label="Zoom out" disabled={zoom <= ZOOM.least + 0.01} onclick={() => stage?.zoomBy(1 / ZOOM.step)}
+      ><Icon name="minus" size={14} stroke={2} /></button
+    >
+    <button class="level" title="{whole} (0)" aria-label="Back to {whole.toLowerCase()}" disabled={level === 1} onclick={() => stage?.zoomReset()}
+      >{level.toFixed(1)}×</button
+    >
+    <button title="Closer (+)" aria-label="Zoom in" disabled={zoom >= ZOOM.most - 0.01} onclick={() => stage?.zoomBy(ZOOM.step)}
+      ><Icon name="plus" size={14} stroke={2} /></button
+    >
+  </div>
+{/snippet}
+
+{#if !focus && (app.orbited || zoom !== 1)}
   <div class="corner">
-    <button class="square" title="Back to the usual view" aria-label="Back to the usual view" onclick={() => app.resetOrbit()}>
-      <svg aria-hidden="true" viewBox="0 0 16 16"><path d="M3 8a5 5 0 1 0 1.6-3.7M3 2.5v2.8h2.8" /></svg>
-    </button>
+    {#if zoom !== 1}
+      {@render zoomer()}
+    {/if}
+    {#if app.orbited}
+      <button
+        class="square"
+        title="Back to the usual view"
+        aria-label="Back to the usual view"
+        onclick={() => (app.resetOrbit(), stage?.zoomReset())}
+      >
+        <svg aria-hidden="true" viewBox="0 0 16 16"><path d="M3 8a5 5 0 1 0 1.6-3.7M3 2.5v2.8h2.8" /></svg>
+      </button>
+    {/if}
   </div>
 {:else if focus && !aside}
   <div class="corner">
     {#if !inside}
-      <div class="zoom" role="group" aria-label="Zoom">
-        <button title="Further (−)" aria-label="Zoom out" disabled={zoom <= ZOOM.least + 0.01} onclick={() => stage?.zoomBy(1 / ZOOM.step)}
-          ><Icon name="minus" size={14} stroke={2} /></button
-        >
-        <button class="level" title="The whole room (0)" aria-label="Back to the whole room" disabled={level === 1} onclick={() => stage?.zoomReset()}
-          >{level.toFixed(1)}×</button
-        >
-        <button title="Closer (+)" aria-label="Zoom in" disabled={zoom >= ZOOM.most - 0.01} onclick={() => stage?.zoomBy(ZOOM.step)}
-          ><Icon name="plus" size={14} stroke={2} /></button
-        >
-      </div>
+      {@render zoomer()}
     {/if}
     {#if scan || both}
       <SetScanBar {stage} room={focus} {both} {scan} {inside} {scans} />

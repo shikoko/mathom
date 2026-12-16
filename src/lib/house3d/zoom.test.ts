@@ -64,6 +64,14 @@ describe("zoomTowards", () => {
     expect(1 / zoomTowards(framed(), framed(), 0.01, 0, 0, f).away).toBeCloseTo(ZOOM.least);
   });
 
+  it("lands on as framed going in and back out by the same turns of the wheel", () => {
+    const f = frame();
+    let z = framed();
+    // Without rounding to 1, these come to 1.0000000000000002.
+    for (const by of [1.1, 1.3, 1 / 1.1, 1 / 1.3]) z = zoomTowards(z, z, by, 0.3, -0.2, f);
+    expect(z.away).toBe(1);
+  });
+
   it("comes back to the set's middle as it goes back to as framed", () => {
     const f = frame();
     const near = zoomTowards(framed(), framed(), 3, 0.9, 0.9, f);

@@ -3,7 +3,7 @@
 import * as THREE from "three";
 import type { Point } from "../api";
 import { outwardNormals } from "../shape";
-import { facing, METRE } from "./set";
+import { METRE } from "./set";
 import { SLAB } from "./geometry";
 import { ease, type Level, type Spot } from "./level";
 
@@ -35,11 +35,12 @@ export interface ShownRoom extends Shown {
   walls: [THREE.Vector2, THREE.Vector2, THREE.Vector2, number][];
 }
 
-export function roomWalls(outline: Point[]): ShownRoom["walls"] {
+/** A room's walls from its outline, standing `h` metres high to start with. */
+export function roomWalls(outline: Point[], h = 0): ShownRoom["walls"] {
   const normals = outwardNormals(outline);
   return outline.map((a, i) => {
     const b = outline[(i + 1) % outline.length];
-    return [new THREE.Vector2(a.x, a.y), new THREE.Vector2(b.x, b.y), new THREE.Vector2(normals[i].x, normals[i].y), 0];
+    return [new THREE.Vector2(a.x, a.y), new THREE.Vector2(b.x, b.y), new THREE.Vector2(normals[i].x, normals[i].y), h];
   });
 }
 
@@ -54,24 +55,4 @@ export function paintModel(s: Shown, l: Level, b: number, picked: boolean, dt: n
     u.uReveal.value = ease(s.reveal);
   }
   return s.reveal < 1;
-}
-
-/**
- * A room's model's walls for this frame: up, but down on the audience's
- * side while its room is open; all down otherwise. True while they move.
- */
-export function raiseRoomWalls(s: ShownRoom, open: boolean, spin: number, still: boolean, dt: number): boolean {
-  let moving = false;
-  const [c, sn] = [Math.cos(s.turn), Math.sin(s.turn)];
-  for (const w of s.walls) {
-    const n = w[2];
-    const out = { x: n.x * c - n.y * sn, y: n.x * sn + n.y * c };
-    const target = open && !facing(out, spin) ? s.ceiling + 0.2 : 0;
-    const d = target - w[3];
-    if (Math.abs(d) > 0.002 && !still) {
-      w[3] += d * (1 - Math.exp(-dt * 5.5));
-      moving = true;
-    } else w[3] = target;
-  }
-  return moving;
 }

@@ -1,8 +1,8 @@
 // Where the stage's camera is: between the house from afar (a long lens, far
 // off, nearly flat like the plan) and a room open as a set (closer, wider,
-// framed clear of the rails and of a panel over the house, and zoomed in or
-// out from there: zoom.ts); or, with a room's splat scan, inside the room at
-// eye height, looking round.
+// framed clear of the rails and of a panel over the house), either zoomed in
+// or out from as framed (zoom.ts); or, with a room's splat scan, inside the
+// room at eye height, looking round.
 
 import * as THREE from "three";
 import type { Point } from "../api";
@@ -23,6 +23,8 @@ const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 /** What the camera frames: the house's look (middle x y z, and how much to fit), its turn, the canvas, and how far into a set (0 to 1). */
 export interface View {
   look: THREE.Vector4;
+  /** Half the house's width and depth round that middle, for how far it may slide. */
+  reach: { x: number; z: number };
   pose: Orbit;
   w: number;
   h: number;
@@ -45,7 +47,21 @@ export interface Inside {
   amount: number;
 }
 
-/** Places the camera; with a set, says how it's framed, for zooming. */
+/** What the view from afar fits: the level's middle, the radius round it, and how far it reaches each way. */
+export function houseLook(rooms: { rect: { x: number; y: number; w: number; h: number } }[], base: number) {
+  if (rooms.length === 0) return { look: new THREE.Vector4(0, base, 0, 200), reach: { x: 200, z: 200 } };
+  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const r of rooms) {
+    x0 = Math.min(x0, r.rect.x);
+    y0 = Math.min(y0, r.rect.y);
+    x1 = Math.max(x1, r.rect.x + r.rect.w);
+    y1 = Math.max(y1, r.rect.y + r.rect.h);
+  }
+  const look = new THREE.Vector4((x0 + x1) / 2, base, (y0 + y1) / 2, Math.hypot(x1 - x0, y1 - y0) / 2);
+  return { look, reach: { x: (x1 - x0) / 2, z: (y1 - y0) / 2 } };
+}
+
+/** Places the camera, and says how the house or the set is framed, for zooming. */
 export function placeCamera(camera: THREE.PerspectiveCamera, view: View, set: SetRoom | null, inside: Inside | null, zoom: Zoomed): SetFrame | null {
   const [x, y, z, r] = view.look.toArray();
   const s = view.pose.spin * DEG;
@@ -63,11 +79,12 @@ export function placeCamera(camera: THREE.PerspectiveCamera, view: View, set: Se
   const b = view.blend;
   const fit = set ? fitSet(camera, view, set, dir) : null;
   if (fit) {
-    const { x: sx, y: sy, z: sz } = zoom.slide;
-    target = target.lerp(fit.target.clone().add(new THREE.Vector3(sx, sy, sz)), b);
-    dist = Math.exp(lerp(Math.log(far), Math.log(fit.dist * zoom.away), b));
+    target = target.lerp(fit.target, b);
+    dist = Math.exp(lerp(Math.log(far), Math.log(fit.dist), b));
     fov = lerp(HOUSE_FOV, SET.fov, b);
   }
+  target.add(new THREE.Vector3(zoom.slide.x, zoom.slide.y, zoom.slide.z));
+  dist *= zoom.away;
   camera.fov = fov;
   camera.position.copy(target).addScaledVector(dir, dist);
   camera.lookAt(target);
@@ -83,7 +100,17 @@ export function placeCamera(camera: THREE.PerspectiveCamera, view: View, set: Se
   }
   camera.updateProjectionMatrix();
   camera.updateMatrixWorld();
-  return fit && set ? frameOf(fit, set) : null;
+  if (fit && set) return frameOf(fit, set);
+  // From afar: up to the house's edges, and as far up or down as it's wide.
+  const [rx, rz] = [view.reach.x, view.reach.z];
+  return { dist: far, ...axesOf(dir), tanH, tanV, lo: { x: -rx, y: -r, z: -rz }, hi: { x: rx, y: r, z: rz } };
+}
+
+/** The ways across and up the canvas, seen along `dir`. */
+function axesOf(dir: THREE.Vector3): { right: THREE.Vector3; up: THREE.Vector3 } {
+  const fwd = dir.clone().negate();
+  const right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0)).normalize();
+  return { right, up: new THREE.Vector3().crossVectors(right, fwd) };
 }
 
 /** The set as framed, for zoom.ts: how far off, which ways, and the room's box round its middle. */
@@ -109,9 +136,7 @@ interface Fit {
 /** Where the camera stands to fit the room on show as a set, seen along `dir`. */
 function fitSet(camera: THREE.PerspectiveCamera, view: View, set: SetRoom, dir: THREE.Vector3): Fit {
   const pts = set.corners.flatMap((c) => [new THREE.Vector3(c.x, set.base, c.y), new THREE.Vector3(c.x, set.base + WALL, c.y)]);
-  const fwd = dir.clone().negate();
-  const right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0)).normalize();
-  const up = new THREE.Vector3().crossVectors(right, fwd);
+  const { right, up } = axesOf(dir);
   const tanV = Math.tan((SET.fov * DEG) / 2);
   const tanH = tanV * camera.aspect;
   const aw = Math.max(80, view.w - view.aside - 2 * view.rails - 40) / view.w / SET.margin;

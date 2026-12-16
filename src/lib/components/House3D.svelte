@@ -1,10 +1,10 @@
 <!-- Home's house in 3D. From afar it's the plan, flat, with the rooms' names out on the rails
-     like the SVG house; tap a room and it opens up as a set, seen from the front with the wall
-     on your side gone (house3d/stage.ts), to come closer to with the wheel, a pinch or + and -,
-     and slide along once close with the right button or Shift (house3d/hands.ts). A room with a
-     splat scan shows as scanned, and Look around steps inside it: drag to look, tap a name to
-     turn to it; one with a shape scan too can show that instead. three.js is loaded with it,
-     only when Home shows the house. -->
+     like the SVG house, and rooms with a shape scan show it, cut low; tap a room and it opens up
+     as a set, seen from the front with the wall on your side gone (house3d/stage.ts). Either
+     comes closer with the wheel, a pinch or + and -, and slides once close with the right button
+     or Shift (house3d/hands.ts). A room with a splat scan shows as scanned in its set, and Look
+     around steps inside it: drag to look, tap a name to turn to it; one with a shape scan too
+     can show that instead. three.js is loaded with it, only when Home shows the house. -->
 <script lang="ts">
   import { onMount, untrack } from "svelte";
   import { cubicInOut } from "svelte/easing";
@@ -60,7 +60,7 @@
     onmodelfail?: (id: string) => void;
     /** Which of a room's shape and look scans shows, and the rooms that show their shape. */
     scans?: ScanShows;
-    /** The room on show fills the house: the camera's inside its scan, or has come close (bound). */
+    /** The house fills its tile: the camera's inside a room's scan, or has come close (bound). */
     covered?: boolean;
   }
 
@@ -176,8 +176,8 @@
       const a = anchors.get(c.key);
       return a?.seen ? [{ id: c.key, x: a.x, y: a.y }] : [];
     });
-    // In a set, the names keep clear of the buttons in the corner.
-    const foot = focus ? 36 : 0;
+    // The names keep clear of the buttons in the corner.
+    const foot = 36;
     const kept = seen.map((a) => ({ ...a, y: Math.min(a.y, height - foot) }));
     spots = layoutRails(kept, { w: open, h: height - foot }, open / 2, railWidth, !!focus);
   });
@@ -289,7 +289,7 @@
   function down(e: PointerEvent) {
     if (!stage) return;
     // Shift slides only once close; as framed, it turns as ever.
-    const grip = hands.down(e.pointerId, ...at(e), e.button, e.shiftKey && zoom > 1, !!focus && !inside);
+    const grip = hands.down(e.pointerId, ...at(e), e.button, e.shiftKey && zoom > 1, !inside);
     if (grip === "turn") {
       pressed = true;
       turned = false;
@@ -339,15 +339,15 @@
     const id = stage.pick(...at(e));
     if (id && id === focus) return onselect?.(null);
     if (id) onpick(id);
-    // Inside a scan, all round is the room; up close, a tap off it goes back to the whole room first.
-    else if (focus && !inside) zoom === 1 ? onclear() : stage.zoomReset();
+    // Inside a scan, all round is the room; up close, a tap off it goes back to the whole room (or home) first.
+    else if (!inside) zoom !== 1 ? stage.zoomReset() : focus && onclear();
   }
 
-  // The wheel, or a pinch on a trackpad, comes closer to the set towards the pointer.
+  // The wheel, or a pinch on a trackpad, comes closer towards the pointer.
   $effect(() => {
     const c = canvas;
     const wheel = (e: WheelEvent) => {
-      if (!focus || inside || !stage) return;
+      if (inside || !stage) return;
       e.preventDefault();
       stage.zoomBy(wheelFactor(e, height), ...at(e));
     };
@@ -355,14 +355,14 @@
     return () => c?.removeEventListener("wheel", wheel);
   });
 
-  const label = "Your home. Tap a room to look inside; drag to turn it.";
+  const label = "Your home. Tap a room to look inside; drag to turn it, scroll or pinch to zoom.";
   /**
    * Escape steps out of a scan first, then (with no piece picked or panel
-   * open) back to the whole room; + and - come closer and go further, 0 back.
+   * open) back to the whole room or home; + and - come closer and go further, 0 back.
    */
   function keys(e: KeyboardEvent) {
     if (e.key === "Escape" && inside) return (e.stopPropagation(), stage?.setInside(false));
-    if (!focus || inside || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (inside || e.ctrlKey || e.metaKey || e.altKey) return;
     if ((e.target as HTMLElement).closest("input, textarea, select, [contenteditable], dialog, [role='dialog']")) return;
     const by = { "+": ZOOM.step, "=": ZOOM.step, "-": 1 / ZOOM.step, _: 1 / ZOOM.step }[e.key];
     const back = zoom !== 1 && (e.key === "0" || (e.key === "Escape" && !selected && !aside));
@@ -435,10 +435,8 @@
     onpointerleave={() => {
       if (!pressed) hot = overPiece = null;
     }}
-    ondblclick={() => {
-      if (!focus && !turned) app.resetOrbit();
-    }}
-    oncontextmenu={(e) => focus && e.preventDefault()}
+    ondblclick={() => !focus && !turned && (app.resetOrbit(), stage?.zoomReset())}
+    oncontextmenu={(e) => e.preventDefault()}
   ></canvas>
 
   <!-- Every name measured out of sight, so the rails are as wide as they

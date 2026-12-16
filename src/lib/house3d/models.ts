@@ -1,23 +1,23 @@
 // Models (3D scans) of furniture and rooms in the house. A piece with a
 // model is drawn as scanned once its room opens as a set; until its model has
-// loaded, and from afar, it keeps its blocks. A room's model stands in for
-// its floor, walls and furniture. Models shown before they're kept
-// (previews), and lines over a room's model (the overlay), are drawn here
-// too. The drawing code (models/light.ts) loads the first time one shows. A
-// room's splat scan (roomSplats.ts) stands in for its walls and furniture,
-// on the house's own floor.
+// loaded, and from afar, it keeps its blocks. A room's mesh scan stands in
+// for its floor, walls and furniture, from afar too (roomMeshes.ts). Models
+// shown before they're kept (previews), and lines over a room's model (the
+// overlay), are drawn here too. The drawing code (models/light.ts) loads the
+// first time one shows. A room's splat scan (roomSplats.ts) stands in for its
+// walls and furniture in its set, on the house's own floor.
 
 import * as THREE from "three";
 import type { Orbit } from "../plan";
 import type * as Light from "../models/light";
 import { METRE } from "./set";
-import { SLAB } from "./geometry";
 import { spotFor, type Level } from "./level";
-import { paintModel, raiseRoomWalls, roomWalls, standModel, type Shown, type ShownRoom } from "./shown";
+import { paintModel, standModel, type Shown, type ShownRoom } from "./shown";
 import { buildOverlay, disposeOverlay, type Overlay } from "./overlay";
+import { RoomMeshes } from "./roomMeshes";
 import { RoomSplats, type SplatStage } from "./roomSplats";
 import type { Theme } from "./theme";
-import type { Overlay3D, Pin3D, Preview3D, RoomModel3D, RoomPreview3D } from "./types";
+import type { Overlay3D, Pin3D, Preview3D, RoomPreview3D } from "./types";
 
 /** What the models need of the stage they're shown on. */
 export interface Stage extends SplatStage {
@@ -35,9 +35,8 @@ export class Models {
   private shown = new Map<string, Shown>();
   /** A model shown before it's kept. */
   private preview: (Preview3D & Shown) | null = null;
-  /** Rooms' models shown in their sets, by room, and one shown before it's kept. */
-  private roomShown = new Map<string, ShownRoom>();
-  private roomPreview: (RoomPreview3D & ShownRoom) | null = null;
+  /** Rooms' mesh scans, and one shown before it's kept. */
+  private meshes: RoomMeshes;
   /** Lines and boxes over a room's model. */
   private overlay: Overlay | null = null;
   private light: Promise<typeof Light> | null = null;
@@ -47,7 +46,21 @@ export class Models {
   readonly splats: RoomSplats;
 
   constructor(private stage: Stage) {
-    this.splats = new RoomSplats(stage, () => (this.roomPreview && !this.roomPreview.kept ? this.roomPreview.room : null));
+    this.meshes = new RoomMeshes({
+      get data() {
+        return stage.data;
+      },
+      get still() {
+        return stage.still;
+      },
+      invalidate: () => stage.invalidate(),
+      light: () => this.lightModule(),
+      colours: () => this.colours(),
+      drop: (s) => this.drop(s),
+      failed: (room) => stage.onmodelfail?.(room),
+    });
+    const rp = () => this.meshes.preview;
+    this.splats = new RoomSplats(stage, () => (rp() && !rp()!.kept ? rp()!.room : null));
   }
 
   /** Takes every model off the house, to be put back once it's built again. */
@@ -83,7 +96,7 @@ export class Models {
   }
 
   private allShown(): Shown[] {
-    return [...this.shown.values(), ...this.roomShown.values(), ...(this.preview ? [this.preview] : []), ...(this.roomPreview ? [this.roomPreview] : [])];
+    return [...this.shown.values(), ...this.meshes.all(), ...(this.preview ? [this.preview] : [])];
   }
 
   private colours() {
@@ -106,24 +119,8 @@ export class Models {
       this.shown.set(pin.id, { url: pin.model.url, group: p.group, mats: p.mats, height: p.height, failed: false, reveal: 1 });
       this.preview = null;
     }
-    // Rooms' models the same way.
-    const rooms = new Map<string, RoomModel3D>();
-    for (const l of this.stage.data) for (const r of l.roomModels ?? []) if (!r.splat) rooms.set(r.room, r);
-    for (const [id, s] of this.roomShown) {
-      const want = rooms.get(id);
-      if (want?.url === s.url) {
-        Object.assign(s, { at: want.at, turn: want.turn });
-        continue;
-      }
-      this.roomShown.delete(id);
-      this.drop(s);
-    }
-    const rp = this.roomPreview;
-    const room = rp ? rooms.get(rp.room) : undefined;
-    if (rp?.kept && room && rp.group && !this.roomShown.has(room.room)) {
-      this.roomShown.set(room.room, { ...rp, url: room.url, at: room.at, turn: room.turn, reveal: 1 });
-      this.roomPreview = null;
-    }
+    // Rooms' mesh scans show from afar too, so they load straight away.
+    this.meshes.sync();
     this.splats.sync();
     if (this.stage.open) this.load();
   }
@@ -140,24 +137,6 @@ export class Models {
     const found = this.stage.find(this.stage.setRoom);
     if (!found) return;
     this.splats.sync();
-    const room = found.level.data.roomModels?.find((r) => r.room === this.stage.setRoom && !r.splat);
-    if (room && !this.roomShown.has(room.room)) {
-      const s: ShownRoom = { ...this.roomOf(room), url: room.url, reveal: 1 };
-      this.roomShown.set(room.room, s);
-      void this.lightModule()
-        .then(async (light) => {
-          const group = await light.loadLight(room.url);
-          if (this.roomShown.get(room.room) !== s) return light.disposeModel(group);
-          s.mats = light.dressRoom(group, this.colours(), room.ceiling);
-          s.group = group;
-          this.stage.invalidate();
-        })
-        .catch(() => {
-          s.failed = true;
-          this.stage.onmodelfail?.(room.room);
-          this.stage.invalidate();
-        });
-    }
     for (const pin of found.level.data.pins) {
       if (pin.roomId !== this.stage.setRoom || !pin.model || this.shown.has(pin.id)) continue;
       const url = pin.model.url;
@@ -215,46 +194,12 @@ export class Models {
     });
   }
 
-  private roomOf(r: Omit<RoomModel3D, "url">): Omit<ShownRoom, "url" | "reveal"> {
-    return { group: null, mats: [], height: r.ceiling, failed: false, at: r.at, turn: r.turn, ceiling: r.ceiling, walls: roomWalls(r.outline) };
-  }
-
   /** Shows a room's model before it's kept, lined up with its room; null takes it away. */
   setRoomPreview(preview: RoomPreview3D | null) {
     this.splats.setPreview(preview?.splat ? preview : null);
-    this.setMeshPreview(preview?.splat ? null : preview);
+    this.meshes.setPreview(preview?.splat ? null : preview);
     // A room's kept scan steps aside while a mesh is shown in it.
     this.splats.sync();
-  }
-
-  private setMeshPreview(preview: RoomPreview3D | null) {
-    const old = this.roomPreview;
-    if (old && preview && old.light === preview.light) {
-      Object.assign(old, { room: preview.room, at: preview.at, turn: preview.turn, kept: preview.kept });
-      this.stage.invalidate();
-      return;
-    }
-    if (!preview && old?.kept && old.group) {
-      setTimeout(() => {
-        if (this.roomPreview !== old) return;
-        this.drop(old);
-        this.roomPreview = null;
-        this.stage.invalidate();
-      }, 4000);
-      return;
-    }
-    if (old) this.drop(old);
-    this.roomPreview = null;
-    if (!preview) return this.stage.invalidate();
-    const s: RoomPreview3D & ShownRoom = { ...preview, ...this.roomOf(preview), url: "", reveal: this.stage.still ? 1 : 0 };
-    this.roomPreview = s;
-    void this.lightModule().then(async (light) => {
-      const group = await light.loadLight(preview.light);
-      if (this.roomPreview !== s) return light.disposeModel(group);
-      s.mats = light.dressRoom(group, this.colours(), preview.ceiling);
-      s.group = group;
-      this.stage.invalidate();
-    });
   }
 
   /** Lines and boxes over a room's model in its set: its walls, the drawn room's, the pieces it found. */
@@ -270,55 +215,62 @@ export class Models {
     this.stage.invalidate();
   }
 
-  /** Stands each model in the set where its piece is, fades it in with the set, and hides its blocks. */
+  /**
+   * Stands each model in the set where its piece is, fades it in with the
+   * set, and hides its blocks; and each room's mesh scan, from afar or in
+   * its set, hiding the room it stands in for.
+   */
   tick(dt: number, b: number, picked: string | null): boolean {
     let moving = false;
-    const found = this.stage.find(this.stage.setRoom);
+    const { setRoom, pose, open } = this.stage;
+    const found = this.stage.find(setRoom);
     const previewFor = this.preview?.pin ?? null;
-    // Rooms' models: only the one of the room on show, unless its splat scan stands in.
-    const splat = this.splats.covering(this.stage.setRoom);
-    if (this.splats.tick(dt, b, this.stage.pose.spin, picked)) moving = true;
-    const rp = this.roomPreview;
-    const mesh = rp?.room === this.stage.setRoom ? rp : (this.roomShown.get(this.stage.setRoom ?? "") ?? null);
-    const roomModel = !this.stage.setRoom || splat > 0 ? null : mesh;
-    for (const s of [...this.roomShown.values(), ...(rp ? [rp] : [])]) if (s !== roomModel && s.group) s.group.visible = false;
-    if (this.overlay && this.overlay.data.room !== this.stage.setRoom) this.overlay.group.visible = false;
+    // The set's splat scan (its look), as far as it shows, stands in for its mesh.
+    const look = this.splats.covering(setRoom);
+    if (this.splats.tick(dt, b, pose.spin, picked)) moving = true;
+    const painted = new Set<ShownRoom>();
+    if (this.overlay && this.overlay.data.room !== setRoom) this.overlay.group.visible = false;
     for (const l of this.stage.levels) {
       const solo = found && found.level === l ? found.index : -1;
       const data = l.hidden.image.data as Uint8Array;
       let changed = false;
-      const hide = (index: number | undefined, amount: number) => {
-        if (index == null) return;
-        const v = Math.round(255 * amount);
-        if (data[index * 4] !== v) {
-          data[index * 4] = v;
+      const put = (texel: number | undefined, channel: number, amount: number) => {
+        if (texel == null) return;
+        const v = Math.round(255 * Math.min(1, Math.max(0, amount)));
+        if (data[texel * 4 + channel] !== v) {
+          data[texel * 4 + channel] = v;
           changed = true;
         }
       };
-      // A room's model stands in for its floor, walls and furniture; a splat scan for all but the floor.
-      const covering = solo >= 0 && (!!roomModel?.group || splat > 0) && b > 0.001;
-      const amount = splat > 0 ? splat : Math.min(1, b * 1.6);
-      l.covered = covering ? solo : -1;
-      if (covering && roomModel) moving = this.tickRoom(l, roomModel, b, dt) || moving;
-      if (covering) this.tickOverlay(l, b);
-      for (const m of [l.mats[0], l.mats[1], l.wallMat]) {
-        const gone = covering && (splat === 0 || m === l.wallMat);
-        m.uniforms.uNoRoom.value = gone ? solo : -1;
-        m.uniforms.uNoRoomAmt.value = gone ? amount : 0;
+      // Rooms' mesh scans stand in for their floors, walls and furniture; a splat scan for all but the floor.
+      const scans = this.meshes.showing(l, setRoom, solo, b, look);
+      for (const [i, { s, shows }] of scans) {
+        painted.add(s);
+        moving = this.meshes.paint(l, s, shows, i === solo, open, b, pose.spin, dt, this.lit) || moving;
       }
+      const splat = solo >= 0 && b > 0.001 ? look : 0;
+      l.data.rooms.forEach((_, i) => {
+        put(i, 1, scans.get(i)?.shows ?? 0);
+        put(i, 2, i === solo ? splat : 0);
+      });
+      const covering = solo >= 0 && b > 0.001 && (scans.has(solo) || splat > 0);
+      l.covered = covering ? solo : -1;
+      if (covering) this.tickOverlay(l, b);
       for (const pin of l.data.pins) {
         const spot = l.spots.get(pin.id);
         const s = pin.id === previewFor ? this.preview : this.shown.get(pin.id);
         const kept = this.shown.get(pin.id);
         if (kept?.group && kept !== s) kept.group.visible = false;
-        if (covering && spot?.room === solo) {
-          // Picked, its blocks show through a model faintly, to see which it is; a splat scan lights it.
-          hide(l.pieces.get(pin.id), splat > 0 ? amount : amount * (pin.id === picked ? 0.62 : 1));
+        const scanned = spot ? (scans.get(spot.room)?.shows ?? 0) : 0;
+        if (scanned > 0 || (covering && spot?.room === solo)) {
+          // In the set, picked, its blocks show through a mesh faintly, to see which it is; a splat scan lights it.
+          const faint = spot?.room === solo && pin.id === picked ? 0.62 : 1;
+          put(l.pieces.get(pin.id), 0, Math.max(spot?.room === solo ? splat : 0, scanned * faint));
           if (s?.group) s.group.visible = false;
           continue;
         }
         const showing = !!(spot && s?.group && spot.room === solo && b > 0.001);
-        hide(l.pieces.get(pin.id), showing ? Math.min(1, b * 1.6) : 0);
+        put(l.pieces.get(pin.id), 0, showing ? Math.min(1, b * 1.6) : 0);
         if (!s?.group || !spot) continue;
         if (s.group.parent !== l.group) l.group.add(s.group);
         standModel(s.group, spot);
@@ -336,20 +288,7 @@ export class Models {
       } else if (p && !p.pin && p.group) p.group.visible = false;
       if (changed) l.hidden.needsUpdate = true;
     }
-    return moving;
-  }
-
-  /** A room's model in its set: where it stands, how it fades in, and its walls on the audience's side down. */
-  private tickRoom(l: Level, s: ShownRoom, b: number, dt: number): boolean {
-    const group = s.group!;
-    if (group.parent !== l.group) l.group.add(group);
-    group.position.set(s.at.x, SLAB, s.at.y);
-    group.rotation.set(0, -s.turn, 0);
-    group.scale.setScalar(METRE);
-    group.visible = true;
-    let moving = paintModel(s, l, b, false, dt);
-    if (raiseRoomWalls(s, this.stage.open, this.stage.pose.spin, this.stage.still, dt)) moving = true;
-    this.lit?.setRoomWalls(s.mats, s.walls);
+    for (const s of this.meshes.all()) if (s.group && !painted.has(s)) s.group.visible = false;
     return moving;
   }
 

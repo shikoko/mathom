@@ -86,12 +86,13 @@ something you choose to turn on.
 ## What it does
 
 - **Your home, drawn.** Levels, rooms, the furniture in them, and the boxes
-  and bags that hold things, shown as an isometric house. Drag the house to
-  turn it round, and tap a room to fly in on it. In a room, scroll or pinch to
-  come closer to what's under the pointer or stand back, and once close, drag
-  with the right button (or with <kbd>Shift</kbd>) to slide along it. A home
-  with more than one level shows them as a small stack beside the house, to
-  pick from.
+  and bags that hold things, shown as an isometric house. A room with a mesh
+  scan shows it there, cut low like a plan. Drag the house to turn it round,
+  and tap a room to fly in on it. Scroll or pinch to come closer to what's
+  under the pointer or stand back, on the whole house or in a room, and once
+  close, drag with the right button (or with <kbd>Shift</kbd>) to slide
+  along. A home with more than one level shows them as a small stack beside
+  the house, to pick from.
 - **A plan you can edit.** Draw the plan flat: drag and resize rooms, with
   dotted guides that line them up with their neighbours' walls, give them
   colours, place furniture, and add levels above or below. Rooms needn't be
@@ -135,8 +136,8 @@ Keyboard: <kbd>/</kbd> or <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>K</kbd> searches,
 <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>N</kbd> adds an item, <kbd>Esc</kbd> clears
 or closes. On Home, <kbd>E</kbd> edits the plan and <kbd>Page Up</kbd> and
 <kbd>Page Down</kbd> (<kbd>fn</kbd>+<kbd>↑</kbd> and <kbd>fn</kbd>+<kbd>↓</kbd>
-on a Mac laptop) change level. In a room, <kbd>+</kbd> and <kbd>-</kbd> zoom
-in and out, and <kbd>0</kbd> or <kbd>Esc</kbd> shows the whole room again. In
+on a Mac laptop) change level. <kbd>+</kbd> and <kbd>-</kbd> zoom in and
+out, and <kbd>0</kbd> or <kbd>Esc</kbd> shows the whole house or room again. In
 the plan editor, <kbd>N</kbd> adds a room,
 <kbd>Z</kbd> adds a zone to the selected room, the arrow keys move the
 selected room or zone (with <kbd>Shift</kbd>, resize it), <kbd>Enter</kbd>

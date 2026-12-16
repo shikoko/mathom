@@ -15,7 +15,7 @@
     /** Where "N more" leads, past the first `pills`. */
     moreHref?: string;
     pills?: number;
-    /** The camera's inside the room's scan, which fills the tile. */
+    /** The house fills the tile: the camera's inside a room's scan, or has come close. */
     inside?: boolean;
   }
 
