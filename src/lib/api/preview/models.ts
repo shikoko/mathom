@@ -3,7 +3,7 @@
 // as blob URLs.
 
 import { isModelFile, typesOf } from "../../models/files";
-import type { Api, ItemModel, ModelKind, PlaceModel } from "../types";
+import type { Api, ItemModel, ModelKind, PieceBox, PlaceModel } from "../types";
 import type { Library } from "./library";
 
 type ModelCalls = Pick<
@@ -17,6 +17,9 @@ type ModelCalls = Pick<
   | "placeModel"
   | "turnModel"
   | "removeModel"
+  | "piecePoses"
+  | "keepPieceBoxes"
+  | "turnPiece"
   | "itemModel"
   | "keepItemModel"
   | "removeItemModel"
@@ -45,6 +48,13 @@ export function modelsIn(lib: Library) {
   const models = new Map<string, PlaceModel>();
   const key = (placeId: string, kind: ModelKind) => `${placeId} ${kind}`;
   const itemModels = new Map<string, ItemModel>();
+  /** Where rooms' scans have pieces, by piece and kind; pieces turned by hand. */
+  const boxes = new Map<string, PieceBox>();
+  const turns = new Map<string, number>();
+  /** A room's scan of a kind kept anew, or taken away, takes the boxes in the old one with it. */
+  const dropBoxes = (room: string, kind: ModelKind) => {
+    for (const [k, b] of boxes) if (b.roomId === room && b.kind === kind) boxes.delete(k);
+  };
   const lightUrl = (light: ArrayBuffer, splat: boolean) =>
     URL.createObjectURL(new Blob([light], { type: splat ? "application/octet-stream" : "model/gltf-binary" }));
 
@@ -101,6 +111,7 @@ export function modelsIn(lib: Library) {
         updatedAt: new Date().toISOString(),
       };
       models.set(key(placeId, kind), model);
+      dropBoxes(placeId, kind);
       return model;
     },
 
@@ -124,6 +135,26 @@ export function modelsIn(lib: Library) {
 
     async removeModel(placeId, kind) {
       models.delete(key(placeId, kind));
+      dropBoxes(placeId, kind);
+    },
+
+    async piecePoses() {
+      return { boxes: [...boxes.values()], turns: [...turns].map(([placeId, turn]) => ({ placeId, turn })) };
+    },
+
+    async keepPieceBoxes(list) {
+      for (const b of list) {
+        if (lib.row(b.placeId).kind !== "furniture" || lib.row(b.roomId).kind !== "room") throw "Only furniture stands in a room's scan.";
+        if (!models.has(key(b.roomId, b.kind))) throw "That scan doesn't exist any more.";
+        if (![b.width, b.depth, b.height].every((v) => v > 0 && v < 100)) throw "That piece's size doesn't look right.";
+      }
+      for (const b of list) boxes.set(key(b.placeId, b.kind), { ...b, angle: round(b.angle) });
+    },
+
+    async turnPiece(placeId, turn) {
+      if (lib.row(placeId).kind !== "furniture") throw "Only furniture turns where it stands.";
+      if (turn == null) turns.delete(placeId);
+      else turns.set(placeId, round(turn));
     },
 
     async itemModel(itemId) {
@@ -162,7 +193,14 @@ export function modelsIn(lib: Library) {
 
   /** Places that were deleted lose their models. */
   const forgetModels = (places: Iterable<string>) => {
-    for (const place of places) for (const kind of ["mesh", "splat"] as const) models.delete(key(place, kind));
+    for (const place of places) {
+      for (const kind of ["mesh", "splat"] as const) {
+        models.delete(key(place, kind));
+        boxes.delete(key(place, kind));
+        dropBoxes(place, kind);
+      }
+      turns.delete(place);
+    }
   };
 
   return { previewModels, modelFiles, forgetModels };

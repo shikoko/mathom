@@ -19,6 +19,7 @@ mod models;
 mod overview;
 mod papers;
 pub mod picture;
+mod pieces;
 mod places;
 mod plan;
 mod renewals;
@@ -42,6 +43,7 @@ pub use papers::{
     Lit, Paper, PaperFact, PaperFile, PaperFound, PaperHit, PaperInput, PaperKind, PaperRead,
     PaperReading, PaperReadout, PaperSource,
 };
+pub use pieces::{PieceBox, PiecePoses, PieceTurn};
 pub use renewals::{
     DueReminder, Every, EveryUnit, ReminderSettings, Renewal, RenewalFile, RenewalInput,
     RenewalKind, RenewalVerb,

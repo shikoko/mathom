@@ -37,6 +37,8 @@ import type {
   PaperInput,
   PaperReadout,
   Place,
+  PieceBox,
+  PiecePoses,
   PlaceChanges,
   PlaceEdit,
   PlaceModel,
@@ -110,6 +112,12 @@ export interface Api {
   /** Puts a room's model of a kind (its shape or its look) on the plan: its middle at `at`, turned `turn`. */
   placeModel(placeId: string, kind: ModelKind, at: Point, turn: number): Promise<PlaceModel>;
   removeModel(placeId: string, kind: ModelKind): Promise<void>;
+  /** Where rooms' scans have their pieces, and how pieces turned by hand face. */
+  piecePoses(): Promise<PiecePoses>;
+  /** Keeps where rooms' scans have pieces, each in place of the box it had in the same scan. */
+  keepPieceBoxes(boxes: PieceBox[]): Promise<void>;
+  /** Turns a piece where it stands: the way its width runs on the plan. Null faces it as its room's scan has it. */
+  turnPiece(placeId: string, turn: number | null): Promise<void>;
   /** An item's own 3D model, if it has one. */
   itemModel(itemId: string): Promise<ItemModel | null>;
   /** Keeps a staged model as an item's, with the light copy its page shows; one it had goes. */

@@ -48,6 +48,7 @@ fn export(cfg: &Config) -> Result<(), ExportError> {
     ItemModel::export_all(cfg)?;
     StagedModel::export_all(cfg)?;
     ModelFacts::export_all(cfg)?;
+    PiecePoses::export_all(cfg)?;
     // The vault.
     vault::VaultStatus::export_all(cfg)?;
     // Backup.
