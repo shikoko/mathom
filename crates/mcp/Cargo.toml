@@ -1,6 +1,6 @@
 [package]
 name = "mathom-mcp"
-description = "The MCP server AI apps start to look things up in a Mathom library. It only reads."
+description = "The MCP server AI apps start to look things up in a Mathom library, and change it once the user lets them."
 version.workspace = true
 license.workspace = true
 edition.workspace = true
