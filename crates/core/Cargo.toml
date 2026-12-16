@@ -10,6 +10,8 @@ publish = false
 # The vault: Argon2id turns a passphrase into a key, XChaCha20-Poly1305
 # seals each record and file.
 argon2 = "0.6"
+# Backups name each sealed file by a keyed hash of its contents.
+blake2 = "0.11"
 chacha20poly1305 = "0.11"
 chrono.workspace = true
 getrandom = "0.4"

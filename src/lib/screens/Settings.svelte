@@ -3,9 +3,10 @@
   // version this is), listed down the side with how each one is set.
   import { onMount } from "svelte";
   import { fly } from "svelte/transition";
-  import { api } from "../api";
   import { app } from "../app.svelte";
   import AssistantPage from "../assistant/AssistantPage.svelte";
+  import BackupPage from "../backup/BackupPage.svelte";
+  import { backup } from "../backup/state.svelte";
   import { assistant } from "../assistant/assistant.svelte";
   import Corners from "../components/Corners.svelte";
   import Icon from "../components/Icon.svelte";
@@ -14,10 +15,11 @@
   import { go, paths, router } from "../router.svelte";
   import RemindersPage from "../renewals/RemindersPage.svelte";
   import { renewals } from "../renewals/state.svelte";
+  import AboutPage from "../settings/AboutPage.svelte";
   import UpdatesPage from "../settings/UpdatesPage.svelte";
   import { THEMES, theme, themeName } from "../theme.svelte";
   import { customThemes, describe, exportTheme, importTheme } from "../theming/custom.svelte";
-  import { isBeta, updates } from "../updates.svelte";
+  import { updates } from "../updates.svelte";
   import VaultPage from "../vault/VaultPage.svelte";
   import { vault } from "../vault/state.svelte";
 
@@ -52,6 +54,13 @@
       light: vault.open ? "on" : null,
     },
     {
+      id: "backup",
+      name: "Backup",
+      note: "An encrypted copy of your library, kept somewhere else",
+      status: backup.summary.text,
+      light: backup.summary.light,
+    },
+    {
       id: "reminders",
       name: "Reminders",
       note: "When renewals remind you, and how",
@@ -77,7 +86,6 @@
   /** An address that names no page opens the first one. */
   const here = $derived(pages.find((p) => p.id === page) ?? pages[0]);
 
-  const SOURCE = "https://github.com/shikoko/mathom";
   /** Opening Settings looks again when the last check is older than this. */
   const STALE = 10 * 60 * 1000;
 
@@ -259,21 +267,10 @@
         <RemindersPage />
       {:else if here.id === "updates"}
         <UpdatesPage />
+      {:else if here.id === "backup"}
+        <BackupPage />
       {:else}
-        <section aria-labelledby="version">
-          <h3 id="version" class="label">Version</h3>
-          <div class="card about">
-            <p class="version">
-              <span class="mono">{updates.version ? `Version ${updates.version}` : app.preview ? "Preview" : "Version unknown"}</span>
-              {#if isBeta(updates.version)}<span class="beta mono">BETA</span>{/if}
-            </p>
-            <p class="muted">Free and open source, under the MIT licence. Copyright © 2026 Bogdan Roatis.</p>
-            <div class="links">
-              <button class="btn" onclick={() => api.openLink(SOURCE).catch(app.fail)}>Source code</button>
-              <button class="btn" onclick={() => api.openLink(`${SOURCE}/releases`).catch(app.fail)}>Release notes</button>
-            </div>
-          </div>
-        </section>
+        <AboutPage />
       {/if}
     </div>
   {/key}
@@ -619,44 +616,5 @@
     width: 6px;
     height: 6px;
     background: var(--accent);
-  }
-
-  .about {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    padding: 16px;
-    font-size: 13px;
-  }
-
-  .version {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    font-size: 14px;
-    color: var(--text-strong);
-  }
-
-  .beta {
-    padding: 2px 6px;
-    border-radius: var(--radius-s);
-    background: var(--accent-floor);
-    color: var(--accent);
-    font-size: 11px;
-    letter-spacing: var(--caps);
-  }
-
-  .links {
-    display: flex;
-    gap: 8px;
-    margin-top: 6px;
-  }
-
-  .links .btn {
-    background: var(--surface-3);
-  }
-
-  .links .btn:hover {
-    background: var(--surface-4);
   }
 </style>

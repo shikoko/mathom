@@ -1,5 +1,5 @@
-//! API keys for the assistant's providers. They're kept in the system's own
-//! store for secrets (the Keychain on macOS, Credential Manager on Windows,
+//! Secrets: API keys for the assistant's providers, and the backup key.
+//! They're kept in the system's own store for secrets (the Keychain on macOS, Credential Manager on Windows,
 //! the Secret Service on Linux), never in the library. A computer without
 //! one, like a Linux desktop with no keyring running, keeps them in a file in
 //! the data folder that only the person can read. Settings says which, in
@@ -12,8 +12,10 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use super::Provider;
 use crate::platform::KEY_STORE;
+
+/// The backup key's name, beside the providers'.
+pub const BACKUP: &str = "backup";
 
 /// Where a release keeps its keys. The uninstall window deletes them from there too, when it
 /// deletes the library (src-tauri/setup).
@@ -52,35 +54,35 @@ pub fn would_keep() -> Kept {
 const PROBE: &str = "probe";
 
 /// Puts a key in the system's store, or in the file when there's none.
-pub fn save(dir: &Path, provider: Provider, key: &str) -> Result<Kept, String> {
-    match entry(provider.id()).and_then(|e| e.set_password(key)) {
+pub fn save(dir: &Path, name: &str, key: &str) -> Result<Kept, String> {
+    match entry(name).and_then(|e| e.set_password(key)) {
         Ok(()) => {
             // An older copy in the file would win nothing, so take it out.
-            let _ = write_file(dir, provider, None);
+            let _ = write_file(dir, name, None);
             Ok(Kept::System)
         }
         Err(keyring::Error::NoStorageAccess(_) | keyring::Error::PlatformFailure(_)) => {
-            write_file(dir, provider, Some(key)).map(|()| Kept::File)
+            write_file(dir, name, Some(key)).map(|()| Kept::File)
         }
         Err(e) => Err(format!("Couldn't save the key in {KEY_STORE}: {e}")),
     }
 }
 
 /// The saved key, from wherever it was kept.
-pub fn load(dir: &Path, provider: Provider, kept: Kept) -> Result<String, String> {
+pub fn load(dir: &Path, name: &str, kept: Kept) -> Result<String, String> {
     match kept {
-        Kept::System => entry(provider.id())
+        Kept::System => entry(name)
             .and_then(|e| e.get_password())
             .map_err(|e| format!("Couldn't read the key from {KEY_STORE}: {e}")),
         Kept::File => read_file(dir)?
-            .remove(provider.id())
+            .remove(name)
             .ok_or_else(|| "The saved key is missing. Add it again in Settings.".to_string()),
     }
 }
 
 /// Takes a key out of the system's store and the file.
-pub fn forget(dir: &Path, provider: Provider) -> Result<(), String> {
-    match entry(provider.id()).and_then(|e| e.delete_credential()) {
+pub fn forget(dir: &Path, name: &str) -> Result<(), String> {
+    match entry(name).and_then(|e| e.delete_credential()) {
         Ok(()) | Err(keyring::Error::NoEntry) => {}
         // No store at all: the key can only be in the file.
         Err(keyring::Error::NoStorageAccess(_) | keyring::Error::PlatformFailure(_)) => {}
@@ -88,7 +90,7 @@ pub fn forget(dir: &Path, provider: Provider) -> Result<(), String> {
             return Err(format!("Couldn't remove the key from {KEY_STORE}: {e}"));
         }
     }
-    write_file(dir, provider, None)
+    write_file(dir, name, None)
 }
 
 /// "sk-ant-api03-…7Fq2": enough to tell keys apart, not enough to use one.
@@ -120,11 +122,11 @@ fn read_file(dir: &Path) -> Result<BTreeMap<String, String>, String> {
     }
 }
 
-fn write_file(dir: &Path, provider: Provider, key: Option<&str>) -> Result<(), String> {
+fn write_file(dir: &Path, name: &str, key: Option<&str>) -> Result<(), String> {
     let mut keys = read_file(dir)?;
     let changed = match key {
-        Some(key) => keys.insert(provider.id().into(), key.into()).as_deref() != Some(key),
-        None => keys.remove(provider.id()).is_some(),
+        Some(key) => keys.insert(name.into(), key.into()).as_deref() != Some(key),
+        None => keys.remove(name).is_some(),
     };
     if !changed {
         return Ok(());
@@ -168,12 +170,14 @@ fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::assistant::Provider;
 
     /// Deleting the library from the uninstall window (src-tauri/setup) deletes the keys
-    /// saved for each provider, and the vault's Windows Hello key, by these names.
+    /// saved for each provider and the backup's, and the vault's Windows Hello key, by these
+    /// names.
     #[test]
     fn the_uninstall_window_deletes_every_saved_key() {
-        let setup = include_str!("../../setup/src/main.rs");
+        let setup = include_str!("../setup/src/main.rs");
         let names = setup
             .lines()
             .find(|line| line.contains("const KEY_NAMES"))
@@ -195,8 +199,12 @@ mod tests {
                 provider.id()
             );
         }
+        assert!(
+            names.contains(&format!("\"{BACKUP}\"")),
+            "the setup doesn't delete the backup key"
+        );
         assert!(setup.contains(&format!("const APP_ID: &str = \"{}\";", SERVICE_RELEASE)));
-        let hello = include_str!("../vault/hello.rs");
+        let hello = include_str!("vault/hello.rs");
         assert!(hello.contains("const CREDENTIAL: &str = \"MATHOM vault\";"));
         assert!(setup.contains("const HELLO_KEY: &str = \"MATHOM vault\";"));
     }
@@ -212,19 +220,19 @@ mod tests {
     #[test]
     fn the_file_keeps_keys_by_provider_and_goes_when_empty() {
         let dir = tempfile::tempdir().unwrap();
-        write_file(dir.path(), Provider::Anthropic, Some("sk-one")).unwrap();
-        write_file(dir.path(), Provider::Openai, Some("sk-two")).unwrap();
+        write_file(dir.path(), Provider::Anthropic.id(), Some("sk-one")).unwrap();
+        write_file(dir.path(), Provider::Openai.id(), Some("sk-two")).unwrap();
         assert_eq!(
-            load(dir.path(), Provider::Anthropic, Kept::File).unwrap(),
+            load(dir.path(), Provider::Anthropic.id(), Kept::File).unwrap(),
             "sk-one"
         );
         assert_eq!(
-            load(dir.path(), Provider::Openai, Kept::File).unwrap(),
+            load(dir.path(), Provider::Openai.id(), Kept::File).unwrap(),
             "sk-two"
         );
-        write_file(dir.path(), Provider::Anthropic, None).unwrap();
-        assert!(load(dir.path(), Provider::Anthropic, Kept::File).is_err());
-        write_file(dir.path(), Provider::Openai, None).unwrap();
+        write_file(dir.path(), Provider::Anthropic.id(), None).unwrap();
+        assert!(load(dir.path(), Provider::Anthropic.id(), Kept::File).is_err());
+        write_file(dir.path(), Provider::Openai.id(), None).unwrap();
         assert!(!file(dir.path()).exists());
     }
 
@@ -233,7 +241,7 @@ mod tests {
     fn the_file_is_only_for_its_owner() {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
-        write_file(dir.path(), Provider::Gemini, Some("AIza-key")).unwrap();
+        write_file(dir.path(), Provider::Gemini.id(), Some("AIza-key")).unwrap();
         let mode = fs::metadata(file(dir.path())).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
     }

@@ -25,7 +25,13 @@
     | "turn"
     | "upright"
     | "bell"
-    | "papers";
+    | "papers"
+    | "cloud"
+    | "folder"
+    | "computer"
+    | "sync"
+    | "history"
+    | "key";
 </script>
 
 <script lang="ts">
@@ -106,6 +112,20 @@
     />
   {:else if name === "turn"}
     <path d="M20 12a8 8 0 1 1-2.3-5.6" /><path d="M20 4v4h-4" />
+  {:else if name === "cloud"}
+    <path d="M7 18h10.5a4 4 0 0 0 .6-8A6 6 0 0 0 6.3 9.6 4.3 4.3 0 0 0 7 18z" />
+  {:else if name === "folder"}
+    <path d="M3 6.5V19h18V8.5h-9L10 5.5H3z" />
+  {:else if name === "computer"}
+    <rect x="3" y="4" width="18" height="12" rx="1.5" /><path d="M8 20h8M12 16v4" />
+  {:else if name === "sync"}
+    <path d="M4 11a8 8 0 0 1 14-4.5L20 8" /><path d="M20 4v4h-4" /><path d="M20 13a8 8 0 0 1-14 4.5L4 16" /><path
+      d="M4 20v-4h4"
+    />
+  {:else if name === "history"}
+    <path d="M4 12a8 8 0 1 0 2.3-5.6L4 8.5" /><path d="M4 4v4.5h4.5" /><path d="M12 8v4l3 2" />
+  {:else if name === "key"}
+    <circle cx="8" cy="15" r="4" /><path d="M11 12l8-8M16 7l2.5 2.5M14 9l2 2" />
   {:else if name === "upright"}
     <path d="M12 20V5M7 10l5-5 5 5" /><path d="M5 20h14" />
   {/if}

@@ -7,6 +7,8 @@
   import { app } from "./lib/app.svelte";
   import DropOverlay from "./lib/assistant/DropOverlay.svelte";
   import { inbox } from "./lib/assistant/inbox.svelte";
+  import Restore from "./lib/backup/Restore.svelte";
+  import { backup } from "./lib/backup/state.svelte";
   import Dock from "./lib/components/Dock.svelte";
   import Toasts from "./lib/components/Toasts.svelte";
   import DeleteAsk from "./lib/components/DeleteAsk.svelte";
@@ -34,12 +36,14 @@
 
   // Look for new versions a little after starting, and now and then after
   // that; keep the inbox up to date and listen for photos dropped to scan;
-  // keep the renewals the Dock counts up to date, and what AI apps changed.
+  // keep the renewals the Dock counts up to date, and what AI apps changed;
+  // say if a backup copy was just put back.
   onMount(() => {
     void updates.start();
     inbox.start();
     vault.start();
     renewals.start();
+    void backup.start();
     // An AI app changed something: what's on screen loads again.
     const stop = api.onLibraryChanged(() => app.changed());
     const stopActivity = activity.start();
@@ -140,6 +144,7 @@
   <Dock />
 </div>
 
+{#if backup.restoreOpen}<Restore />{/if}
 <DropOverlay />
 <Toasts />
 <ChangeToasts />

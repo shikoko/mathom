@@ -1,9 +1,11 @@
 mod ai_apps;
 mod assistant;
+mod backup;
 #[cfg(test)]
 mod bindings;
 mod commands;
 mod frame;
+mod keys;
 mod look;
 mod papers;
 mod platform;
@@ -45,6 +47,8 @@ pub fn run() {
         .setup(|app| {
             let data_dir =
                 ai_apps::data_dir().ok_or("Couldn't find this computer's data folder.")?;
+            // A backup copy put back is swapped in before the library opens.
+            let restored = backup::finish_at_start(&data_dir)?;
             let mut store = Store::open(&data_dir)?;
             if sample_data() {
                 store.seed_sample(commands::today())?;
@@ -64,6 +68,7 @@ pub fn run() {
                 .allow_directory(store.models_dir(), true)?;
             app.manage(AppState(Mutex::new(store)));
             app.manage(assistant::Assistant::new(&data_dir));
+            app.manage(backup::BackupState::new(&data_dir, restored));
             let look = look::LookFile::new(&data_dir);
             // Started for sign-in, it waits in the tray, if it keeps running.
             frame::open_main(app, look.saved(), !(keep_running && tray::started_hidden()))?;
@@ -74,6 +79,7 @@ pub fn run() {
             vault::watch(app.handle().clone());
             renewals::watch(app.handle().clone());
             ai_apps::watch(app.handle().clone());
+            backup::watch(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -133,6 +139,22 @@ pub fn run() {
             renewals::save_calendar,
             tray::start_at_sign_in,
             tray::set_start_at_sign_in,
+            backup::backup_status,
+            backup::backup_places,
+            backup::set_up_backup,
+            backup::start_backup,
+            backup::set_backup,
+            backup::set_backup_passphrase,
+            backup::back_up_here_instead,
+            backup::turn_off_backup,
+            backup::forget_restored,
+            backup::run::back_up_now,
+            backup::run::stop_backup,
+            backup::run::backup_copies,
+            backup::run::put_back_copy,
+            backup::restore::find_backups,
+            backup::restore::open_backup,
+            backup::restore::restore_backup,
             ai_apps::ai_apps,
             ai_apps::set_ai_apps,
             ai_apps::set_ai_changes,

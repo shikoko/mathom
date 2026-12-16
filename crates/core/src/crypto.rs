@@ -1,9 +1,9 @@
-//! The few cryptographic steps the vault needs, kept in one place.
+//! The few cryptographic steps the vault and backups need, kept in one place.
 //!
-//! - The vault has one random 256-bit key. Records and files are sealed with
-//!   it using XChaCha20-Poly1305, with a fresh random nonce each time and the
-//!   record's or file's id as associated data, so sealed data can't be
-//!   swapped between rows.
+//! - Each has one random 256-bit key. Records, files and copies are sealed
+//!   with it using XChaCha20-Poly1305, with a fresh random nonce each time and
+//!   what's sealed's own name as associated data, so sealed data can't be
+//!   swapped between rows or files.
 //! - That key is stored wrapped (sealed the same way) by a key made from each
 //!   way of unlocking: Argon2id over what's typed in, or a device secret.
 
@@ -30,6 +30,11 @@ impl Secret {
         Secret(Zeroizing::new(bytes))
     }
 
+    /// The key's bytes, to keep it somewhere safe like the system's key store.
+    pub fn bytes(&self) -> &[u8; KEY_LEN] {
+        &self.0
+    }
+
     fn cipher(&self) -> XChaCha20Poly1305 {
         XChaCha20Poly1305::new(&(*self.0).into())
     }
@@ -48,7 +53,7 @@ pub(crate) fn seal(key: &Secret, plain: &[u8], aad: &[u8]) -> Result<Vec<u8>> {
     let sealed = key
         .cipher()
         .encrypt(&nonce.into(), Payload { msg: plain, aad })
-        .map_err(|_| Error::invalid("Couldn't encrypt for the vault."))?;
+        .map_err(|_| Error::invalid("Couldn't encrypt it."))?;
     let mut out = Vec::with_capacity(NONCE_LEN + sealed.len());
     out.extend_from_slice(&nonce);
     out.extend_from_slice(&sealed);
@@ -125,28 +130,34 @@ pub(crate) fn new_salt() -> Result<[u8; SALT_LEN]> {
 /// Turns something typed in (or a recovery key's bytes) into a key.
 pub(crate) fn derive(input: &[u8], salt: &[u8], cost: Cost) -> Result<Secret> {
     let params = Params::new(cost.memory, cost.passes, cost.lanes, Some(KEY_LEN))
-        .map_err(|e| Error::invalid(format!("The vault's key settings are broken: {e}")))?;
+        .map_err(|e| Error::invalid(format!("The key settings are broken: {e}")))?;
     let argon = Argon2::new(Algorithm::Argon2id, Version::V0x13, params);
     let mut out = Zeroizing::new([0u8; KEY_LEN]);
     argon
         .hash_password_into(input, salt, out.as_mut())
-        .map_err(|e| Error::invalid(format!("Couldn't make the vault's key: {e}")))?;
+        .map_err(|e| Error::invalid(format!("Couldn't make the key: {e}")))?;
     Ok(Secret(out))
 }
 
 /// Seals the vault's key with a key made from one way of unlocking.
 pub(crate) fn wrap(kek: &Secret, key: &Secret, slot: &str) -> Result<Vec<u8>> {
-    seal(kek, key.0.as_ref(), wrap_aad(slot).as_bytes())
+    wrap_as(kek, key, &format!("mathom vault key/{slot}"))
 }
 
 pub(crate) fn unwrap(kek: &Secret, wrapped: &[u8], slot: &str) -> Option<Secret> {
-    let plain = open(kek, wrapped, wrap_aad(slot).as_bytes())?;
-    let bytes: [u8; KEY_LEN] = plain.as_slice().try_into().ok()?;
-    Some(Secret::from_bytes(bytes))
+    unwrap_as(kek, wrapped, &format!("mathom vault key/{slot}"))
 }
 
-fn wrap_aad(slot: &str) -> String {
-    format!("mathom vault key/{slot}")
+/// Seals a key with another, under a label that says what it's for, so a
+/// key wrapped for one purpose can't be passed off as another's.
+pub(crate) fn wrap_as(kek: &Secret, key: &Secret, label: &str) -> Result<Vec<u8>> {
+    seal(kek, key.0.as_ref(), label.as_bytes())
+}
+
+pub(crate) fn unwrap_as(kek: &Secret, wrapped: &[u8], label: &str) -> Option<Secret> {
+    let plain = open(kek, wrapped, label.as_bytes())?;
+    let bytes: [u8; KEY_LEN] = plain.as_slice().try_into().ok()?;
+    Some(Secret::from_bytes(bytes))
 }
 
 /// Recovery keys: 160 random bits written as 32 characters of Crockford's

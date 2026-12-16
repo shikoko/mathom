@@ -1,0 +1,77 @@
+/* Shared by setting up backup and restoring from one: the numbered steps
+   along the top, the buttons at the foot, and the plain notes. */
+
+.backup-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  gap: 22px;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.backup-steps li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.backup-steps .n {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 20px;
+  border-radius: var(--radius-s);
+  background: var(--surface-2);
+}
+
+.backup-steps .now {
+  color: var(--text-strong);
+}
+
+.backup-steps .now .n {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.backup-steps .done .n {
+  color: var(--ok);
+}
+
+.backup-nav {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+}
+
+.backup-plain {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.backup-plain svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.backup-input {
+  padding: 10px 12px;
+  border: none;
+  border-radius: var(--radius);
+  background: var(--surface-3);
+  color: var(--text);
+  font-size: 14px;
+}
+
+.backup-error {
+  font-size: 13px;
+  color: var(--danger);
+}

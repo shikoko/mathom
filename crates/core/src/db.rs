@@ -40,6 +40,11 @@ pub fn version(conn: &Connection) -> Result<usize> {
     Ok(usize::try_from(applied).unwrap_or(0))
 }
 
+/// The version a library this build makes is at.
+pub fn latest() -> usize {
+    MIGRATIONS.len()
+}
+
 /// Whether a library at `version` is one made by an older MATHOM, which
 /// opening will update.
 pub fn is_older(version: usize) -> bool {

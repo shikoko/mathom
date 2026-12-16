@@ -8,7 +8,14 @@ import type {
   AssistantSettings,
   AssistantTest,
   AttachmentKind,
+  BackupEvery,
+  BackupPlace,
+  BackupProgress,
+  BackupSetUp,
+  BackupStatus,
   BatchUndone,
+  Copy,
+  FoundBackup,
   DownloadProgress,
   HomeStats,
   Item,
@@ -282,4 +289,35 @@ export interface Api {
   setStartAtSignIn(on: boolean): Promise<boolean>;
   /** Calls back when Renewals is picked in the tray icon's menu. Returns a function that stops it. */
   onOpenRenewals(callback: () => void): () => void;
+
+  backupStatus(): Promise<BackupStatus>;
+  /** Cloud drives' folders and disks found on this computer. */
+  backupPlaces(): Promise<BackupPlace[]>;
+  /** Asks for a folder; its path, or null when cancelled. */
+  pickFolder(title: string): Promise<string | null>;
+  /** Makes the backup in a folder, locked with a passphrase. Copies start with `startBackup`. */
+  setUpBackup(folder: string, passphrase: string): Promise<BackupSetUp>;
+  startBackup(every: BackupEvery, models: boolean): Promise<BackupStatus>;
+  setBackup(changes: { every?: BackupEvery; models?: boolean }): Promise<BackupStatus>;
+  setBackupPassphrase(passphrase: string): Promise<void>;
+  /** This computer backs the library up instead of the other one. */
+  backUpHereInstead(): Promise<BackupStatus>;
+  /** Stops backing up from this computer. The copies stay. */
+  turnOffBackup(): Promise<BackupStatus>;
+  forgetRestored(): Promise<void>;
+  /** Makes a copy now; null when nothing had changed. */
+  backUpNow(): Promise<Copy | null>;
+  stopBackup(): Promise<void>;
+  backupCopies(): Promise<Copy[]>;
+  /** Puts the library back as a copy held it. MATHOM restarts. */
+  putBackCopy(id: string): Promise<void>;
+  /** The backups in a folder, as they show before they're unlocked. */
+  findBackups(folder: string): Promise<FoundBackup[]>;
+  openBackup(dir: string, how: { passphrase: string } | { recoveryKey: string }): Promise<Copy[]>;
+  /** Brings a copy of the opened backup back on this computer. MATHOM restarts. */
+  restoreBackup(id: string): Promise<void>;
+  /** Calls back with the status as a backup goes on. Returns a function that stops it. */
+  onBackupChanged(callback: (status: BackupStatus) => void): () => void;
+  /** Calls back as a copy comes back. Returns a function that stops it. */
+  onRestoring(callback: (progress: BackupProgress) => void): () => void;
 }
