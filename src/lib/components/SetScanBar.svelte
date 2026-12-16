@@ -1,5 +1,5 @@
-<!-- At the foot of a room's set: for a room with a shape scan and a look, which one shows;
-     with its look showing, Look around (in and back out). -->
+<!-- At the foot of a room's set, in the house's corner (HouseCorner): for a room with a shape scan
+     and a look, which one shows; with its look showing, Look around (in and back out). -->
 <script lang="ts">
   import type { HouseStage } from "../house3d/stage";
   import type { ScanShows } from "../models/panel";
@@ -37,10 +37,6 @@
 
 <style>
   .scan-bar {
-    position: absolute;
-    right: 12px;
-    bottom: 12px;
-    z-index: 2;
     display: flex;
     align-items: center;
     gap: 8px;

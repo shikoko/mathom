@@ -5,6 +5,7 @@
     | "list"
     | "search"
     | "plus"
+    | "minus"
     | "back"
     | "more"
     | "close"
@@ -53,6 +54,8 @@
     <circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" />
   {:else if name === "plus"}
     <path d="M12 5v14M5 12h14" />
+  {:else if name === "minus"}
+    <path d="M5 12h14" />
   {:else if name === "back"}
     <path d="M15 6l-6 6 6 6" />
   {:else if name === "chevron"}

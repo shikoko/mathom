@@ -1,8 +1,10 @@
 <!-- Home's house in 3D. From afar it's the plan, flat, with the rooms' names out on the rails
      like the SVG house; tap a room and it opens up as a set, seen from the front with the wall
-     on your side gone (house3d/stage.ts). A room with a splat scan shows as scanned, and Look
-     around steps inside it: drag to look, tap a name to turn to it; one with a shape scan too
-     can show that instead. three.js is loaded with it, only when Home shows the house. -->
+     on your side gone (house3d/stage.ts), to come closer to with the wheel, a pinch or + and -,
+     and slide along once close with the right button or Shift (house3d/hands.ts). A room with a
+     splat scan shows as scanned, and Look around steps inside it: drag to look, tap a name to
+     turn to it; one with a shape scan too can show that instead. three.js is loaded with it,
+     only when Home shows the house. -->
 <script lang="ts">
   import { onMount, untrack } from "svelte";
   import { cubicInOut } from "svelte/easing";
@@ -12,9 +14,11 @@
   import "./callouts.css";
   import type { Anchor3D, HouseStage, Level3D, Overlay3D, Preview3D, RoomPreview3D, Theme } from "../house3d/stage";
   import type { ModelTarget, ScanShows } from "../models/panel";
+  import { Hands } from "../house3d/hands";
+  import { wheelFactor, ZOOM } from "../house3d/zoom";
+  import HouseCorner from "./HouseCorner.svelte";
   import HouseDropTag from "./HouseDropTag.svelte";
-  import Icon from "./Icon.svelte";
-  import SetScanBar from "./SetScanBar.svelte";
+  import ModelChip from "./ModelChip.svelte";
   import { TILT_RANGE } from "../plan";
   import { theme } from "../theme.svelte";
   import { customThemes } from "../theming/custom.svelte";
@@ -56,8 +60,8 @@
     onmodelfail?: (id: string) => void;
     /** Which of a room's shape and look scans shows, and the rooms that show their shape. */
     scans?: ScanShows;
-    /** The camera's inside the room on show's scan (bound: the stage says). */
-    inside?: boolean;
+    /** The room on show fills the house: the camera's inside its scan, or has come close (bound). */
+    covered?: boolean;
   }
 
   let {
@@ -81,7 +85,7 @@
     ondragpanel,
     onmodelfail,
     scans,
-    inside = $bindable(false),
+    covered = $bindable(false),
   }: Props = $props();
 
   /** Narrower than this, the names stay off the stage. */
@@ -96,10 +100,13 @@
   let stage = $state.raw<HouseStage | null>(null);
   let anchors = $state.raw<Map<string, Anchor3D>>(new Map());
   let settled = $state(true);
-  /** The house is being turned by hand. */
+  /** The house is being turned by hand, or a set zoomed. */
   let turning = $state(false);
   /** The room on show has a splat scan. */
   let scan = $state(false);
+  /** The camera's inside the room on show's scan, and how close it has come to the set: 1 as framed. */
+  let inside = $state(false);
+  let zoom = $state(1);
   let hot = $state<string | null>(null);
   let hotPart = $state<string | null>(null);
   /** The piece under the pointer in the set. */
@@ -156,7 +163,7 @@
     return () => clearTimeout(timer);
   });
 
-  /** The names are out: the house is at rest, or being turned by hand (they stay and their lines follow). */
+  /** The names are out: the house is at rest, or being turned by hand or zoomed (they stay and their lines follow). */
   const visible = $derived(steady && (settled || turning));
 
   // The columns are laid out where the camera comes to rest, and held while
@@ -169,7 +176,10 @@
       const a = anchors.get(c.key);
       return a?.seen ? [{ id: c.key, x: a.x, y: a.y }] : [];
     });
-    spots = layoutRails(seen, { w: open, h: height }, open / 2, railWidth, !!focus);
+    // In a set, the names keep clear of the buttons in the corner.
+    const foot = focus ? 36 : 0;
+    const kept = seen.map((a) => ({ ...a, y: Math.min(a.y, height - foot) }));
+    spots = layoutRails(kept, { w: open, h: height - foot }, open / 2, railWidth, !!focus);
   });
 
   // A name that moves to another row while it's out glides there; names
@@ -219,6 +229,8 @@
           turning = frame.turning;
           scan = frame.scan;
           inside = frame.inside;
+          zoom = frame.zoom;
+          covered = inside || zoom > 1;
         };
         made.onmodelfail = (id) => onmodelfail?.(id);
         canvas.addEventListener("webglcontextlost", onfail);
@@ -268,20 +280,37 @@
     return () => cancelAnimationFrame(frame);
   });
 
-  const at = (e: PointerEvent) => {
+  const at = (e: MouseEvent) => {
     const r = canvas!.getBoundingClientRect();
     return [e.clientX - r.left, e.clientY - r.top] as const;
   };
 
+  const hands = new Hands();
   function down(e: PointerEvent) {
-    if (e.button !== 0 || !stage) return;
-    pressed = true;
-    turned = false;
-    stage.down(...at(e));
+    if (!stage) return;
+    // Shift slides only once close; as framed, it turns as ever.
+    const grip = hands.down(e.pointerId, ...at(e), e.button, e.shiftKey && zoom > 1, !!focus && !inside);
+    if (grip === "turn") {
+      pressed = true;
+      turned = false;
+      stage.down(...at(e));
+    } else if (grip) {
+      // A slide or a pinch: no turn, and no tap when it's let go.
+      if (pressed) stage.up();
+      pressed = false;
+      turned = true;
+      canvas!.setPointerCapture(e.pointerId);
+    }
   }
 
   function move(e: PointerEvent) {
     if (!stage) return;
+    const slid = hands.move(e.pointerId, ...at(e));
+    if (slid) {
+      stage.slideBy(slid.dx, slid.dy);
+      if (slid.zoom !== 1) stage.zoomBy(slid.zoom, slid.x, slid.y, true);
+      return;
+    }
     if (pressed) {
       // Let go outside the house before it started turning.
       if (e.buttons === 0) return up(e);
@@ -297,6 +326,7 @@
   }
 
   function up(e: PointerEvent) {
+    hands.up(e.pointerId);
     if (!stage || !pressed) return;
     pressed = false;
     if (stage.up()) {
@@ -309,14 +339,37 @@
     const id = stage.pick(...at(e));
     if (id && id === focus) return onselect?.(null);
     if (id) onpick(id);
-    // Inside a scan, all round is the room.
-    else if (focus && !inside) onclear();
+    // Inside a scan, all round is the room; up close, a tap off it goes back to the whole room first.
+    else if (focus && !inside) zoom === 1 ? onclear() : stage.zoomReset();
   }
 
+  // The wheel, or a pinch on a trackpad, comes closer to the set towards the pointer.
+  $effect(() => {
+    const c = canvas;
+    const wheel = (e: WheelEvent) => {
+      if (!focus || inside || !stage) return;
+      e.preventDefault();
+      stage.zoomBy(wheelFactor(e, height), ...at(e));
+    };
+    c?.addEventListener("wheel", wheel, { passive: false });
+    return () => c?.removeEventListener("wheel", wheel);
+  });
+
   const label = "Your home. Tap a room to look inside; drag to turn it.";
-  /** Escape steps out of a scan first. */
-  function stepOut(e: KeyboardEvent) {
-    if (e.key === "Escape" && inside) (e.stopPropagation(), stage?.setInside(false));
+  /**
+   * Escape steps out of a scan first, then (with no piece picked or panel
+   * open) back to the whole room; + and - come closer and go further, 0 back.
+   */
+  function keys(e: KeyboardEvent) {
+    if (e.key === "Escape" && inside) return (e.stopPropagation(), stage?.setInside(false));
+    if (!focus || inside || e.ctrlKey || e.metaKey || e.altKey) return;
+    if ((e.target as HTMLElement).closest("input, textarea, select, [contenteditable], dialog, [role='dialog']")) return;
+    const by = { "+": ZOOM.step, "=": ZOOM.step, "-": 1 / ZOOM.step, _: 1 / ZOOM.step }[e.key];
+    const back = zoom !== 1 && (e.key === "0" || (e.key === "Escape" && !selected && !aside));
+    if (by) stage?.zoomBy(by);
+    else if (back) (e.stopPropagation(), stage?.zoomReset());
+    else return;
+    e.preventDefault();
   }
 
   /** Inside a scan, a name tapped turns the eye to it (and picks a piece) instead of going on. */
@@ -360,17 +413,22 @@
   </span>
 {/snippet}
 
-<svelte:window onkeydowncapture={stepOut} />
+<svelte:window onkeydowncapture={keys} />
 
-<div class="house3d" bind:this={host} bind:clientWidth={width} bind:clientHeight={height}>
+<div class="house3d" class:close={zoom > 1} bind:this={host} bind:clientWidth={width} bind:clientHeight={height}>
   <canvas
     bind:this={canvas}
     class:pointing={!!hot || !!overPiece}
-    aria-label={inside ? "Inside the room, as scanned. Drag to look around." : focus ? "The room as a set. Drag to see it from another side." : label}
+    aria-label={inside
+      ? "Inside the room, as scanned. Drag to look around."
+      : focus
+        ? "The room as a set. Drag to see it from another side; scroll or pinch to zoom."
+        : label}
     onpointerdown={down}
     onpointermove={move}
     onpointerup={up}
-    onpointercancel={() => {
+    onpointercancel={(e) => {
+      hands.up(e.pointerId);
       pressed = false;
       stage?.up();
     }}
@@ -380,6 +438,7 @@
     ondblclick={() => {
       if (!focus && !turned) app.resetOrbit();
     }}
+    oncontextmenu={(e) => focus && e.preventDefault()}
   ></canvas>
 
   <!-- Every name measured out of sight, so the rails are as wide as they
@@ -470,13 +529,12 @@
   {/if}
 
   {#if chip && onmodel}
-    {@const has = withModels.has(chip.id)}
-    <button
-      class="model-chip"
-      style:left="{chip.x}px"
-      style:top="{chip.y}px"
-      onpointerenter={() => nameOver(chip.id)}
-      onpointerleave={() => nameOver(null)}
+    <ModelChip
+      x={chip.x}
+      y={chip.y}
+      name={nameOf(chip.id) || roomName(chip.id)}
+      has={withModels.has(chip.id)}
+      onover={(over) => nameOver(over ? chip.id : null)}
       onclick={() => {
         const id = chip.id;
         // The chip goes with the panel, before the pointer can leave it.
@@ -484,22 +542,12 @@
         lingering = null;
         onmodel(id);
       }}
-      title={has ? `See or replace ${nameOf(chip.id) || roomName(chip.id)}'s scan` : `Add a 3D scan of ${nameOf(chip.id) || roomName(chip.id)}`}
-      ><Icon name={has ? "scan" : "plus"} size={12} stroke={2} />Scan</button
-    >
+    />
   {/if}
 
   <HouseDropTag {stage} {canvas} {level} {current} {focus} bind:dragging bind:target {ondropmodel} {ondragpanel} />
 
-  {#if focus && (scan || both) && !aside}
-    <SetScanBar {stage} room={focus} {both} {scan} {inside} {scans} />
-  {/if}
-
-  {#if !focus && app.orbited}
-    <button class="reset" title="Back to the usual view" aria-label="Back to the usual view" onclick={() => app.resetOrbit()}>
-      <svg aria-hidden="true" viewBox="0 0 16 16"><path d="M3 8a5 5 0 1 0 1.6-3.7M3 2.5v2.8h2.8" /></svg>
-    </button>
-  {/if}
+  <HouseCorner {stage} {focus} {zoom} {both} {scan} {inside} {scans} aside={aside > 0} />
 </div>
 
 <style>
@@ -540,80 +588,20 @@
     transform: none;
   }
 
+  /* Close to a set, the room fills the house: names sit on a backing, so they read over it. */
+  .close > .callout::before {
+    content: "";
+    position: absolute;
+    inset: 0 -4px;
+    z-index: -1;
+    border-radius: var(--radius-s);
+    background: color-mix(in srgb, var(--surface-1) 82%, transparent);
+  }
+
   .leaders {
     position: absolute;
     inset: 0;
     width: 100%;
     height: 100%;
-  }
-
-  /* "+ Scan" over a piece in the set. */
-  .model-chip {
-    position: absolute;
-    z-index: 2;
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    height: 24px;
-    padding: 0 9px 0 7px;
-    border: 0;
-    border-radius: var(--radius-s);
-    background: var(--accent);
-    color: var(--accent-ink);
-    font-family: var(--mono);
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: var(--caps);
-    text-transform: uppercase;
-    transform: translate(-50%, calc(-100% - 10px));
-    box-shadow: 0 4px 14px var(--shadow);
-    animation: chip-in 0.18s ease-out;
-  }
-
-  .model-chip:hover {
-    background: var(--accent-hover);
-  }
-
-  @keyframes chip-in {
-    from {
-      opacity: 0;
-      transform: translate(-50%, calc(-100% - 4px));
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .model-chip {
-      animation: none;
-    }
-  }
-
-  .reset {
-    position: absolute;
-    right: 8px;
-    bottom: 8px;
-    display: grid;
-    place-items: center;
-    width: 32px;
-    height: 32px;
-    padding: 0;
-    border: 0;
-    border-radius: var(--radius);
-    background: var(--surface-2);
-    color: var(--muted);
-  }
-
-  .reset:hover {
-    background: var(--surface-3);
-    color: var(--text);
-  }
-
-  .reset svg {
-    width: 16px;
-    height: 16px;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 1.6;
-    stroke-linecap: round;
-    stroke-linejoin: round;
   }
 </style>

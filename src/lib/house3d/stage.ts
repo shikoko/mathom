@@ -5,7 +5,8 @@
 //
 // Plan x is world X, plan y is world Z, and height is world Y. The camera
 // turns `spin` degrees around the house and tips `tilt` from overhead, as the
-// SVG house's projector does. It only draws while something moves.
+// SVG house's projector does. It only draws while something moves. In a
+// set the camera can come closer or stand back, and slide (zoom.ts).
 //
 // Each level is built in level.ts (with geometry.ts and shaders.ts), and the
 // models of furniture and rooms are shown by models.ts.
@@ -13,11 +14,13 @@
 import * as THREE from "three";
 import type { Point } from "../api";
 import type { Orbit } from "../plan";
-import { backWall, facing, setSides, spreadPoint, type SetSide, type Taken } from "./set";
-import { DOWN, GAP, SLAB, SMALL, STOREY, THICK, WALL } from "./geometry";
+import { facing, setSides, type SetSide } from "./set";
+import { DOWN, SLAB, SMALL, STOREY, WALL } from "./geometry";
 import { buildLevel, ease, type Level } from "./level";
 import { HOUSE_FOV, placeCamera, SET } from "./camera";
+import { anchorsOf, spreadMarks, type SetMarks } from "./marks";
 import { Models } from "./models";
+import { SetZoom, type SetFrame } from "./zoom";
 import type { Theme } from "./theme";
 import type { Anchor3D, Frame3D, Level3D, Overlay3D, Preview3D, RoomPreview3D } from "./types";
 
@@ -65,10 +68,11 @@ export class HouseStage {
   side: SetSide | null = null;
   /** The room on show (kept while it folds away). */
   setRoom: string | null = null;
-  /** In a set, where its zones' callouts start, kept apart from the rest. */
-  private setMarks = new Map<string, THREE.Vector3>();
-  /** In a set, the wall (index in the level's walls) the room's own callout starts on. */
-  private setWall = -1;
+  /** In a set, where its zones' callouts start, kept apart, and the wall the room's own does. */
+  private setMarks: SetMarks = { marks: new Map(), wall: -1 };
+  /** In a set, how close the camera has come, and how the set was last framed. */
+  private zoom = new SetZoom();
+  private frame: SetFrame | null = null;
   /** Where the hand went down and last was, and the pose then. */
   private drag: { x: number; y: number; last: [number, number]; spin: number; tilt: number; moved: boolean; samples: [number, number][] } | null = null;
   /** 0 the house, 1 the room as a set. */
@@ -254,6 +258,7 @@ export class HouseStage {
   setFocus(id: string | null) {
     if (id === this.focus) return;
     this.focus = id;
+    this.zoom.reset(this.still);
     const found = this.find(id);
     if (id && found) {
       // Face the room from the side nearest where the camera is, a long wall at the back.
@@ -272,44 +277,11 @@ export class HouseStage {
     this.invalidate();
   }
 
-  /**
-   * Keeps a set's callouts apart, for the side it's seen from: the room's
-   * on top of its back wall, each zone's on a bit of its floor clear of its
-   * furniture and the rest (furniture's start on the pieces themselves).
-   */
+  /** Keeps a set's callouts apart, for the side it's seen from. */
   private spread() {
-    this.setMarks.clear();
-    this.setWall = -1;
     const found = this.find(this.setRoom);
-    if (!found || !this.side) return;
-    const { level, index } = found;
-    const spin = this.side.spin;
-    const elevation = 90 - SET.tilt;
-    const own = level.walls.flatMap((w, k) => (w.room === index ? [k] : []));
-    const back = backWall(
-      own.map((k) => level.walls[k]),
-      spin,
-    );
-    const taken: Taken[] = [];
-    if (back >= 0) {
-      this.setWall = own[back];
-      const w = level.walls[this.setWall];
-      taken.push({ x: (w.a.x + w.b.x) / 2, y: (w.a.y + w.b.y) / 2, h: WALL });
-    }
-    for (const pin of level.data.pins) {
-      const m = pin.roomId === this.setRoom ? level.marks.get(pin.id) : undefined;
-      // The whole piece, foot to top, as it stands on screen.
-      const h = (level.heights.get(pin.id) ?? 0) + 2;
-      if (m) taken.push({ x: m.x, y: m.z, h }, { x: m.x, y: m.z, h: h / 2 }, { x: m.x, y: m.z, h: 0 });
-    }
-    for (const zone of level.data.zones) {
-      const area = zone.roomId === this.setRoom ? level.zoneAreas.get(zone.id) : undefined;
-      const mid = level.marks.get(zone.id);
-      if (!area || !mid) continue;
-      const at = spreadPoint(area, { x: mid.x, y: mid.z }, taken, spin, elevation);
-      this.setMarks.set(zone.id, new THREE.Vector3(at.x, mid.y, at.y));
-      taken.push({ ...at, h: 0 });
-    }
+    const { side, setRoom } = this;
+    this.setMarks = found && side && setRoom ? spreadMarks(found.level, found.index, setRoom, side.spin) : { marks: new Map(), wall: -1 };
   }
 
   setHot(id: string | null) {
@@ -435,6 +407,28 @@ export class HouseStage {
     return true;
   }
 
+  // Closer to a set or further back, and sliding along it once close.
+
+  /** Comes `factor` times closer to the set on show, towards (x, y) on the canvas; straight there with `now`. */
+  zoomBy(factor: number, x = this.w / 2, y = this.h / 2, now = false) {
+    if (!this.frame || this.blend.now < 1 || this.inside) return;
+    this.zoom.by(factor, (x / this.w) * 2 - 1, 1 - (y / this.h) * 2, this.frame, now || this.still);
+    this.invalidate();
+  }
+
+  /** Slides the set on show with the hand, by (dx, dy) pixels. */
+  slideBy(dx: number, dy: number) {
+    if (!this.frame || this.blend.now < 1 || this.inside) return;
+    this.zoom.slide((dx / this.w) * 2, (-dy / this.h) * 2, this.frame);
+    this.invalidate();
+  }
+
+  /** Back to the set as framed. */
+  zoomReset() {
+    this.zoom.reset(this.still);
+    this.invalidate();
+  }
+
   // Inside a room's splat scan, at eye height where the phone went.
 
   /** Into the room on show's scan, looking the way the set was seen; or back out to the set. */
@@ -544,6 +538,8 @@ export class HouseStage {
       if (this.raiseWalls(l, l === cur, dt)) moving = true;
     }
     if (this.models.tick(dt, this.blend.now, this.hotPart ?? this.selected)) moving = true;
+    const zooming = this.zoom.step(dt, this.still);
+    if (zooming) moving = true;
 
     this.place();
     // Going in or out of a scan, or looking round inside, moves the camera too.
@@ -557,7 +553,8 @@ export class HouseStage {
       anchors: this.anchors(),
       settled: !camMoving && !this.drag,
       open: this.open,
-      turning: !this.open && !!this.drag?.moved,
+      turning: (!this.open && !!this.drag?.moved) || zooming,
+      zoom: this.open ? this.zoom.level : 1,
       scan: this.open && !!rooms?.ready,
       inside: !!rooms?.isInside,
     });
@@ -642,36 +639,15 @@ export class HouseStage {
     const found = this.blend.now > 0.0005 ? this.find(this.setRoom) : null;
     const set = found ? { corners: found.level.corners[found.index], base: found.level.index * STOREY + SLAB } : null;
     const view = { look: this.lookNow, pose: this.pose, w: this.w, h: this.h, rails: this.rails, aside: this.aside, blend: this.blend.now };
-    placeCamera(this.camera, view, set, this.models.insideView());
+    this.frame = placeCamera(this.camera, view, set, this.models.insideView(), this.zoom.now);
   }
 
   /** Where each room, zone and piece of the level in view is on the canvas. */
   private anchors(): Map<string, Anchor3D> {
-    const out = new Map<string, Anchor3D>();
     const cur = this.currentLevel();
-    if (!cur) return out;
-    cur.group.updateMatrixWorld(true);
-    const grow = lerp(SMALL, 1, this.blend.now);
-    const v = new THREE.Vector3();
     const inSet = !!this.side && this.blend.to > 0;
-    const wall = inSet && this.setWall >= 0 ? cur.walls[this.setWall] : undefined;
-    for (const [id, local] of cur.marks) {
-      v.copy((inSet && this.setMarks.get(id)) || local);
-      // A piece's callout starts on its top.
-      const h = cur.heights.get(id);
-      if (h != null) v.y += h * grow + 2;
-      // The room's own, in a set, on the middle of its back wall's top.
-      if (wall && id === this.setRoom) {
-        const n = wall.normal;
-        const inward = GAP + THICK / 2;
-        v.set((wall.a.x + wall.b.x) / 2 - n.x * inward, SLAB + Math.max(0, wall.h), (wall.a.y + wall.b.y) / 2 - n.y * inward);
-      }
-      v.applyMatrix4(cur.group.matrixWorld).project(this.camera);
-      const x = ((v.x + 1) / 2) * this.w;
-      const y = ((1 - v.y) / 2) * this.h;
-      out.set(id, { id, x, y, seen: v.z < 1 && x >= 0 && x <= this.w && y >= 0 && y <= this.h });
-    }
-    return out;
+    const grow = lerp(SMALL, 1, this.blend.now);
+    return cur ? anchorsOf(cur, this.camera, this.w, this.h, grow, inSet ? { ...this.setMarks, room: this.setRoom } : null) : new Map();
   }
 
   dispose() {

@@ -227,8 +227,8 @@
   // can lift and settle as you move between them. Furniture that has been put
   // on the plan stands in its room; tapping a room opens it as a set.
   let no3d = $state(false);
-  /** The camera's inside the room on show's scan, which fills the house's tile. */
-  let houseInside = $state(false);
+  /** The room on show fills the house's tile: the camera's inside its scan, or close to its set. */
+  let houseCovered = $state(false);
   /** Models that wouldn't load: their pieces stay blocks. */
   let brokenModels = $state<Set<string>>(new Set());
   const levels3d = $derived.by((): Level3D[] => {
@@ -895,7 +895,7 @@
 
 <!-- The house, with its levels beside it and its name in the corner. -->
 {#snippet houseTile()}
-  <div class="stage" class:with-levels={levels.length > 0 || editing} class:stacked={levels.length > 0 || editing} class:in-scan={houseInside}>
+  <div class="stage" class:with-levels={levels.length > 0 || editing} class:stacked={levels.length > 0 || editing} class:in-scan={houseCovered}>
     {#if in3d}
       <div class="level-view" data-morph="house">
         <House3D
@@ -919,7 +919,7 @@
           ondragpanel={(over) => (modelOverPanel = over)}
           onmodelfail={(id) => (brokenModels = new Set([...brokenModels, id]))}
           scans={models}
-          bind:inside={houseInside}
+          bind:covered={houseCovered}
         />
         {#if models.panel}
           {@const target = models.panel.target}
@@ -1051,7 +1051,7 @@
       </div>
 
       {#if room}
-        <HouseCaption heading={room.name} {summary} items={roomItems} moreHref={paths.items(focus)} pills={PILLS} inside={houseInside} />
+        <HouseCaption heading={room.name} {summary} items={roomItems} moreHref={paths.items(focus)} pills={PILLS} inside={houseCovered} />
       {:else}
         <HouseCaption heading={level?.name ?? "Your home"} summary={levelSummary + (rooms.length ? " · Tap a room to look inside" : "")} />
       {/if}
