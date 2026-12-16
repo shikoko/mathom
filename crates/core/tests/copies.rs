@@ -6,8 +6,8 @@ use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
 use mathom_core::copies::{
-    self, Computer, Folder, Keys, REPLACED, Repo, Unlock, back_up, finish_restore, last_copy,
-    restore,
+    self, CACHE, Computer, Folder, Keys, REPLACED, Repo, SetUp, Unlock, back_up, finish_restore,
+    last_copy, restore,
 };
 use mathom_core::{AttachmentKind, ItemFilter, ItemInput, Store};
 use tempfile::TempDir;
@@ -92,8 +92,12 @@ fn a_copy_comes_back_on_a_new_computer() {
     let library = store.library_id().unwrap();
     assert_eq!(store.library_id().unwrap(), library, "the id is kept");
 
-    let (repo, key, recovery) = Repo::create(backup.path(), &library, PASSPHRASE).unwrap();
-    let recovery = recovery.expect("a new backup comes with a recovery key");
+    let SetUp {
+        repo,
+        key,
+        recovery,
+        ..
+    } = Repo::create(backup.path(), &library, PASSPHRASE).unwrap();
     let keys = Keys::new(key);
     let me = computer("0193b2c4-0000-7000-8000-00000000aaaa");
     let cache = data.path().join(copies::CACHE);
@@ -135,9 +139,19 @@ fn a_copy_comes_back_on_a_new_computer() {
     // the recovery key and brings back the first copy.
     let found = copies::find(backup.path());
     assert_eq!(found.len(), 1);
+    // Before it's opened, it shows only when, how many and from where.
+    let look = copies::look(&found[0]).unwrap();
+    assert_eq!((look.library.as_str(), look.copies), (library.as_str(), 2));
+    assert_eq!(look.newest.as_deref(), Some(second.made.as_str()));
+    assert_eq!(look.computers, std::slice::from_ref(&me.name));
     let repo = &found[0];
     assert!(repo.unlock(Unlock::Passphrase("not the one")).is_err());
     let keys = Keys::new(repo.unlock(Unlock::Recovery(&recovery)).unwrap());
+    let text = copies::key_to_text(keys.key());
+    assert_eq!(
+        copies::key_from_text(&text).unwrap().bytes(),
+        keys.key().bytes()
+    );
     let elsewhere = TempDir::new().unwrap();
     let restored = restore(
         repo,
@@ -150,6 +164,7 @@ fn a_copy_comes_back_on_a_new_computer() {
     )
     .unwrap();
     assert!(restored.new_computer);
+    copies::carry_on_from(repo, &keys, &first.id, elsewhere.path()).unwrap();
     assert_eq!(
         finish_restore(elsewhere.path()).unwrap().unwrap().copy,
         first.id
@@ -168,6 +183,16 @@ fn a_copy_comes_back_on_a_new_computer() {
     assert_eq!(back.library_id().unwrap(), library);
     let receipt = &back.item(&drill).unwrap().files[0];
     assert_eq!(fs::read(&receipt.path).unwrap(), b"the drill's receipt");
+
+    // Its first copy carries on from the one it came from, not from nothing.
+    let cache = elsewhere.path().join(CACHE);
+    assert_eq!(last_copy(&cache, &library), Some(first.made.clone()));
+    let next = copy(&back, repo, &keys, &computer("b"), &cache).expect("made all the same");
+    assert!(!next.changes.first);
+    assert_eq!(
+        (next.changes.files_added, next.changes.files_removed),
+        (0, 0)
+    );
 }
 
 #[test]
@@ -177,7 +202,7 @@ fn putting_a_copy_back_keeps_the_library_it_replaced() {
     let mut store = Store::open(data.path()).unwrap();
     item(&mut store, "Kettle");
     let library = store.library_id().unwrap();
-    let (repo, key, _) = Repo::create(backup.path(), &library, PASSPHRASE).unwrap();
+    let SetUp { repo, key, .. } = Repo::create(backup.path(), &library, PASSPHRASE).unwrap();
     let keys = Keys::new(key);
     let me = computer("0193b2c4-0000-7000-8000-00000000bbbb");
     let cache = data.path().join(copies::CACHE);
@@ -230,16 +255,10 @@ fn a_restore_cut_short_is_thrown_away() {
 #[test]
 fn a_second_set_up_in_the_same_folder_carries_on() {
     let backup = TempDir::new().unwrap();
-    let (_, key, recovery) = Repo::create(backup.path(), "lib", PASSPHRASE).unwrap();
-    assert!(recovery.is_some());
-    let (again, key_again, recovery_again) =
-        Repo::create(backup.path(), "lib", PASSPHRASE).unwrap();
-    assert!(
-        recovery_again.is_none(),
-        "the recovery key written down still works"
-    );
-    assert_eq!(key.bytes(), key_again.bytes());
-    assert!(again.fits(&key));
+    let first = Repo::create(backup.path(), "lib", PASSPHRASE).unwrap();
+    let again = Repo::create(backup.path(), "lib", PASSPHRASE).unwrap();
+    assert!(!first.carried_on && again.carried_on);
+    assert_eq!(first.key.bytes(), again.key.bytes());
     assert!(Repo::create(backup.path(), "lib", "some other words").is_err());
     let folder = Folder::for_library(backup.path(), "lib");
     assert!(folder.dir().join(copies::CONFIG).is_file());

@@ -566,10 +566,10 @@ mod platform {
     const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Mathom";
     /// What the elevated installer's exit code is when the person said no to Windows.
     const CANCELLED: i32 = 1223;
-    /// The AI providers whose keys MATHOM may have saved in Credential Manager, by the names
-    /// it saves them under (`Provider::id` in src-tauri/src/assistant/mod.rs, which a test
-    /// there keeps in step with this list).
-    pub const KEY_NAMES: [&str; 4] = ["ollama", "anthropic", "openai", "gemini"];
+    /// The keys MATHOM may have saved in Credential Manager (each AI provider's and the
+    /// backup's), by the names it saves them under (`Provider::id` and `keys::BACKUP` in
+    /// src-tauri/src, which a test in src-tauri/src/keys.rs keeps in step with this list).
+    pub const KEY_NAMES: [&str; 5] = ["ollama", "anthropic", "openai", "gemini", "backup"];
     /// MATHOM's Windows Hello key for the vault (`CREDENTIAL` in src-tauri/src/vault/hello.rs).
     const HELLO_KEY: &str = "MATHOM vault";
 

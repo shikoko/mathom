@@ -4,7 +4,6 @@
 //! set to lives in `assistant.json` in the data folder; keys live in the
 //! system's store for secrets (see `keys`).
 
-pub mod keys;
 pub mod ollama;
 pub mod providers;
 pub mod reading;
@@ -24,7 +23,7 @@ use tauri::ipc::Channel;
 use tokio::sync::Semaphore;
 use ts_rs::TS;
 
-use keys::Kept;
+use crate::keys::{self, Kept};
 
 /// Where the assistant runs: on this computer through Ollama, or with a
 /// provider.
@@ -145,7 +144,7 @@ impl Assistant {
                     provider.maker()
                 )
             })?;
-        keys::load(&self.dir, provider, kept)
+        keys::load(&self.dir, provider.id(), kept)
     }
 }
 
@@ -222,7 +221,7 @@ pub async fn turn_on_assistant(
 ) -> Result<Settings, String> {
     let saved = match key.as_deref().map(str::trim).filter(|k| !k.is_empty()) {
         Some(key) if provider != Provider::Ollama => {
-            let kept = keys::save(&state.dir, provider, key)?;
+            let kept = keys::save(&state.dir, provider.id(), key)?;
             Some(KeyInfo {
                 hint: keys::hint(key),
                 kept,
@@ -272,7 +271,7 @@ pub fn set_assistant(state: State<'_, Assistant>, changes: Changes) -> Result<Se
 /// if it was using it.
 #[tauri::command]
 pub fn forget_key(state: State<'_, Assistant>, provider: Provider) -> Result<Settings, String> {
-    keys::forget(&state.dir, provider)?;
+    keys::forget(&state.dir, provider.id())?;
     state.change(|s| {
         s.keys.remove(&provider);
         if s.provider == Some(provider) {

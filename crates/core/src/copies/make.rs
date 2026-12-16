@@ -8,13 +8,13 @@ use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::UNIX_EPOCH;
 
 use chrono::Utc;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use ts_rs::TS;
 
 use super::blobs::{self, Keys};
+use super::cache::{Known, Last, load_cache, modified_of, save_cache};
 use super::manifest::{self, Changes, CopyInfo, Counts, Manifest, Stored};
 use super::prune;
 use super::repo::Repo;
@@ -26,10 +26,6 @@ use crate::{Error, Result, Store, db};
 /// The folders in the data folder a copy holds, besides the database. 3D
 /// models can be left out: they're big.
 const FOLDERS: [&str; 3] = [FILES_DIR, SCANS_DIR, crate::vault::VAULT_DIR];
-
-/// What this computer remembers between backups, beside the library: which
-/// files it already named, and what the last copy held.
-pub const CACHE: &str = "backup-cache.json";
 
 /// The computer making a copy.
 #[derive(Debug, Clone)]
@@ -138,57 +134,15 @@ fn walk(data: &Path, relative: &str, into: &mut Vec<Source>) -> Result<()> {
         if meta.is_dir() {
             walk(data, &path, into)?;
         } else if meta.is_file() {
-            let modified = meta
-                .modified()
-                .ok()
-                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-                .map_or(0, |d| d.as_nanos());
             into.push(Source {
                 path,
                 full: entry.path(),
                 size: meta.len(),
-                modified,
+                modified: modified_of(&meta),
             });
         }
     }
     Ok(())
-}
-
-#[derive(Debug, Default, Serialize, Deserialize)]
-struct Cache {
-    library: String,
-    files: BTreeMap<String, Known>,
-    last: Option<Last>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct Known {
-    size: u64,
-    modified: u128,
-    name: String,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-struct Last {
-    made: String,
-    db: String,
-    files: BTreeMap<String, String>,
-}
-
-fn load_cache(path: &Path, library: &str) -> Cache {
-    fs::read(path)
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<Cache>(&bytes).ok())
-        .filter(|c| c.library == library)
-        .unwrap_or_else(|| Cache {
-            library: library.to_string(),
-            ..Cache::default()
-        })
-}
-
-/// When the last copy this computer made was, to count what changed since.
-pub fn last_copy(cache: &Path, library: &str) -> Option<String> {
-    load_cache(cache, library).last.map(|l| l.made)
 }
 
 /// Makes a copy of `snapshot` in the backup. `None` when nothing changed
@@ -342,14 +296,4 @@ fn back_up_inner(
     state.done = state.of;
     progress(&state);
     Ok(Some(copy.info(&id, &who.id, None)))
-}
-
-fn save_cache(path: &Path, cache: &Cache) -> Result<()> {
-    fs::write(path, serde_json::to_vec(cache)?)?;
-    Ok(())
-}
-
-/// Forgets what the last copy held, so the next one is made whatever changed.
-pub fn forget_cache(cache_path: &Path) {
-    let _ = fs::remove_file(cache_path);
 }

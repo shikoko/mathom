@@ -35,6 +35,11 @@ impl Keys {
         Keys { seal: key, names }
     }
 
+    /// The backup's one key, which both come from.
+    pub fn key(&self) -> &Secret {
+        &self.seal
+    }
+
     /// What a file's contents are called in the backup, and its size.
     pub fn name(&self, contents: &mut dyn Read) -> Result<(String, u64)> {
         let (hash, size) = keyed(self.names.bytes(), contents)?;

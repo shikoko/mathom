@@ -13,8 +13,8 @@ use ts_rs::{Config, ExportError, TS};
 /// Every type the interface uses directly. The types they're made of come
 /// along with them.
 fn export(cfg: &Config) -> Result<(), ExportError> {
-    use crate::assistant::{self, keys, ollama, scan};
-    use crate::{ai_apps, frame, updates, vault};
+    use crate::assistant::{self, ollama, scan};
+    use crate::{ai_apps, backup, frame, keys, updates, vault};
     use mathom_core::*;
 
     // The library.
@@ -47,6 +47,12 @@ fn export(cfg: &Config) -> Result<(), ExportError> {
     ModelFacts::export_all(cfg)?;
     // The vault.
     vault::VaultStatus::export_all(cfg)?;
+    // Backup.
+    backup::Status::export_all(cfg)?;
+    backup::SetUp::export_all(cfg)?;
+    backup::Place::export_all(cfg)?;
+    copies::CopyInfo::export_all(cfg)?;
+    copies::Found::export_all(cfg)?;
     // The assistant and AI apps.
     assistant::Settings::export_all(cfg)?;
     assistant::Test::export_all(cfg)?;

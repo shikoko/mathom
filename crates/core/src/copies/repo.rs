@@ -45,6 +45,16 @@ struct Slot {
     key: String,
 }
 
+/// A backup just set up.
+pub struct SetUp {
+    pub repo: Repo,
+    pub key: Secret,
+    /// Shown once, to be written down.
+    pub recovery: String,
+    /// The folder already held this library's backup.
+    pub carried_on: bool,
+}
+
 /// An opened backup folder.
 #[derive(Debug, Clone)]
 pub struct Repo {
@@ -54,34 +64,37 @@ pub struct Repo {
 
 impl Repo {
     /// Starts backing up `library` into the folder `picked`, locked with
-    /// `passphrase`. Hands back the key and the recovery key, shown once.
+    /// `passphrase`. Hands back the key and a recovery key, shown once.
     ///
     /// When the folder already holds this library's backup, as after
     /// restoring it here, the passphrase has to open it: then the backup
-    /// carries on, with no new recovery key.
-    pub fn create(
-        picked: &Path,
-        library: &str,
-        passphrase: &str,
-    ) -> Result<(Repo, Secret, Option<String>)> {
+    /// carries on, and the new recovery key replaces the one made before.
+    pub fn create(picked: &Path, library: &str, passphrase: &str) -> Result<SetUp> {
         if passphrase.chars().count() < MIN_PASSPHRASE {
             return Err(Error::invalid(
                 "Use at least 8 characters. A few words work well.",
             ));
         }
         let folder = Folder::for_library(picked, library);
+        let recovery_bytes = recovery::generate()?;
+        let recovery = recovery::format(&recovery_bytes);
         if folder.exists(CONFIG) {
-            let repo = Repo::open(folder)?;
+            let mut repo = Repo::open(folder)?;
             let key = repo.unlock(Unlock::Passphrase(passphrase)).map_err(|_| {
                 Error::invalid(
                     "That folder already has a backup of this library, locked with another \
                      passphrase. Type that one, or pick another folder.",
                 )
             })?;
-            return Ok((repo, key, None));
+            repo.put_slot(slot("recovery", recovery_bytes.as_slice(), &key)?)?;
+            return Ok(SetUp {
+                repo,
+                key,
+                recovery,
+                carried_on: true,
+            });
         }
         let key = Secret::random()?;
-        let recovery_bytes = recovery::generate()?;
         let config = Config {
             format: FORMAT,
             library: library.to_string(),
@@ -94,7 +107,12 @@ impl Repo {
         };
         let repo = Repo { folder, config };
         repo.save()?;
-        Ok((repo, key, Some(recovery::format(&recovery_bytes))))
+        Ok(SetUp {
+            repo,
+            key,
+            recovery,
+            carried_on: false,
+        })
     }
 
     /// The backup in a library's folder.
@@ -117,6 +135,11 @@ impl Repo {
 
     pub fn library(&self) -> &str {
         &self.config.library
+    }
+
+    /// When the backup was started.
+    pub fn made(&self) -> &str {
+        &self.config.made
     }
 
     pub fn dir(&self) -> &Path {
@@ -172,9 +195,15 @@ impl Repo {
                 "This computer's backup key doesn't open that backup.",
             ));
         }
-        let new = slot("passphrase", passphrase.as_bytes(), key)?;
-        self.config.slots.retain(|s| s.slot != "passphrase");
-        self.config.slots.insert(0, new);
+        self.put_slot(slot("passphrase", passphrase.as_bytes(), key)?)
+    }
+
+    /// Puts in a slot, in place of the one of the same name.
+    fn put_slot(&mut self, new: Slot) -> Result<()> {
+        match self.config.slots.iter_mut().find(|s| s.slot == new.slot) {
+            Some(old) => *old = new,
+            None => self.config.slots.push(new),
+        }
         self.save()
     }
 
@@ -234,8 +263,13 @@ mod tests {
     #[test]
     fn opens_with_the_passphrase_or_the_recovery_key() {
         let dir = tempfile::tempdir().unwrap();
-        let (repo, key, recovery) = Repo::create(dir.path(), "lib-1", "correct horse").unwrap();
-        let recovery = recovery.unwrap();
+        let SetUp {
+            repo,
+            key,
+            recovery,
+            carried_on,
+        } = Repo::create(dir.path(), "lib-1", "correct horse").unwrap();
+        assert!(!carried_on);
         assert!(dir.path().join("MATHOM/lib-1").join(CONFIG).is_file());
 
         let found = find(dir.path());
@@ -262,10 +296,14 @@ mod tests {
     #[test]
     fn carries_on_with_a_backup_already_there() {
         let dir = tempfile::tempdir().unwrap();
-        let (_, key, _) = Repo::create(dir.path(), "lib-1", "correct horse").unwrap();
-        let (_, again, recovery) = Repo::create(dir.path(), "lib-1", "correct horse").unwrap();
-        assert_eq!(again.bytes(), key.bytes());
-        assert!(recovery.is_none());
+        let first = Repo::create(dir.path(), "lib-1", "correct horse").unwrap();
+        let again = Repo::create(dir.path(), "lib-1", "correct horse").unwrap();
+        assert!(again.carried_on);
+        assert_eq!(again.key.bytes(), first.key.bytes());
+        // The new recovery key opens it, and the one made before doesn't.
+        let repo = Repo::open(Folder::for_library(dir.path(), "lib-1")).unwrap();
+        assert!(repo.unlock(Unlock::Recovery(&again.recovery)).is_ok());
+        assert!(repo.unlock(Unlock::Recovery(&first.recovery)).is_err());
         assert!(Repo::create(dir.path(), "lib-1", "another passphrase").is_err());
         assert!(Repo::create(dir.path(), "lib-2", "short").is_err());
     }
@@ -273,11 +311,16 @@ mod tests {
     #[test]
     fn changes_the_passphrase_and_keeps_the_recovery_key() {
         let dir = tempfile::tempdir().unwrap();
-        let (mut repo, key, recovery) = Repo::create(dir.path(), "lib-1", "correct horse").unwrap();
+        let SetUp {
+            mut repo,
+            key,
+            recovery,
+            ..
+        } = Repo::create(dir.path(), "lib-1", "correct horse").unwrap();
         repo.set_passphrase(&key, "battery staple").unwrap();
         let repo = Repo::open(Folder::for_library(dir.path(), "lib-1")).unwrap();
         assert!(repo.unlock(Unlock::Passphrase("correct horse")).is_err());
         assert!(repo.unlock(Unlock::Passphrase("battery staple")).is_ok());
-        assert!(repo.unlock(Unlock::Recovery(&recovery.unwrap())).is_ok());
+        assert!(repo.unlock(Unlock::Recovery(&recovery)).is_ok());
     }
 }

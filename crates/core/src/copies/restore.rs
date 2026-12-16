@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use super::blobs::{self, Keys};
+use super::cache::{self, BroughtBack, CACHE};
 use super::make::Progress;
 use super::manifest;
 use super::repo::Repo;
@@ -133,6 +134,21 @@ pub fn restore(
         let _ = fs::remove_dir_all(&staging);
     }
     opened
+}
+
+/// After [`restore`] opened copy `id`, makes backups carry on from it: the
+/// next copy says what changed since this one, and doesn't read again the
+/// files it brought back. Swapped in with the library.
+pub fn carry_on_from(repo: &Repo, keys: &Keys, id: &str, data: &Path) -> Result<()> {
+    let copy = manifest::read(&repo.folder, keys, id)?;
+    let staging = data.join(RESTORING);
+    let mut files: Vec<BroughtBack> = Vec::with_capacity(copy.files.len());
+    for file in &copy.files {
+        let meta = fs::metadata(inside(&staging, &file.path)?)?;
+        let modified = cache::modified_of(&meta);
+        files.push((file.path.clone(), file.name.clone(), meta.len(), modified));
+    }
+    cache::remember(&staging.join(CACHE), &copy.library, &copy.made, &files)
 }
 
 /// Where a file in a copy goes inside `dir`. A path that would leave it is

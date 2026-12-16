@@ -130,6 +130,48 @@ pub struct Writer {
     pub since: String,
 }
 
+/// What a backup shows before it's unlocked: when it was started, its
+/// newest copy and the computers that made copies. Nothing of the library.
+#[derive(Debug, Clone, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename = "FoundBackup")]
+pub struct Found {
+    /// The backup's own folder.
+    pub dir: String,
+    pub library: String,
+    pub made: String,
+    pub newest: Option<String>,
+    pub copies: u32,
+    pub computers: Vec<String>,
+}
+
+/// Looks at a backup without its key.
+pub fn look(repo: &Repo) -> Result<Found> {
+    let folder = &repo.folder;
+    let ids = manifest::ids(folder)?;
+    let newest = ids
+        .last()
+        .and_then(|id| manifest::made_at(id))
+        .map(|at| at.to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
+    let mut computers = Vec::new();
+    for entry in folder.list(COMPUTERS)? {
+        let named = folder
+            .read(&format!("{COMPUTERS}/{}", entry.name))?
+            .and_then(|bytes| serde_json::from_slice::<Named>(&bytes).ok());
+        if let Some(named) = named {
+            computers.push(named.name);
+        }
+    }
+    Ok(Found {
+        dir: repo.dir().display().to_string(),
+        library: repo.library().to_string(),
+        made: repo.made().to_string(),
+        newest,
+        copies: ids.len() as u32,
+        computers,
+    })
+}
+
 /// Which computer backs up here, if one said so.
 pub fn writer(repo: &Repo) -> Result<Option<Writer>> {
     Ok(repo

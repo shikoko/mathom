@@ -9,6 +9,7 @@
 //! contents, without the backup key.
 
 mod blobs;
+mod cache;
 mod keep;
 mod make;
 mod manifest;
@@ -18,18 +19,36 @@ mod repo;
 mod restore;
 
 pub use blobs::Keys;
+pub use cache::{CACHE, forget_cache, last_copy};
 pub use keep::Kept;
-pub use make::{CACHE, Computer, Progress, Snapshot, back_up, forget_cache, last_copy};
+pub use make::{Computer, Progress, Snapshot, back_up};
 pub use manifest::{Changes, CopyInfo, Counts};
 pub use place::{Folder, ROOT};
-pub use prune::{Writer, copies, set_writer, writer};
-pub use repo::{CONFIG, Repo, Unlock, find};
-pub use restore::{REPLACED, RESTORING, Restored, finish_restore, restore};
+pub use prune::{Found, Writer, copies, look, set_writer, writer};
+pub use repo::{CONFIG, Repo, SetUp, Unlock, find};
+pub use restore::{REPLACED, RESTORING, Restored, carry_on_from, finish_restore, restore};
 
 use rusqlite::OptionalExtension;
 
+use crate::crypto::{KEY_LEN, Secret};
 use crate::store::new_id;
 use crate::{Result, Store};
+
+/// The backup key as text, to keep in the system's store for secrets.
+pub fn key_to_text(key: &Secret) -> String {
+    blobs::hex(key.bytes())
+}
+
+/// The backup key back from its text.
+pub fn key_from_text(text: &str) -> Option<Secret> {
+    let bytes: [u8; KEY_LEN] = blobs::unhex(text.trim())?.try_into().ok()?;
+    Some(Secret::from_bytes(bytes))
+}
+
+/// A new id for a computer that backs up.
+pub fn new_computer_id() -> String {
+    new_id()
+}
 
 impl Store {
     /// The library's own id, made the first time it's asked for. A backup
