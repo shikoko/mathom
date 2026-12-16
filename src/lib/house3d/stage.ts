@@ -20,6 +20,8 @@ import { buildLevel, ease, type Level } from "./level";
 import { HOUSE_FOV, houseLook, placeCamera, SET } from "./camera";
 import { anchorsOf, spreadMarks, type SetMarks } from "./marks";
 import { Models } from "./models";
+import { Furnish } from "./furnish";
+import { floorAt, pieceAt, planeAt, rayAt, roomAt } from "./picking";
 import { SetZoom, type SetFrame } from "./zoom";
 import type { Theme } from "./theme";
 import type { Anchor3D, Frame3D, Level3D, Overlay3D, Preview3D, RoomPreview3D } from "./types";
@@ -88,12 +90,18 @@ export class HouseStage {
   private last = 0;
   /** Models of furniture and rooms, previews, and the overlay over a room's. */
   private models = new Models(this);
+  /** Furniture moved and turned by hand, lifted out of its room's scan. */
+  readonly furnish = new Furnish(this);
+  readonly roomMesh = (room: string) => this.models.roomMesh(room);
+  readonly lookOf = (room: string) => this.models.lookOf(room);
+  readonly light = () => this.models.lightNow;
 
   constructor(canvas: HTMLCanvasElement, theme: Theme, still: boolean) {
     this.theme = theme;
     this.still = still;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "high-performance" });
     this.renderer.setClearColor(0x000000, 0);
+    this.models.lifted = (pin) => this.furnish.lifted(pin);
   }
 
   private clock = () => performance.now();
@@ -106,6 +114,7 @@ export class HouseStage {
     this.models.sync();
     this.levels = levels.map((data, index) => buildLevel(data, index, this.theme));
     for (const l of this.levels) this.scene.add(l.group);
+    this.furnish.sync();
     // The overlay draws the room as it's drawn now.
     this.models.redrawOverlay();
     this.current = current ?? this.levels[0]?.id ?? null;
@@ -120,12 +129,14 @@ export class HouseStage {
   setTheme(theme: Theme) {
     this.theme = theme;
     this.models.setTheme(theme);
+    this.furnish.setTheme();
     this.setLevels(this.data, this.current);
   }
 
   private clear() {
-    // Models are kept from one build to the next.
+    // Models are kept from one build to the next, and pieces lifted out of rooms' scans.
     this.models.detach();
+    this.furnish.detach();
     for (const l of this.levels) {
       l.hidden.dispose();
       this.scene.remove(l.group);
@@ -150,49 +161,27 @@ export class HouseStage {
     this.invalidate();
   }
 
-  /** The piece under a point in the set: its blocks, or its model. */
+  /** The piece under a point in the set: its blocks, its model, or it lifted out of its room's scan. */
   pickPiece(x: number, y: number): string | null {
     const found = this.open ? this.find(this.setRoom) : null;
-    if (!found) return null;
-    const { level, index } = found;
-    const ray = this.ray(x, y);
-    level.group.updateMatrixWorld(true);
-    const models = this.models.pickable();
-    const ids = new Map([...level.pieces].map(([id, n]) => [n, id]));
-    const data = level.hidden.image.data as Uint8Array;
-    for (const hit of ray.intersectObjects([level.pieceMesh, ...models], true)) {
-      if (hit.object === level.pieceMesh) {
-        const kind = (level.pieceMesh.geometry.getAttribute("aKind") as THREE.BufferAttribute).getX(hit.face?.a ?? 0);
-        const id = ids.get(kind);
-        // Hidden by its own model, it's picked by that; under the room's model, by its blocks.
-        if (!id || (data[kind * 4] > 127 && level.covered !== index) || level.spots.get(id)?.room !== index) continue;
-        return id;
-      }
-      let o: THREE.Object3D | null = hit.object;
-      while (o && o.userData.pin === undefined) o = o.parent;
-      if (o?.userData.pin) return o.userData.pin as string;
-    }
-    return null;
+    const models = [...this.models.pickable(), ...this.furnish.pickable()];
+    return found && pieceAt(found.level, found.index, this.ray(x, y), models, (id) => this.furnish.boxed(id));
   }
 
   /** Where a point on the canvas lands on a room's floor, on the plan. In a set, only its room's. */
   floorAt(x: number, y: number): { room: string; at: Point } | null {
     const cur = this.currentLevel();
-    if (!cur) return null;
-    cur.group.updateMatrixWorld(true);
-    for (const hit of this.ray(x, y).intersectObjects(cur.pick, false)) {
-      const room = hit.object.userData.room as string;
-      if (this.open && room !== this.focus) continue;
-      const local = cur.group.worldToLocal(hit.point.clone());
-      return { room, at: { x: local.x, y: local.z } };
-    }
-    return null;
+    return cur ? floorAt(cur, this.ray(x, y), this.open, this.focus) : null;
+  }
+
+  /** Where a point on the canvas meets the level's floor, as if it went on for ever. */
+  planeAt(x: number, y: number): Point | null {
+    const cur = this.currentLevel();
+    return cur ? planeAt(cur, this.ray(x, y)) : null;
   }
 
   private ray(x: number, y: number): THREE.Raycaster {
-    const ray = new THREE.Raycaster();
-    ray.setFromCamera(new THREE.Vector2((x / this.w) * 2 - 1, -(y / this.h) * 2 + 1), this.camera);
-    return ray;
+    return rayAt(this.camera, this.w, this.h, x, y);
   }
 
   // Levels.
@@ -442,15 +431,7 @@ export class HouseStage {
   /** The room under a point on the canvas; in a set, only the room on show. */
   pick(x: number, y: number): string | null {
     const cur = this.currentLevel();
-    if (!cur) return null;
-    const ray = new THREE.Raycaster();
-    ray.setFromCamera(new THREE.Vector2((x / this.w) * 2 - 1, -(y / this.h) * 2 + 1), this.camera);
-    cur.group.updateMatrixWorld(true);
-    for (const hit of ray.intersectObjects(cur.pick, false)) {
-      const id = hit.object.userData.room as string;
-      if (!this.open || id === this.focus) return id;
-    }
-    return null;
+    return cur ? roomAt(cur, this.ray(x, y), this.open, this.focus) : null;
   }
 
   // The frame loop: it only runs while something moves.
@@ -528,6 +509,7 @@ export class HouseStage {
       if (this.raiseWalls(l, l === cur, dt)) moving = true;
     }
     if (this.models.tick(dt, this.blend.now, this.hotPart ?? this.selected)) moving = true;
+    this.furnish.tick(this.blend.now, this.hotPart ?? this.selected);
     const zooming = this.zoom.step(dt, this.still);
     if (zooming) moving = true;
 
@@ -538,6 +520,10 @@ export class HouseStage {
     this.lastCam = cam;
     this.renderer.render(this.scene, this.camera);
     this.models.renderSplats();
+    // The ring and lines round a piece in hand, over the room's scan too.
+    this.renderer.autoClear = false;
+    this.renderer.render(this.furnish.over, this.camera);
+    this.renderer.autoClear = true;
     const rooms = this.models.splats.rooms;
     this.onframe?.({
       anchors: this.anchors(),
@@ -645,6 +631,7 @@ export class HouseStage {
     this.raf = 0;
     this.clear();
     this.models.dispose();
+    this.furnish.dispose();
     this.renderer.dispose();
   }
 }

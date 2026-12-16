@@ -6,6 +6,7 @@
 import type * as THREE from "three";
 import type { Inside } from "./camera";
 import type { RoomSplat, SplatHost, SplatRooms } from "./splat";
+import type * as SplatPieces from "./splatPieces";
 import type { Level3D, RoomPreview3D } from "./types";
 
 /** What the scans need of the stage they're shown on. */
@@ -17,8 +18,9 @@ export interface SplatStage extends SplatHost {
 }
 
 export class RoomSplats {
-  /** Spark's drawing, once loaded. */
+  /** Spark's drawing, once loaded, and lifting pieces out of a scan with it. */
   rooms: SplatRooms | null = null;
+  pieces: typeof SplatPieces | null = null;
   private loading: Promise<SplatRooms> | null = null;
   /** A room's scan shown before it's kept. */
   private preview: RoomSplat | null = null;
@@ -49,7 +51,8 @@ export class RoomSplats {
     const list = this.list();
     const room = this.stage.setRoom;
     if (!this.rooms && !list.some((s) => s.room === room && this.stage.open)) return;
-    this.loading ??= import("./splat").then((m) => {
+    this.loading ??= Promise.all([import("./splat"), import("./splatPieces")]).then(([m, pieces]) => {
+      this.pieces = pieces;
       this.rooms = new m.SplatRooms(this.stage);
       this.rooms.onfail = (failed) => this.stage.onmodelfail?.(failed);
       return this.rooms;

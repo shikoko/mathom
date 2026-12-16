@@ -16,6 +16,7 @@ import { SLAB } from "./geometry";
 import { EYE, eyeSpot, halfOf, intoRoom, lookDir, nearestTurn, yawTo, type Footprint } from "./inside";
 import { ease, type Level } from "./level";
 import { METRE } from "./set";
+import { place, shape } from "./splatPieces";
 import type { Theme } from "./theme";
 
 /** What the scans need of the stage. */
@@ -46,19 +47,6 @@ export interface RoomSplat {
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
-
-/** A shape in an edit: a cutting plane, or a box. */
-function shape(edit: SplatEdit, type = SplatEditSdfType.PLANE): SplatEditSdf {
-  const sdf = new SplatEditSdf({ type, opacity: 0 });
-  edit.add(sdf);
-  return sdf;
-}
-
-/** Puts a cutting plane at `at`, hiding what's on the side `out` points to. */
-function place(sdf: SplatEditSdf, at: THREE.Vector3, out: THREE.Vector3) {
-  sdf.position.copy(at);
-  sdf.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), out.clone().normalize().negate());
-}
 
 interface Shown {
   data: RoomSplat;
@@ -184,6 +172,12 @@ export class SplatRooms {
   covering(room: string | null): number {
     const s = room ? this.shown.get(room) : undefined;
     return s?.loaded && !s.data.off ? Math.min(1, s.fade * 1.3) : 0;
+  }
+
+  /** A room's scan once it's loaded and showing in its set: its splats, the frame they're in (its own metres), and how far it's faded in. */
+  lookOf(room: string): { mesh: SplatMesh; frame: THREE.Group; fade: number } | null {
+    const s = this.shown.get(room);
+    return s?.loaded && s.mesh && !s.data.off ? { mesh: s.mesh, frame: s.frame, fade: s.fade } : null;
   }
 
   /** The room on show has a scan, loaded and showing. */

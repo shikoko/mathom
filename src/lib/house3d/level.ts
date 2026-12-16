@@ -7,6 +7,7 @@ import { roomHue } from "../colours";
 import { cornersOf } from "../plan";
 import { inside, insetPolygon, middleOf, outwardNormals } from "../shape";
 import { pieceHeight, pieceParts, pieceSize, placePiece, wallsOf, type SetWall } from "./set";
+import { homeOf, placedAt } from "./pieceBox";
 import { Builder, DOWN, GAP, NO_TINT, SLAB, SMALL, STOREY, THICK, WALL } from "./geometry";
 import { FLOOR_FRAG, FLOOR_VERT, SIDE_FRAG, SIDE_VERT } from "./shaders";
 import type { Palette, Theme } from "./theme";
@@ -216,7 +217,10 @@ export function buildLevel(data: Level3D, index: number, theme: Theme): Level {
     if (i == null) return;
     const guess = pieceSize(pin.name);
     const [sw, sd, sh] = pin.size ? pin.size.map((v, k) => v / guess[k]) : [1, 1, 1];
-    const spot = spotFor(pin, corners[i], pin.size ?? guess, pin.model?.turn ?? 0, i);
+    // One its room's scan has stands as the scan has it, or where it was moved and turned.
+    const home = homeOf(pin.id, data);
+    const at = home && placedAt(home, pin);
+    const spot = at ? { x: at.x, z: at.y, angle: at.angle, back: 1 as const, room: i } : spotFor(pin, corners[i], pin.size ?? guess, pin.model?.turn ?? 0, i);
     const ux = Math.cos(spot.angle);
     const uz = Math.sin(spot.angle);
     for (const [a, back, w, d, y, h] of pieceParts(pin.name)) {
