@@ -15,11 +15,11 @@ const BOARD = [
   ["HOUSE PLAN", "WORKS"],
   ["3D HOUSE", "BETA"],
   ["RENEWALS", "BETA"],
+  ["PAPERS", "BETA"],
   ["AI ASSISTANT", "BETA"],
   ["AI APPS", "BETA"],
   ["VAULT", "BETA"],
   ["INSTALLERS", "BETA"],
-  ["DOCUMENTS", "DESIGNING"],
   ["SYNC", "DESIGNING"],
 ];
 
