@@ -123,8 +123,10 @@ something you choose to turn on.
   and add or take them away.
 - **Your AI app, asking MATHOM.** Turn on AI apps in Settings, and Claude,
   Cursor, Claude Code and other apps that speak MCP can look things up in your
-  library: "where's the drill?", "which warranties end this year?". They can
-  read it but never change it. See [Ask your AI app](#ask-your-ai-app).
+  library: "where's the drill?", "which warranties end this year?". Turn on
+  Changes too and they can add things, move them, fix their details and add
+  renewals when you ask, each with Undo for 30 days in Activity. They never
+  delete anything. See [Ask your AI app](#ask-your-ai-app).
 - **Themes.** Four dark colour themes (Ion, Ember, Sodium and Phosphor), or
   make your own, light or dark: pick a few colours and the rest follow, or set
   every colour yourself. Themes save as small files to share.
@@ -201,10 +203,16 @@ then shows what to paste into Claude, Cursor or Claude Code.
   `Mathom.app/Contents/MacOS`) and talks to it over standard input and output.
   Nothing listens on the network.
 - It can search, list places and what's in them, show an item, list
-  warranties ending between two days, and sum up the library. It opens the
-  library read-only, so it can't change anything, and turning AI apps off stops
-  it at once. Things in the vault are sealed, so it never sees them, even
-  while the vault is open.
+  warranties ending between two days, and sum up the library. It reads the
+  library read-only, and turning AI apps off stops it at once. Things in the
+  vault are sealed, so it never sees them, even while the vault is open.
+- With **Changes** on as well, under AI apps, it can add things, move them,
+  fix their details and add renewals when you ask, like "I moved the
+  projector to the bedroom". It can't delete anything, or change rooms,
+  furniture or the plan. Each change lands at once with the app's name and its
+  reason, and MATHOM shows it with **Undo**. **Activity**, in the top bar,
+  keeps every change for 30 days, to undo one or a whole batch. A change isn't
+  undone once you've changed that thing since, so undo never loses your edit.
 - What it reads goes to the AI app, which sends it to its own AI provider, as
   with anything you tell that app.
 - Apps that only connect to servers on the internet, like ChatGPT, can't reach

@@ -235,7 +235,8 @@ macOS asks before opening the app the first time (**System Settings → Privacy
 crates/core/         Rust core: database, migrations, search, files
   migrations/        schema changes, applied in order
   tests/             tests against a real library in a temp folder
-crates/mcp/          the MCP server AI apps start as `mathom mcp`; read-only
+crates/mcp/          the MCP server AI apps start as `mathom mcp`; reads, and
+                     changes once Changes is on
 src-tauri/           Tauri shell: window, commands, permissions, icons
   setup/             the Windows setup and uninstall window (its page in ui/)
   windows/           additions to Tauri's Windows installer
@@ -247,6 +248,7 @@ src/                 Svelte interface
   lib/components/    the house, the level stack, the dock and friends
   lib/widgets/       Home's widgets, one component each
   lib/assistant/     the assistant, which scans photos into the Inbox
+  lib/activity/      what AI apps changed: toasts with Undo, and Activity
   lib/models/        3D models of furniture and rooms, scanned with a phone
   lib/house3d/       Home's house in 3D: the stage, its levels, shaders, models
   lib/boardGrid.ts   Home's board in pixels, for arranging the widgets
