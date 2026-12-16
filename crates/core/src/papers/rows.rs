@@ -10,7 +10,7 @@ use crate::{Error, RenewalInput, RenewalKind, RenewalVerb, Result, Store};
 
 const COLUMNS: &str = "p.id, p.title, p.kind, p.for_whom, p.issuer, p.number, p.dated, p.ends,
     p.place_id, p.kept_note, p.item_id, i.name, p.renewal_id, r.name, p.note, p.created_at,
-    p.updated_at";
+    p.updated_at, p.summary, p.facts, p.read_with, p.read_at";
 
 const JOINS: &str = "papers p LEFT JOIN items i ON i.id = p.item_id
     LEFT JOIN renewals r ON r.id = p.renewal_id";
@@ -40,6 +40,14 @@ fn read(row: &Row, index: &PlaceIndex) -> rusqlite::Result<Paper> {
         renewal_name: row.get(13)?,
         note: row.get(14)?,
         files: Vec::new(),
+        summary: row.get(17)?,
+        // Facts a newer MATHOM wrote in a way this one can't read are left out.
+        facts: row
+            .get::<_, Option<String>>(18)?
+            .and_then(|json| serde_json::from_str(&json).ok())
+            .unwrap_or_default(),
+        read_with: row.get(19)?,
+        read_at: row.get(20)?,
         created_at: row.get(15)?,
         updated_at: row.get(16)?,
     })

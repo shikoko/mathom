@@ -38,7 +38,10 @@ pub use edits::*;
 pub use error::{Error, Result};
 pub use model_files::MODEL_TYPES;
 pub use model_types::*;
-pub use papers::{Lit, Paper, PaperFile, PaperFound, PaperHit, PaperInput, PaperKind, PaperRead};
+pub use papers::{
+    Lit, Paper, PaperFact, PaperFile, PaperFound, PaperHit, PaperInput, PaperKind, PaperRead,
+    PaperReading, PaperReadout, PaperSource,
+};
 pub use renewals::{
     DueReminder, Every, EveryUnit, ReminderSettings, Renewal, RenewalFile, RenewalInput,
     RenewalKind, RenewalVerb,
