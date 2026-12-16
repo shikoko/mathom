@@ -227,7 +227,7 @@
   // can lift and settle as you move between them. Furniture that has been put
   // on the plan stands in its room; tapping a room opens it as a set.
   let no3d = $state(false);
-  /** The room on show fills the house's tile: the camera's inside its scan, or close to its set. */
+  /** The house fills its tile: the camera's inside a room's scan, or has come close. */
   let houseCovered = $state(false);
   /** Models that wouldn't load: their pieces stay blocks. */
   let brokenModels = $state<Set<string>>(new Set());
@@ -1053,7 +1053,7 @@
       {#if room}
         <HouseCaption heading={room.name} {summary} items={roomItems} moreHref={paths.items(focus)} pills={PILLS} inside={houseCovered} />
       {:else}
-        <HouseCaption heading={level?.name ?? "Your home"} summary={levelSummary + (rooms.length ? " · Tap a room to look inside" : "")} />
+        <HouseCaption heading={level?.name ?? "Your home"} summary={levelSummary + (rooms.length ? " · Tap a room to look inside" : "")} inside={houseCovered} />
       {/if}
     {/if}
   </div>

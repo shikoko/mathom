@@ -57,9 +57,13 @@ export interface Level {
   mats: THREE.ShaderMaterial[];
   pieceMat: THREE.ShaderMaterial;
   pieceMesh: THREE.Mesh;
-  /** How far each piece's blocks are hidden by its model, by piece index (red, 0 to 255). */
+  /**
+   * How far each piece's blocks are hidden by its model, by piece index (red,
+   * 0 to 255), and each room by its scan, by room index (green a mesh, blue a
+   * splat).
+   */
   hidden: THREE.DataTexture;
-  /** The room (index) whose model is showing in its set, standing in for its floor, walls and furniture; -1 none. */
+  /** The room (index) whose scan is showing in its set, standing in for its floor, walls and furniture; -1 none. */
   covered: number;
   wallMat: THREE.ShaderMaterial;
   pick: THREE.Mesh[];
@@ -105,8 +109,7 @@ function uniforms(p: Palette, extra: Record<string, THREE.Vector3>) {
     uSelColor: { value: p.accent },
     uHidden: { value: NONE_HIDDEN },
     uHiddenSize: { value: 1 },
-    uNoRoom: { value: -1 },
-    uNoRoomAmt: { value: 0 },
+    uRoomHide: { value: new THREE.Vector2(0, 0) },
   };
   for (const [k, v] of Object.entries(extra)) base[k] = { value: v };
   return base;
@@ -226,7 +229,8 @@ export function buildLevel(data: Level3D, index: number, theme: Theme): Level {
     spots.set(pin.id, spot);
     marks.set(pin.id, new THREE.Vector3(spot.x, SLAB, spot.z));
   });
-  const hidden = new THREE.DataTexture(new Uint8Array((data.pins.length + 1) * 4), data.pins.length + 1, 1);
+  const texels = Math.max(data.pins.length, data.rooms.length) + 1;
+  const hidden = new THREE.DataTexture(new Uint8Array(texels * 4), texels, 1);
   hidden.needsUpdate = true;
   const pieceMat = material(p, SIDE_VERT, SIDE_FRAG, {
     uWall: p.pin,
@@ -238,7 +242,7 @@ export function buildLevel(data: Level3D, index: number, theme: Theme): Level {
   pieceMat.uniforms.uGrow.value = SMALL;
   pieceMat.uniforms.uGrowRest.value = SMALL;
   pieceMat.uniforms.uHidden.value = hidden;
-  pieceMat.uniforms.uHiddenSize.value = data.pins.length + 1;
+  pieceMat.uniforms.uHiddenSize.value = texels;
   const pieceMesh = new THREE.Mesh(pb.geometry(), pieceMat);
   pieceMesh.renderOrder = 2;
   group.add(pieceMesh);
@@ -284,6 +288,12 @@ export function buildLevel(data: Level3D, index: number, theme: Theme): Level {
     uAccentWallDark: p.accentWallDark,
   });
   wallMat.uniforms.uLitMix.value = 0.08;
+  // A room's mesh scan hides its floor, sides and walls; a splat scan only its walls.
+  for (const [m, hide] of [[floorMat, [1, 0]], [sideMat, [1, 0]], [wallMat, [1, 1]]] as const) {
+    m.uniforms.uHidden.value = hidden;
+    m.uniforms.uHiddenSize.value = texels;
+    m.uniforms.uRoomHide.value.set(...hide);
+  }
   const wallMesh = new THREE.Mesh(wallGeo, wallMat);
   wallMesh.renderOrder = 3;
   group.add(wallMesh);

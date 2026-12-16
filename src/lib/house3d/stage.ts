@@ -17,7 +17,7 @@ import type { Orbit } from "../plan";
 import { facing, setSides, type SetSide } from "./set";
 import { DOWN, SLAB, SMALL, STOREY, WALL } from "./geometry";
 import { buildLevel, ease, type Level } from "./level";
-import { HOUSE_FOV, placeCamera, SET } from "./camera";
+import { HOUSE_FOV, houseLook, placeCamera, SET } from "./camera";
 import { anchorsOf, spreadMarks, type SetMarks } from "./marks";
 import { Models } from "./models";
 import { SetZoom, type SetFrame } from "./zoom";
@@ -80,6 +80,8 @@ export class HouseStage {
   /** What the house view looks at and how much it fits, eased between levels. */
   private look = { from: new THREE.Vector4(), to: new THREE.Vector4(), t0: 0, dur: 0 };
   private lookNow = new THREE.Vector4();
+  /** Half the level's width and depth round its middle, for how far the house may slide. */
+  private reach = { x: 200, z: 200 };
   private lastPose = { spin: NaN, tilt: NaN };
   private lastCam: number[] = [];
   private raf = 0;
@@ -198,6 +200,7 @@ export class HouseStage {
   setCurrent(id: string | null) {
     if (id === this.current) return;
     this.current = id;
+    this.zoom.reset(this.still);
     this.applyLevels(false);
     this.reframe(false);
     this.invalidate();
@@ -324,24 +327,11 @@ export class HouseStage {
     this.blend = { from: this.blend.now, to, t0: this.clock(), dur, now: dur ? this.blend.now : to };
   }
 
-  /** What the view from afar fits: the level's middle, and the radius round it. */
-  private framing(): THREE.Vector4 {
-    const cur = this.currentLevel();
-    const base = (cur?.index ?? 0) * STOREY + SLAB;
-    const rooms = cur?.data.rooms ?? [];
-    if (rooms.length === 0) return new THREE.Vector4(0, base, 0, 200);
-    let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
-    for (const r of rooms) {
-      x0 = Math.min(x0, r.rect.x);
-      y0 = Math.min(y0, r.rect.y);
-      x1 = Math.max(x1, r.rect.x + r.rect.w);
-      y1 = Math.max(y1, r.rect.y + r.rect.h);
-    }
-    return new THREE.Vector4((x0 + x1) / 2, base, (y0 + y1) / 2, Math.hypot(x1 - x0, y1 - y0) / 2);
-  }
-
+  /** Frames the level in view from afar, in a moment unless `now`. */
   private reframe(now: boolean) {
-    const to = this.framing();
+    const cur = this.currentLevel();
+    const { look: to, reach } = houseLook(cur?.data.rooms ?? [], (cur?.index ?? 0) * STOREY + SLAB);
+    this.reach = reach;
     if (now || this.still || this.lookNow.w === 0) {
       this.lookNow.copy(to);
       this.look = { from: to.clone(), to: to.clone(), t0: 0, dur: 0 };
@@ -407,23 +397,23 @@ export class HouseStage {
     return true;
   }
 
-  // Closer to a set or further back, and sliding along it once close.
+  // Closer to the house or the set on show, or further back, and sliding along once close.
 
-  /** Comes `factor` times closer to the set on show, towards (x, y) on the canvas; straight there with `now`. */
+  /** Comes `factor` times closer, towards (x, y) on the canvas; straight there with `now`. */
   zoomBy(factor: number, x = this.w / 2, y = this.h / 2, now = false) {
-    if (!this.frame || this.blend.now < 1 || this.inside) return;
+    if (!this.frame || this.blend.dur || this.inside) return;
     this.zoom.by(factor, (x / this.w) * 2 - 1, 1 - (y / this.h) * 2, this.frame, now || this.still);
     this.invalidate();
   }
 
-  /** Slides the set on show with the hand, by (dx, dy) pixels. */
+  /** Slides the house or the set on show with the hand, by (dx, dy) pixels. */
   slideBy(dx: number, dy: number) {
-    if (!this.frame || this.blend.now < 1 || this.inside) return;
+    if (!this.frame || this.blend.dur || this.inside) return;
     this.zoom.slide((dx / this.w) * 2, (-dy / this.h) * 2, this.frame);
     this.invalidate();
   }
 
-  /** Back to the set as framed. */
+  /** Back to the house or the set as framed. */
   zoomReset() {
     this.zoom.reset(this.still);
     this.invalidate();
@@ -554,7 +544,7 @@ export class HouseStage {
       settled: !camMoving && !this.drag,
       open: this.open,
       turning: (!this.open && !!this.drag?.moved) || zooming,
-      zoom: this.open ? this.zoom.level : 1,
+      zoom: this.zoom.level,
       scan: this.open && !!rooms?.ready,
       inside: !!rooms?.isInside,
     });
@@ -638,7 +628,7 @@ export class HouseStage {
   private place() {
     const found = this.blend.now > 0.0005 ? this.find(this.setRoom) : null;
     const set = found ? { corners: found.level.corners[found.index], base: found.level.index * STOREY + SLAB } : null;
-    const view = { look: this.lookNow, pose: this.pose, w: this.w, h: this.h, rails: this.rails, aside: this.aside, blend: this.blend.now };
+    const view = { look: this.lookNow, reach: this.reach, pose: this.pose, w: this.w, h: this.h, rails: this.rails, aside: this.aside, blend: this.blend.now };
     this.frame = placeCamera(this.camera, view, set, this.models.insideView(), this.zoom.now);
   }
 

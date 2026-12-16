@@ -2,6 +2,10 @@
 // the canvas matches the CSS around it. Every room carries its index (aRoom)
 // and its own colour, if it has one (aTint, with how much in w). One room can
 // be on its own (uSolo), with the rest sinking and fading (uOthers 1 to 0).
+// A room whose scan stands in for it is hidden by a texel of its own in
+// uHidden: green how far its mesh scan does (its floor, walls and sides go),
+// blue how far its splat scan does (its walls go); uRoomHide picks which
+// count for a mesh.
 
 import { WALL } from "./geometry";
 
@@ -9,10 +13,14 @@ const COMMON_VERT = /* glsl */ `
   attribute float aRoom;
   attribute vec4 aTint;
   uniform float uSolo, uOthers;
+  uniform sampler2D uHidden;
+  uniform float uHiddenSize;
+  uniform vec2 uRoomHide;
   varying float vRoom;
   varying float vOther;
   varying vec4 vTint;
   varying vec3 vLocal;
+  varying float vModelled;
   float otherRoom() { return step(-0.5, uSolo) * step(0.5, abs(aRoom - uSolo)); }
   float sink(inout vec3 p) {
     float other = otherRoom();
@@ -21,20 +29,22 @@ const COMMON_VERT = /* glsl */ `
     vOther = other;
     vTint = aTint;
     vLocal = position;
+    vModelled = min(1.0, dot(texture2D(uHidden, vec2((aRoom + 0.5) / uHiddenSize, 0.5)).gb, uRoomHide));
     return other;
   }
 `;
 
 const COMMON_FRAG = /* glsl */ `
   uniform vec3 uBg;
-  uniform float uLit, uHot, uDim, uFade, uOthers, uNoRoom, uNoRoomAmt;
+  uniform float uLit, uHot, uDim, uFade, uOthers;
   varying float vRoom;
   varying float vOther;
   varying vec4 vTint;
   varying vec3 vLocal;
+  varying float vModelled;
   float isRoom(float index) { return 1.0 - step(0.5, abs(vRoom - index)); }
-  // A room whose model stands in for its floor and walls.
-  float modelled() { return isRoom(uNoRoom) * uNoRoomAmt; }
+  // A room whose scan stands in for its floor and walls.
+  float modelled() { return vModelled; }
   vec4 finish(vec3 c) {
     c = mix(c, uBg, uDim);
     float a = uFade * mix(1.0, uOthers, vOther);
@@ -102,14 +112,12 @@ export const SIDE_VERT = /* glsl */ `
   ${COMMON_VERT}
   attribute float aKind;
   uniform float uGrow, uGrowRest, uFloorY;
-  // Pieces drawn as their models instead: one texel each, by piece index.
-  uniform sampler2D uHidden;
-  uniform float uHiddenSize;
   varying vec3 vN;
   varying float vUp;
   varying float vKind;
   varying float vHide;
   void main() {
+    // Pieces drawn as their models instead: one texel each, by piece index (red).
     vHide = texture2D(uHidden, vec2((aKind + 0.5) / uHiddenSize, 0.5)).r;
     vec3 p = position;
     // Furniture grows up from the floor as its room opens.

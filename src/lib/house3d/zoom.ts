@@ -1,10 +1,11 @@
-// Coming closer to a room open as a set, or standing back from it, and
-// sliding along it once close. The set as framed is a zoom of 1. The wheel,
-// a pinch, the keys and the buttons go from there towards what's under the
-// pointer, which stays where it is on the canvas as the camera comes in.
+// Coming closer to the house from afar or a room open as a set, or standing
+// back from it, and sliding along it once close. As framed is a zoom of 1.
+// The wheel, a pinch, the keys and the buttons go from there towards what's
+// under the pointer, which stays where it is on the canvas as the camera
+// comes in.
 //
-// No drawing here: camera.ts stands the camera `away` times as far from the
-// set as it's framed (1 / the zoom), looking at the set's middle moved by
+// No drawing here: camera.ts stands the camera `away` times as far as it
+// frames the house or the set (1 / the zoom), looking at its middle moved by
 // `slide` (in plan units, world axes).
 
 /** As close as it comes and as far as it stands back, and how far a button or key press goes. */
@@ -16,9 +17,9 @@ export interface Vec {
   z: number;
 }
 
-/** The set as the camera last framed it, for the sums: in world units. */
+/** The house or the set as the camera last framed it, for the sums: in world units. */
 export interface SetFrame {
-  /** How far the camera stands from the set's middle at a zoom of 1. */
+  /** How far the camera stands from the middle at a zoom of 1. */
   dist: number;
   /** The way across and up the canvas. */
   right: Vec;
@@ -26,7 +27,7 @@ export interface SetFrame {
   /** Half the lens, across and up, as tangents. */
   tanH: number;
   tanV: number;
-  /** How far the middle may slide each way, to the room's walls, floor and wall tops. */
+  /** How far the middle may slide each way: to a set's walls, floor and wall tops, or the house's edges. */
   lo: Vec;
   hi: Vec;
 }
@@ -39,7 +40,8 @@ export interface Zoomed {
 
 const AXES = ["x", "y", "z"] as const;
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
-const awayFor = (away: number) => clamp(away, 1 / ZOOM.most, 1 / ZOOM.least);
+/** Within reach, and as framed when only rounding says otherwise (in and back out again). */
+const awayFor = (away: number) => (Math.abs(away - 1) < 1e-9 ? 1 : clamp(away, 1 / ZOOM.most, 1 / ZOOM.least));
 
 /**
  * How far the middle may slide at a zoom of 1 / `away`: nowhere as framed
@@ -84,14 +86,14 @@ export function wheelFactor(e: { deltaY: number; deltaMode: number; ctrlKey: boo
   return Math.exp(-clamp(px, -400, 400) * (e.ctrlKey ? 0.01 : 0.002));
 }
 
-/** A set's zoom as shown, easing towards where it's headed. */
+/** The zoom as shown, easing towards where it's headed. */
 export class SetZoom {
   now: Zoomed = { away: 1, slide: { x: 0, y: 0, z: 0 } };
   to: Zoomed = { away: 1, slide: { x: 0, y: 0, z: 0 } };
   /** Moved by hand since the last frame. */
   private touched = false;
 
-  /** Where it's headed, as a zoom: 1 is the set as framed. */
+  /** Where it's headed, as a zoom: 1 is as framed. */
   get level(): number {
     return 1 / this.to.away;
   }
@@ -108,7 +110,7 @@ export class SetZoom {
     this.snap();
   }
 
-  /** Back to the set as framed. */
+  /** Back to as framed. */
   reset(now: boolean) {
     this.to = { away: 1, slide: { x: 0, y: 0, z: 0 } };
     if (now) this.snap();
