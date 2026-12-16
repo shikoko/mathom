@@ -181,6 +181,8 @@ pub fn run() {
             assistant::scan::edit_suggestion,
             assistant::scan::settle_scan,
             assistant::scan::delete_scan,
+            assistant::papers::read_paper,
+            assistant::papers::ask_papers,
             updates::can_update_app,
             updates::check_for_update,
             updates::download_update,

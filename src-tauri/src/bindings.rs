@@ -13,7 +13,7 @@ use ts_rs::{Config, ExportError, TS};
 /// Every type the interface uses directly. The types they're made of come
 /// along with them.
 fn export(cfg: &Config) -> Result<(), ExportError> {
-    use crate::assistant::{self, ollama, scan};
+    use crate::assistant::{self, ollama, papers, scan};
     use crate::{ai_apps, backup, frame, keys, updates, vault};
     use mathom_core::*;
 
@@ -32,6 +32,9 @@ fn export(cfg: &Config) -> Result<(), ExportError> {
     Paper::export_all(cfg)?;
     PaperInput::export_all(cfg)?;
     PaperFound::export_all(cfg)?;
+    PaperReadout::export_all(cfg)?;
+    papers::PagePicture::export_all(cfg)?;
+    papers::PaperAnswer::export_all(cfg)?;
     // Renewals and reminders.
     Renewal::export_all(cfg)?;
     RenewalInput::export_all(cfg)?;

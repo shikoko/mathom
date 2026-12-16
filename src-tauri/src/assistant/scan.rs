@@ -3,7 +3,6 @@
 //! hears `scans-changed` whenever a scan finishes or fails.
 
 use std::path::PathBuf;
-use std::time::Instant;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -12,8 +11,10 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 use ts_rs::TS;
 
-use super::reading::{Ask, BoxOrder, EDGE};
-use super::{Assistant, Provider, ollama, providers};
+use super::Assistant;
+use super::asking::{self, Question};
+use super::boxes::BoxOrder;
+use super::reading::{Ask, EDGE};
 use crate::AppState;
 use crate::commands::with;
 
@@ -147,7 +148,7 @@ async fn look(app: &AppHandle, assistant: &Assistant, id: &str) -> Result<Found,
     if !settings.on {
         return Err("The assistant was turned off. Turn it on in Settings to scan this.".into());
     }
-    let (Some(provider), Some(model)) = (settings.provider, settings.model) else {
+    let (Some(provider), Some(_)) = (settings.provider, settings.model) else {
         return Err("Pick where the assistant runs in Settings.".into());
     };
     let (photo, places, currency) = with(&app.state::<AppState>(), |s| {
@@ -159,24 +160,17 @@ async fn look(app: &AppHandle, assistant: &Assistant, id: &str) -> Result<Found,
             .await
             .map_err(|e| e.to_string())?
             .map_err(|e| e.to_string())?;
-    let order = if provider == Provider::Gemini {
-        BoxOrder::YFirst
-    } else {
-        BoxOrder::XFirst
-    };
-    let ask = Ask::new(&places, &currency, order, (picture.width, picture.height));
-    let encoded = STANDARD.encode(&picture.jpeg);
-    let started = Instant::now();
-    let text = if provider == Provider::Ollama {
-        ollama::chat(&assistant.http, &model, &ask, &encoded).await?
-    } else {
-        let key = assistant.key(provider)?;
-        providers::read_photo(&assistant.http, provider, &key, &model, &ask, &encoded).await?
-    };
-    let millis = started.elapsed().as_millis() as i64;
+    let ask = Ask::new(
+        &places,
+        &currency,
+        BoxOrder::of(provider),
+        (picture.width, picture.height),
+    );
+    let question = Question::about_photo(&ask, STANDARD.encode(&picture.jpeg));
+    let answered = asking::put(assistant, &question).await?;
     Ok(Found {
-        model,
-        millis,
-        ..ask.read(&text)?
+        model: answered.model,
+        millis: answered.millis,
+        ..ask.read(&answered.text)?
     })
 }

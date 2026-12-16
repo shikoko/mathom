@@ -3,4 +3,4 @@
 /**
  * How the words on a file's pages were read.
  */
-export type PaperRead = "pdf";
+export type PaperRead = "pdf" | "assistant";

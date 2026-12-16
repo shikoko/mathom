@@ -4,7 +4,10 @@
 //! set to lives in `assistant.json` in the data folder; keys live in the
 //! system's store for secrets (see `keys`).
 
+pub mod asking;
+pub mod boxes;
 pub mod ollama;
+pub mod papers;
 pub mod providers;
 pub mod reading;
 pub mod scan;

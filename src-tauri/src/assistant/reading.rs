@@ -2,9 +2,11 @@
 //! the answer it asks for, and reading that answer back into suggestions.
 //! The same words and shape go to every provider, so they all suggest alike.
 
-use mathom_core::{Detail, Found, NewSuggestion, PhotoBox, PlacePath, ScanKind};
+use mathom_core::{Detail, Found, NewSuggestion, PlacePath, ScanKind};
 use serde::Deserialize;
 use serde_json::{Value, json};
+
+use super::boxes::BoxOrder;
 
 /// The longest side of the photo the assistant is sent. Claude reads up to
 /// this without shrinking it again; the others read it as sharply.
@@ -12,15 +14,6 @@ pub const EDGE: u32 = 1568;
 
 /// The most suggestions kept from one photo.
 const MOST: usize = 60;
-
-/// How a provider writes where a thing is on the photo. Gemini was trained
-/// on `[ymin, xmin, ymax, xmax]`, so it's asked for that; the rest for
-/// `[x_min, y_min, x_max, y_max]`. Both run from 0 to 1000.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum BoxOrder {
-    XFirst,
-    YFirst,
-}
 
 /// One question about one photo.
 pub struct Ask {
@@ -137,7 +130,7 @@ impl Ask {
         let price = thing.price.filter(|p| p.is_finite() && *p > 0.0);
         NewSuggestion {
             name: thing.name.trim().to_string(),
-            photo_box: self.photo_box(&thing.r#box),
+            photo_box: self.order.spot(&thing.r#box, (self.width, self.height)),
             details: thing
                 .details
                 .into_iter()
@@ -175,47 +168,12 @@ impl Ask {
             .or_else(|| self.places.iter().find(|p| p.as_str() == id))
             .cloned()
     }
-
-    /// A box as fractions of the photo. Some models answer in pixels of the
-    /// photo they were sent instead of 0 to 1000, so a box past 1000 is read
-    /// as pixels.
-    fn photo_box(&self, raw: &[f64]) -> Option<PhotoBox> {
-        let [a, b, c, d] = <[f64; 4]>::try_from(raw).ok()?;
-        if ![a, b, c, d].iter().all(|v| v.is_finite()) {
-            return None;
-        }
-        let (x0, y0, x1, y1) = match self.order {
-            BoxOrder::XFirst => (a, b, c, d),
-            BoxOrder::YFirst => (b, a, d, c),
-        };
-        let pixels = x0.max(x1) > 1000.5 || y0.max(y1) > 1000.5;
-        let (sx, sy) = if pixels {
-            (self.width as f64, self.height as f64)
-        } else {
-            (1000.0, 1000.0)
-        };
-        let fit = |v: f64, s: f64| (v / s).clamp(0.0, 1.0);
-        let (left, right) = (fit(x0.min(x1), sx), fit(x0.max(x1), sx));
-        let (top, bottom) = (fit(y0.min(y1), sy), fit(y0.max(y1), sy));
-        let (w, h) = (right - left, bottom - top);
-        (w > 0.005 && h > 0.005).then_some(PhotoBox {
-            x: left,
-            y: top,
-            w,
-            h,
-        })
-    }
 }
 
 /// The answer's shape. Every field is required and nothing else is allowed,
 /// which is what OpenAI's strict mode needs and what the others accept.
 fn schema(order: BoxOrder) -> Value {
-    let box_note = match order {
-        BoxOrder::XFirst => {
-            "[x_min, y_min, x_max, y_max], each from 0 to 1000 across the photo's width and height"
-        }
-        BoxOrder::YFirst => "[ymin, xmin, ymax, xmax], each from 0 to 1000",
-    };
+    let box_note = order.note();
     json!({
         "type": "object",
         "properties": {
@@ -389,25 +347,6 @@ mod tests {
         assert_eq!(case.price_cents, None);
         assert!(!case.price_seen, "no price, nothing seen");
         assert_eq!(case.sure, 1);
-    }
-
-    fn near(b: PhotoBox, want: [f64; 4]) -> bool {
-        [b.x, b.y, b.w, b.h]
-            .iter()
-            .zip(want)
-            .all(|(got, want)| (got - want).abs() < 1e-9)
-    }
-
-    #[test]
-    fn reads_boxes_the_way_each_provider_writes_them() {
-        let gemini = Ask::new(&[], "EUR", BoxOrder::YFirst, (1000, 500));
-        let b = gemini.photo_box(&[100.0, 200.0, 300.0, 600.0]).unwrap();
-        assert!(near(b, [0.2, 0.1, 0.4, 0.2]), "{b:?}");
-        let pixels = Ask::new(&[], "EUR", BoxOrder::XFirst, (1568, 1032));
-        let b = pixels.photo_box(&[784.0, 516.0, 1568.0, 1032.0]).unwrap();
-        assert!(near(b, [0.5, 0.5, 0.5, 0.5]), "{b:?}");
-        assert!(pixels.photo_box(&[1.0, 2.0, 3.0]).is_none());
-        assert!(pixels.photo_box(&[500.0, 500.0, 500.0, 900.0]).is_none());
     }
 
     #[test]

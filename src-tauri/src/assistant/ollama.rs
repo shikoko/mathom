@@ -11,7 +11,7 @@ use reqwest::Client;
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use super::reading::Ask;
+use super::asking::Question;
 
 /// Where Ollama listens: `OLLAMA_HOST` if it's set, like Ollama itself reads it.
 pub fn base_url() -> String {
@@ -231,32 +231,26 @@ impl Tally {
 /// Asks a model on this computer what's on a photo. Returns its answer.
 /// A model that isn't loaded yet takes a while to start, and a computer
 /// without a fast graphics card reads slowly, so it gets a long time.
-pub async fn chat(http: &Client, model: &str, ask: &Ask, photo: &str) -> Result<String, String> {
-    chat_at(http, &base_url(), model, ask, photo).await
+pub async fn chat(http: &Client, model: &str, question: &Question) -> Result<String, String> {
+    chat_at(http, &base_url(), model, question).await
 }
 
-async fn chat_at(
-    http: &Client,
-    base: &str,
-    model: &str,
-    ask: &Ask,
-    photo: &str,
-) -> Result<String, String> {
+async fn chat_at(http: &Client, base: &str, model: &str, q: &Question) -> Result<String, String> {
     // Ollama's guide suggests putting the shape in the words as well.
     let prompt = format!(
         "{}\n\nAnswer with JSON in this shape:\n{}",
-        ask.prompt, ask.schema
+        q.prompt, q.schema
     );
     let response = http
         .post(format!("{base}/api/chat"))
         .json(&json!({
             "model": model,
             "stream": false,
-            "format": ask.schema,
+            "format": q.schema,
             "options": { "temperature": 0 },
             "messages": [
-                { "role": "system", "content": ask.system },
-                { "role": "user", "content": prompt, "images": [photo] }
+                { "role": "system", "content": q.system },
+                { "role": "user", "content": prompt, "images": q.pictures }
             ]
         }))
         .timeout(Duration::from_secs(600))
@@ -278,7 +272,7 @@ async fn chat_at(
     }
     if !status.is_success() {
         return Err(format!(
-            "Ollama couldn't read the photo: {}",
+            "Ollama couldn't answer: {}",
             error_in(&text).unwrap_or_else(|| status.to_string())
         ));
     }
@@ -314,6 +308,8 @@ fn error_in(text: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::boxes::BoxOrder;
+    use super::super::reading::Ask;
     use super::*;
 
     #[test]
@@ -407,13 +403,9 @@ mod tests {
         (base, handle)
     }
 
-    fn ask() -> Ask {
-        Ask::new(
-            &[],
-            "EUR",
-            super::super::reading::BoxOrder::XFirst,
-            (100, 80),
-        )
+    fn ask() -> Question {
+        let ask = Ask::new(&[], "EUR", BoxOrder::XFirst, (100, 80));
+        Question::about_photo(&ask, "QUJD".into())
     }
 
     #[test]
@@ -425,8 +417,7 @@ mod tests {
         crate::assistant::install_crypto();
         let http = Client::new();
         let answer =
-            tauri::async_runtime::block_on(chat_at(&http, &base, "qwen3-vl:8b", &ask(), "QUJD"))
-                .unwrap();
+            tauri::async_runtime::block_on(chat_at(&http, &base, "qwen3-vl:8b", &ask())).unwrap();
         assert_eq!(answer, r#"{"title":"Shelf","items":[]}"#);
         let request = server.join().unwrap();
         assert!(request.starts_with("POST /api/chat"), "{request}");
@@ -443,8 +434,8 @@ mod tests {
         let (base, _server) = stub(404, r#"{"error":"model 'gone' not found"}"#);
         crate::assistant::install_crypto();
         let http = Client::new();
-        let error = tauri::async_runtime::block_on(chat_at(&http, &base, "gone", &ask(), "QUJD"))
-            .unwrap_err();
+        let error =
+            tauri::async_runtime::block_on(chat_at(&http, &base, "gone", &ask())).unwrap_err();
         assert_eq!(
             error,
             "Ollama hasn't got gone any more. Pick another model in Settings."
