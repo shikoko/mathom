@@ -1,8 +1,9 @@
 <script lang="ts">
   // One paper, beside the list: its pages as they are, with words looked for
   // lit; what it is, its number to copy, when it ends and the renewal that
-  // reminds you, where the original is kept, the item it's for, and its
-  // files. Edit and delete at the foot.
+  // reminds you, where the original is kept, the item it's for, what the
+  // assistant read off it, and its files. Edit and delete at the foot.
+  import { untrack } from "svelte";
   import { cubicOut } from "svelte/easing";
   import { fly } from "svelte/transition";
   import type { Paper } from "../api";
@@ -12,8 +13,9 @@
   import { words } from "../platform";
   import { paths } from "../router.svelte";
   import { when } from "../renewals/model";
-  import { keptIn, kindOne, pagesOf } from "./model";
+  import { findWords, keptIn, kindOne, pagesOf } from "./model";
   import PageView from "./PageView.svelte";
+  import PaperFacts from "./PaperFacts.svelte";
   import { papers } from "./state.svelte";
 
   let { paper: p, onclose }: { paper: Paper; onclose: () => void } = $props();
@@ -25,9 +27,25 @@
   const files = $derived(
     p.files.map((f) => ({ ...f, label: f.pages && f.pages > 1 ? `${f.pages} pages` : null })),
   );
+  /** A fact or an answer pointed at on this page, or else the words looked for. */
+  const look = $derived(
+    papers.look && papers.look.paperId === p.id && (!papers.look.fileId || (at?.file.id === papers.look.fileId && at.page === papers.look.page))
+      ? papers.look
+      : null,
+  );
 
   let width = $state(0);
+  let panel = $state<HTMLElement>();
   let sheet = $state<HTMLElement>();
+  // Pointed at a fact or an answer, the page comes back into view. Only the
+  // panel scrolls: the screen behind it stays where it is.
+  $effect(() => {
+    if (look) untrack(() => {
+      if (panel && sheet && sheet.offsetTop < panel.scrollTop) {
+        panel.scrollTo({ top: Math.max(0, sheet.offsetTop - 18), behavior: "smooth" });
+      }
+    });
+  });
   let copied = $state(false);
   let deleting = $state(false);
 
@@ -51,7 +69,7 @@
 
 <svelte:window {onkeydown} />
 
-<aside class="panel" aria-label={p.title} in:fly={{ x: 24, duration: 220, easing: cubicOut }}>
+<aside class="panel" aria-label={p.title} bind:this={panel} in:fly={{ x: 24, duration: 220, easing: cubicOut }}>
   <header>
     <span class="label">{kindOne(p.kind)}{p.forWhom ? ` · ${p.forWhom}` : ""}</span>
     <button class="btn icon close" aria-label="Close" title="Close" onclick={onclose}><Icon name="close" size={14} /></button>
@@ -59,11 +77,21 @@
   <div class="title">
     <h2>{p.title}</h2>
     {#if p.issuer || p.dated}<p class="from">{[p.issuer, p.dated && shortDate(p.dated)].filter(Boolean).join(" · ")}</p>{/if}
+    {#if p.summary}<p class="summary">{p.summary}</p>{/if}
   </div>
 
   {#if at}
     <div class="sheet" bind:clientWidth={width} bind:this={sheet}>
-      {#if width > 0}<PageView {at} {width} find={papers.query} onlit={(top) => sheet?.scrollTo({ top: top - 60, behavior: "smooth" })} />{/if}
+      {#if width > 0}
+        <PageView
+          {at}
+          {width}
+          find={look ? look.find : findWords(papers.query)}
+          phrase={look?.phrase ?? ""}
+          spot={look?.spot ?? null}
+          onlit={(top) => sheet?.scrollTo({ top: top - 60, behavior: "smooth" })}
+        />
+      {/if}
     </div>
     {#if pages.length > 1}
       <div class="flip mono">
@@ -120,6 +148,8 @@
       <div><dt class="label">For</dt><dd><a class="link" href={paths.item(p.itemId)}>{p.itemName}</a></dd></div>
     {/if}
   </dl>
+
+  <PaperFacts paper={p} />
 
   {#if p.note}<p class="note">{p.note}</p>{/if}
 
@@ -185,6 +215,13 @@
     margin-top: 2px;
     font-size: 13px;
     color: var(--muted);
+  }
+
+  .summary {
+    margin-top: 8px;
+    font-size: 13.5px;
+    line-height: 1.5;
+    color: var(--text-2);
   }
 
   /* The page scrolls in its own frame, so what's known about it stays in view. */

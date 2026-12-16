@@ -42,7 +42,7 @@
     {
       id: "assistant",
       name: "AI assistant",
-      note: "Scans photos and receipts, and lets your AI apps look things up",
+      note: "Scans photos and receipts, reads your papers, and lets your AI apps look things up",
       status: assistant.settings ? assistant.summary : "",
       light: assistant.settings?.on ? "on" : null,
     },

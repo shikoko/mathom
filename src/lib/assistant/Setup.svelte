@@ -36,7 +36,7 @@
     {
       id: "cloud" as const,
       title: "With an AI provider",
-      text: "Quicker and better at reading labels. What you scan is sent to the provider you pick, and you pay them for what you use.",
+      text: "Quicker and better at reading labels. What you scan, and papers you have it read or ask about, is sent to the provider you pick, and you pay them for what you use.",
       meters: [
         { label: "PRIVATE", value: 2 },
         { label: "FAST", value: 5 },

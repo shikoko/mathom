@@ -1,7 +1,20 @@
 import { describe, expect, it } from "vitest";
-import type { Crumb, Paper, PaperFile } from "../api";
-import { kindFrom, pageIndex, pagesOf, spotOf, titleFrom, unread } from "./model";
-import { wordsAt } from "./pdf";
+import type { Crumb, Paper, PaperAnswer, PaperFile } from "../api";
+import { ledable } from "./led";
+import {
+  answerWords,
+  filledText,
+  findWords,
+  isQuestion,
+  kindFrom,
+  nameGuessed,
+  pageIndex,
+  pagesOf,
+  spotOf,
+  titleFrom,
+  unread,
+} from "./model";
+import { phraseAt, wordsAt } from "./pdf";
 
 const file = (id: string, fileName: string, mime: string | null, pages: number | null, read = false): PaperFile => ({
   id,
@@ -31,6 +44,10 @@ const paper = (files: PaperFile[]): Paper => ({
   renewalName: null,
   note: null,
   files,
+  summary: null,
+  facts: [],
+  readWith: null,
+  readAt: null,
   createdAt: "",
   updatedAt: "",
 });
@@ -104,5 +121,59 @@ describe("where words sit", () => {
     ];
     expect(spotOf(path)).toEqual({ levelId: "l", roomId: "r", zoneId: null, furnitureId: "f" });
     expect(spotOf([])).toEqual({ levelId: null, roomId: null, zoneId: null, furnitureId: null });
+  });
+});
+
+describe("questions for the assistant", () => {
+  it("tells a question from words to find", () => {
+    expect(isQuestion("What's the excess on the home insurance?")).toBe(true);
+    expect(isQuestion("when does my passport end")).toBe(true);
+    expect(isQuestion("excess?")).toBe(false);
+    expect(isQuestion("insurance excess")).toBe(false);
+    expect(isQuestion("Isle of Wight")).toBe(false);
+  });
+
+  it("finds a question's own words, and lights an answer's", () => {
+    expect(findWords("What's the excess on my home insurance?")).toBe("excess home insurance");
+    expect(findWords("Tenancy agreement")).toBe("Tenancy agreement");
+    const answer = { quote: "", short: "€250" } as PaperAnswer;
+    expect(answerWords(answer)).toBe("250");
+    expect(answerWords({ ...answer, quote: "not less than two months' notice" })).toBe("not less than two months notice");
+  });
+
+  it("knows a name that was only taken from the file's", () => {
+    const scanned = { ...paper([file("f", "Scan_0042.jpg", "image/jpeg", 1)]), title: "Scan_0042" };
+    expect(nameGuessed(scanned)).toBe(true);
+    expect(nameGuessed({ ...paper([file("f", "home-insurance.pdf", "application/pdf", 1)]), title: "Home insurance" })).toBe(true);
+    expect(nameGuessed({ ...scanned, title: "Car inspection" })).toBe(false);
+    expect(nameGuessed(paper([]))).toBe(false);
+  });
+
+  it("says what the assistant filled in", () => {
+    expect(filledText("Passport", [])).toBe("Read Passport.");
+    expect(filledText("Passport", ["number"])).toBe("Read Passport. Filled in its number.");
+    expect(filledText("Lease", ["forWhom", "dated", "ends"])).toBe("Read Lease. Filled in who it's for, its date and when it ends.");
+  });
+
+  it("shows short answers in LED cells", () => {
+    expect(ledable("€250")).toBe(true);
+    expect(ledable("18 Feb 2027")).toBe(true);
+    expect(ledable("Every 3 months")).toBe(true);
+    expect(ledable("Two months' notice in writing")).toBe(false);
+    expect(ledable("Größe")).toBe(false);
+    expect(ledable("")).toBe(false);
+  });
+});
+
+describe("lighting a quote", () => {
+  it("finds a run of words across a page's pieces of text", () => {
+    const pieces = ["After the first six months, the Tenant may end", "this tenancy by giving not less than two", "months' notice in writing."];
+    expect(phraseAt(pieces, ["two", "months", "notice"])).toEqual([
+      [1, 37, 40],
+      [2, 0, 6],
+      [2, 8, 14],
+    ]);
+    expect(phraseAt(pieces, ["three", "months"])).toEqual([]);
+    expect(phraseAt(pieces, [])).toEqual([]);
   });
 });

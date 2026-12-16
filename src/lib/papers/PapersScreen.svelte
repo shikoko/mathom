@@ -1,16 +1,19 @@
 <script lang="ts">
   // Papers: passports, leases, policies, certificates, manuals and receipts,
-  // one to a line, with a box to find words inside them. Picking one opens
-  // it beside the list on its pages; its address says which, so Search and
-  // an item's page can open one, on the page where words were found.
+  // one to a line, with a box to find words inside them, or to ask the
+  // assistant a question about them. Picking one opens it beside the list
+  // on its pages; its address says which, so Search and an item's page can
+  // open one, on the page where words were found.
   import { onMount, untrack } from "svelte";
   import type { Paper, PaperFound } from "../api";
+  import { assistant } from "../assistant/assistant.svelte";
   import Icon from "../components/Icon.svelte";
   import { plural } from "../format";
   import { drawn } from "../motion";
   import { paths, replaceQuietly } from "../router.svelte";
   import { renewals } from "../renewals/state.svelte";
-  import { KINDS } from "./model";
+  import AnswerCard from "./AnswerCard.svelte";
+  import { isQuestion, KINDS } from "./model";
   import Panel from "./Panel.svelte";
   import PaperForm from "./PaperForm.svelte";
   import Register from "./Register.svelte";
@@ -40,10 +43,19 @@
   const rows = $derived.by((): Paper[] => {
     const all = papers.list ?? [];
     const kept = (p: Paper) => !papers.kind || p.kind === papers.kind;
-    if (!found || !papers.found) return all.filter(kept);
+    // A question no paper has all the words of is still answered from them all.
+    if (!found || !papers.found || (asked && !papers.found.length)) return all.filter(kept);
     return papers.found.map((f) => papers.byId(f.paperId)).filter((p): p is Paper => !!p && kept(p));
   });
   const originals = $derived((papers.list ?? []).filter((p) => p.placeId).length);
+  const asked = $derived(isQuestion(papers.query));
+
+  function onkeydown(event: KeyboardEvent) {
+    if (event.key === "Enter" && asked && assistant.settings?.on) {
+      event.preventDefault();
+      void papers.ask(papers.query);
+    }
+  }
 
   function show(p: Paper | null) {
     papers.show(p?.id ?? null);
@@ -68,10 +80,11 @@
         <label class="find">
           <Icon name="search" size={16} />
           <input
-            placeholder="Find words in your papers"
+            placeholder={assistant.settings?.on ? "Find words, or ask a question" : "Find words in your papers"}
             aria-label="Find words in your papers"
             value={papers.query}
             oninput={(e) => papers.find(e.currentTarget.value)}
+            {onkeydown}
             spellcheck="false"
           />
           {#if papers.query}
@@ -107,10 +120,12 @@
       {/each}
     </div>
 
+    <AnswerCard />
+
     <div class="stage" class:with-panel={!!opened}>
       {#if rows.length}
-        <Register {rows} {found} />
-      {:else if papers.query.trim() && papers.found}
+        <Register {rows} found={asked && !papers.found?.length ? null : found} />
+      {:else if papers.query.trim() && papers.found && !asked}
         <p class="nothing muted">No paper has “{papers.query.trim()}” in it.</p>
       {:else}
         <div></div>
@@ -175,7 +190,7 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    width: min(340px, 40vw);
+    width: min(420px, 42vw);
     height: 38px;
     padding: 0 12px;
     border-radius: var(--radius);

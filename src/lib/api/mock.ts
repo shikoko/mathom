@@ -14,7 +14,7 @@ import { modelsIn } from "./preview/models";
 import { aiAppsIn } from "./preview/aiApps";
 import { backupCalls } from "./preview/backup";
 import { renewalsIn } from "./preview/renewals";
-import { papersIn } from "./preview/papers";
+import { papersIn, startingAssistant } from "./preview/papers";
 import { pickFiles, picked } from "./preview/picked";
 import type {
   Api,
@@ -48,7 +48,7 @@ const { previewModels, modelFiles, forgetModels } = modelsIn(lib);
  * like one of that provider's.
  */
 const ai = {
-  settings: { on: false, provider: null, model: null, keys: {} } as AssistantSettings,
+  settings: startingAssistant(),
   models: [{ name: "llama3.1:8b", size: 4.9e9, vision: false }],
   stop: false,
 };
@@ -369,7 +369,7 @@ const renewalCalls = renewalsIn(lib, (path) => picked.get(path), (id, files) => 
 export const mockApi: Api = {
   preview: true,
   ...renewalCalls,
-  ...papersIn(lib, renewalCalls),
+  ...papersIn(lib, renewalCalls, () => ai.settings),
   ...aiAppsIn(lib, () => mockApi),
   ...backupCalls,
 

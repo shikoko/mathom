@@ -131,7 +131,7 @@
     </span>
   </div>
 {:else if !settings.on}
-  <p class="lead">The assistant is off, so nothing is sent anywhere. Turn it on to scan photos and receipts.</p>
+  <p class="lead">The assistant is off, so nothing is sent anywhere. Turn it on to scan photos and receipts, and to have it read your papers.</p>
 {/if}
 
 <div class="providers" role="group" aria-labelledby="assistant-on">

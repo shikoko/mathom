@@ -77,14 +77,16 @@ export interface Box {
 
 /**
  * Draws a page to fit `width` CSS pixels across, sharp on this screen, and
- * says where words starting with any of `find` are on it. One draw at a
- * time on a canvas: pdf.js refuses a second while the first runs.
+ * says where words are on it: the run of `phrase`'s words, like a quote, if
+ * it's there, or else every word starting with any of `find`. One draw at
+ * a time on a canvas: pdf.js refuses a second while the first runs.
  */
 export async function drawPage(
   page: PDFPageProxy,
   canvas: HTMLCanvasElement,
   width: number,
   find: string[],
+  phrase: string[] = [],
 ): Promise<{ height: number; boxes: Box[] }> {
   const pdfjs = await lib();
   const base = page.getViewport({ scale: 1 });
@@ -99,24 +101,44 @@ export async function drawPage(
     viewport,
     transform: ratio === 1 ? undefined : [ratio, 0, 0, ratio, 0, 0],
   }).promise;
-  if (!find.length) return { height: viewport.height, boxes: [] };
+  if (!find.length && !phrase.length) return { height: viewport.height, boxes: [] };
   const content = await page.getTextContent();
-  const boxes: Box[] = [];
-  for (const item of content.items.filter(isText)) {
-    if (!item.str.trim()) continue;
+  const items = content.items.filter(isText).filter((item) => item.str.trim());
+  const boxAt = (item: TextItem, start: number, end: number): Box => {
     const tx = pdfjs.Util.transform(viewport.transform, item.transform);
     const size = Math.hypot(tx[2], tx[3]);
     const across = item.width * viewport.scale;
-    for (const [start, end] of wordsAt(item.str, find)) {
-      boxes.push({
-        x: tx[4] + (across * start) / item.str.length - 2,
-        y: tx[5] - size * 0.9 - 2,
-        w: (across * (end - start)) / item.str.length + 4,
-        h: size * 1.15 + 4,
-      });
+    return {
+      x: tx[4] + (across * start) / item.str.length - 2,
+      y: tx[5] - size * 0.9 - 2,
+      w: (across * (end - start)) / item.str.length + 4,
+      h: size * 1.15 + 4,
+    };
+  };
+  const run = phraseAt(
+    items.map((item) => item.str),
+    phrase,
+  );
+  if (run.length) return { height: viewport.height, boxes: run.map(([n, start, end]) => boxAt(items[n], start, end)) };
+  const boxes = items.flatMap((item) => wordsAt(item.str, find).map(([start, end]) => boxAt(item, start, end)));
+  return { height: viewport.height, boxes };
+}
+
+/**
+ * Where a run of words is across a page's pieces of text, in order, as
+ * [piece, start, end] for each of its words; none when it isn't there.
+ */
+export function phraseAt(pieces: string[], phrase: string[]): [number, number, number][] {
+  if (!phrase.length) return [];
+  const all = pieces.flatMap((text, n) =>
+    [...text.matchAll(/[\p{L}\p{N}]+/gu)].map((m) => ({ n, start: m.index, end: m.index + m[0].length, word: words(m[0])[0] })),
+  );
+  for (let i = 0; i + phrase.length <= all.length; i++) {
+    if (phrase.every((w, k) => all[i + k].word === w)) {
+      return all.slice(i, i + phrase.length).map((w): [number, number, number] => [w.n, w.start, w.end]);
     }
   }
-  return { height: viewport.height, boxes };
+  return [];
 }
 
 /** Where words in `text` start with any of `find`: [start, end) of each. */
@@ -129,4 +151,25 @@ export function wordsAt(text: string, find: string[]): [number, number][] {
     }
   }
   return out;
+}
+
+/** The longest side of a page drawn for the assistant, as it's sent photos (see the Rust `EDGE`). */
+const EDGE = 1568;
+
+/**
+ * A scanned page drawn for the assistant to read, which has no words of its
+ * own: a JPEG in base64 no more than `EDGE` pixels on its longest side.
+ */
+export async function pagePicture(url: string, n: number): Promise<{ jpeg: string; width: number; height: number }> {
+  const doc = await openPdf(url);
+  const page = await doc.getPage(n);
+  const base = page.getViewport({ scale: 1 });
+  const viewport = page.getViewport({ scale: EDGE / Math.max(base.width, base.height) });
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(viewport.width);
+  canvas.height = Math.round(viewport.height);
+  await page.render({ canvas, viewport }).promise;
+  const jpeg = canvas.toDataURL("image/jpeg", 0.85).split(",")[1] ?? "";
+  page.cleanup();
+  return { jpeg, width: canvas.width, height: canvas.height };
 }
