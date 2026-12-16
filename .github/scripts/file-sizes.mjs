@@ -41,7 +41,7 @@ export const OVER = {
   "src/lib/plan.ts": 831,
   "src/lib/screens/Home.svelte": 1396,
   "src/lib/screens/Inbox.svelte": 1004,
-  "src/lib/screens/ItemDetail.svelte": 846,
+  "src/lib/screens/ItemDetail.svelte": 731,
   "src/lib/screens/ItemForm.svelte": 1048,
   "src/lib/screens/Places.svelte": 1085,
   "src/lib/screens/Settings.svelte": 662,
