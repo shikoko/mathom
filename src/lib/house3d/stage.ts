@@ -522,7 +522,7 @@ export class HouseStage {
     this.models.renderSplats();
     // The ring and lines round a piece in hand, over the room's scan too.
     this.renderer.autoClear = false;
-    this.renderer.render(this.furnish.over, this.camera);
+    this.renderer.render(this.furnish.overlay.group, this.camera);
     this.renderer.autoClear = true;
     const rooms = this.models.splats.rooms;
     this.onframe?.({

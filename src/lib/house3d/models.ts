@@ -12,6 +12,7 @@ import type { Orbit } from "../plan";
 import type * as Light from "../models/light";
 import { METRE } from "./set";
 import { spotFor, type Level } from "./level";
+import { homeOf } from "./pieceBox";
 import { paintModel, standModel, type Shown, type ShownRoom } from "./shown";
 import { buildOverlay, disposeOverlay, type Overlay } from "./overlay";
 import { RoomMeshes } from "./roomMeshes";
@@ -156,7 +157,8 @@ export class Models {
     if (!found) return;
     this.splats.sync();
     for (const pin of found.level.data.pins) {
-      if (pin.roomId !== this.stage.setRoom || !pin.model || this.shown.has(pin.id)) continue;
+      // A piece its room's scan has stands as its model there (furnish.ts).
+      if (pin.roomId !== this.stage.setRoom || !pin.model || this.shown.has(pin.id) || homeOf(pin.id, found.level.data)) continue;
       const url = pin.model.url;
       const height = (pin.size?.[2] ?? 0) / METRE;
       const s: Shown = { url, group: null, mats: [], height, failed: false, reveal: 1 };

@@ -1,16 +1,20 @@
 <!-- What's over a piece picked in a set. In a room shown as scanned, the piece can be moved
      right where it is: drag it, turn it by the handle on the ring round it, or a quarter at a
      time; while it moves, how far it is from what's round it shows. A bar under it has Turn,
-     Put back (where the scan has it) and Scan. Elsewhere, and for a room's name, "+ Scan" sits
-     over its name as before. -->
+     Put back (where the scan has it) and Replace… (a model of the one there now, from the
+     shop's page, a photo or a scan). Elsewhere, and for a room's name, "+ Scan" sits over its
+     name as before. -->
 <script lang="ts">
   import Icon from "../components/Icon.svelte";
   import ModelChip from "../components/ModelChip.svelte";
   import type { Anchor3D, HouseStage, Level3D } from "../house3d/stage";
   import { samePose, type Pose } from "../house3d/pieceBox";
   import { ringRadius } from "../house3d/pieceMarks";
-  import { caught } from "../house3d/piecePose";
-  import { pieces } from "./pieces.svelte";
+  import { backToWall, caught } from "../house3d/piecePose";
+  import { api } from "../api";
+  import { pieces, toKept } from "./pieces.svelte";
+  import ReplaceCard from "./ReplaceCard.svelte";
+  import { replacer, type Fit } from "./replace.svelte";
 
   interface Props {
     stage: HouseStage;
@@ -166,6 +170,29 @@
     void keep(selected, to);
   }
 
+  // The card goes with the set.
+  $effect(() => {
+    if (!focus) replacer.close();
+  });
+
+  /** What a model made of the piece in the card should be like: the old one's size, its back to the wall it's nearest. */
+  function fit(): Fit | null {
+    const pin = replacer.now?.pin;
+    const home = pin ? f.homeOf(pin) : null;
+    const now = pin ? f.poseOf(pin) : null;
+    const found = focus ? stage.find(focus) : null;
+    if (!home || !now || !found) return null;
+    return { box: { width: home.w, depth: home.d, height: home.h }, turn: backToWall(now, found.level.corners[found.index]), unkept: f.unkept(pin!) };
+  }
+
+  /** Scanned by itself instead: its box is kept first, so the scan stands in for it once it's kept. */
+  function scanIt(id: string) {
+    const box = f.unkept(id);
+    if (box) void api.keepPieceBoxes([toKept(box)]).catch(() => {});
+    replacer.close();
+    onmodel?.(id);
+  }
+
   /** Back where its room's scan has it. */
   async function putBack() {
     if (!selected || !home || !focus) return;
@@ -205,12 +232,14 @@
     {#if away}
       <button class="tool" onclick={putBack} title="Back where the room's scan has it"><Icon name="history" size={14} />Put back</button>
     {/if}
-    {#if onmodel}
-      <button class="tool" onclick={() => onmodel(selected!)} title={withModels.has(selected) ? "See or replace its scan" : "Add a 3D scan of it"}
-        ><Icon name={withModels.has(selected) ? "scan" : "plus"} size={14} />Scan</button
-      >
-    {/if}
+    <button class="tool" onclick={() => replacer.open(selected!, nameOf(selected!), withModels.has(selected!))} title="With a 3D model of the one there now"
+      ><Icon name="scan" size={14} />Replace…</button
+    >
   </div>
+{/if}
+
+{#if replacer.now && focus && !aside}
+  <ReplaceCard {fit} onscan={onmodel ? scanIt : undefined} />
 {/if}
 
 {#if chip && onmodel}

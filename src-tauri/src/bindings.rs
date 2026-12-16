@@ -14,7 +14,7 @@ use ts_rs::{Config, ExportError, TS};
 /// along with them.
 fn export(cfg: &Config) -> Result<(), ExportError> {
     use crate::assistant::{self, ollama, papers, scan};
-    use crate::{ai_apps, backup, frame, keys, updates, vault};
+    use crate::{ai_apps, backup, frame, keys, maker, updates, vault};
     use mathom_core::*;
 
     // The library.
@@ -63,6 +63,13 @@ fn export(cfg: &Config) -> Result<(), ExportError> {
     keys::Kept::export_all(cfg)?;
     ollama::Status::export_all(cfg)?;
     ollama::Progress::export_all(cfg)?;
+    // The 3D maker.
+    maker::Settings::export_all(cfg)?;
+    maker::Check::export_all(cfg)?;
+    maker::make::ShopPage::export_all(cfg)?;
+    maker::make::MakeFrom::export_all(cfg)?;
+    maker::make::MakeProgress::export_all(cfg)?;
+    maker::make::Made::export_all(cfg)?;
     ai_apps::AiApps::export_all(cfg)?;
     AiChange::export_all(cfg)?;
     BatchUndone::export_all(cfg)?;

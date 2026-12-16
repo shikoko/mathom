@@ -5,6 +5,7 @@
 import { isModelFile, typesOf } from "../../models/files";
 import type { Api, ItemModel, ModelKind, PieceBox, PlaceModel } from "../types";
 import type { Library } from "./library";
+import { makerIn } from "./maker";
 
 type ModelCalls = Pick<
   Api,
@@ -203,5 +204,10 @@ export function modelsIn(lib: Library) {
     }
   };
 
-  return { previewModels, modelFiles, forgetModels };
+  // The 3D maker's models come in as files, like ones dropped.
+  const maker = makerIn(async (file) => {
+    modelFiles.set(file.name, file);
+    return previewModels.stageModel(file.name);
+  });
+  return { previewModels: { ...previewModels, ...maker }, modelFiles, forgetModels };
 }

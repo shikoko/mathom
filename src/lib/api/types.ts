@@ -24,6 +24,11 @@ import type {
   ItemModel,
   ItemSummary,
   KeyStore,
+  MadeModel,
+  MakeFrom,
+  MakeProgress,
+  MakerCheck,
+  MakerSettings,
   MaximiseArea,
   ModelFacts,
   ModelKind,
@@ -51,6 +56,7 @@ import type {
   Scan,
   ScansStarted,
   SearchResults,
+  ShopPage,
   StagedModel,
   SuggestionInput,
   UpdateInfo,
@@ -186,6 +192,22 @@ export interface Api {
   forgetKey(provider: ProviderId): Promise<AssistantSettings>;
   /** Checks, for free, that the assistant can reach its model. */
   testAssistant(): Promise<AssistantTest>;
+
+  /** The 3D maker (Tripo) that makes a model of a piece from a photo. */
+  maker(): Promise<MakerSettings>;
+  /** Checks a Tripo key by asking for its credits (free), then keeps it in the system's store. */
+  saveMakerKey(key: string): Promise<MakerCheck>;
+  /** The credits left on the Tripo account (asking is free). */
+  makerCredits(): Promise<number>;
+  forgetMakerKey(): Promise<MakerSettings>;
+  /** Reads a shop's page about a piece: its name, photos (fetched, to show) and size. */
+  readShop(url: string): Promise<ShopPage>;
+  /** Asks for a photo of a piece to make it in 3D. Null when the user cancels. */
+  pickPiecePhoto(): Promise<string | null>;
+  /** Makes a 3D model from a photo with Tripo, billed to the person's account, and stages it. */
+  makeModel(from: MakeFrom, onProgress: (progress: MakeProgress) => void): Promise<MadeModel>;
+  /** Fetches a shop's own 3D model of a piece (a GLB), and stages it. */
+  stageShopModel(url: string, name: string): Promise<StagedModel>;
 
   /** Whether AI apps like Claude may read the library, and change it, and how to connect one. */
   aiApps(): Promise<AiApps>;

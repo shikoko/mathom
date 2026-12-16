@@ -5,7 +5,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open } from "@tauri-apps/plugin-dialog";
 import { MODEL_TYPES, typesOf } from "../models/files";
-import type { Api, AttachmentKind, BackupProgress, BackupStatus, DownloadProgress, PickedFile, UpdateProgress } from "./types";
+import type { Api, AttachmentKind, BackupProgress, BackupStatus, DownloadProgress, MakeProgress, PickedFile, UpdateProgress } from "./types";
 
 const PICTURES = ["jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "avif", "bmp", "tif", "tiff"];
 /** What the assistant can scan: what the core can turn upright and shrink. */
@@ -143,6 +143,21 @@ export const tauriApi: Api = {
     return invoke("ollama_download", { model, progress });
   },
   ollamaStopDownload: () => invoke("ollama_stop_download"),
+  maker: () => invoke("maker"),
+  saveMakerKey: (key) => invoke("save_maker_key", { key }),
+  makerCredits: () => invoke("maker_credits"),
+  forgetMakerKey: () => invoke("forget_maker_key"),
+  readShop: (url) => invoke("read_shop", { url }),
+  async pickPiecePhoto() {
+    const picked = await open({ multiple: false, directory: false, title: "A photo of it", filters: [{ name: "Photos", extensions: ["jpg", "jpeg", "png"] }] });
+    return typeof picked === "string" ? picked : null;
+  },
+  makeModel(from, onProgress) {
+    const progress = new Channel<MakeProgress>();
+    progress.onmessage = onProgress;
+    return invoke("make_model", { from, progress });
+  },
+  stageShopModel: (url, name) => invoke("stage_shop_model", { url, name }),
   checkKey: (provider, key) => invoke("check_key", { provider, key }),
   keyStore: () => invoke("key_store"),
   turnOnAssistant: (provider, model, key = null) => invoke("turn_on_assistant", { provider, model, key }),

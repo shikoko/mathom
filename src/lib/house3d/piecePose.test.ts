@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { boxInScan, boxOnPlan, cornersAt, homeOf, samePose, toPlan, toScan } from "./pieceBox";
-import { caught, gapsOf, gapText, overlap, tryPose } from "./piecePose";
+import { backToWall, caught, gapsOf, gapText, overlap, tryPose } from "./piecePose";
 import { METRE } from "./set";
 import type { Level3D } from "./types";
 
@@ -124,5 +124,23 @@ describe("gaps and turns", () => {
   it("catches every 15° when turned near one", () => {
     near(caught(Math.PI / 4 + 0.03), Math.PI / 4);
     near(caught(0.13), 0.13);
+  });
+});
+
+describe("backToWall", () => {
+  const room = [
+    { x: 0, y: 0 },
+    { x: 200, y: 0 },
+    { x: 200, y: 160 },
+    { x: 0, y: 160 },
+  ];
+  it("keeps a piece's back to the wall it's at", () => {
+    // Against the far wall (y = 160): its back, (-sin 0, cos 0) = +y, is already toward it.
+    expect(backToWall({ x: 100, y: 150, angle: 0 }, room)).toBe(0);
+    // Against the near wall (y = 0): half a turn.
+    expect(backToWall({ x: 100, y: 10, angle: 0 }, room)).toBe(Math.PI);
+    // Against the left wall (x = 0), its width running along it.
+    expect(backToWall({ x: 12, y: 80, angle: Math.PI / 2 }, room)).toBe(0);
+    expect(backToWall({ x: 12, y: 80, angle: -Math.PI / 2 }, room)).toBe(Math.PI);
   });
 });

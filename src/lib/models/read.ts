@@ -161,12 +161,12 @@ export interface Light {
 
 /**
  * Makes a model's light copy: stood up the `upright`th way, in metres, lying
- * square with its width across, standing on the floor at the middle, with
- * at most LIGHT_TRIANGLES triangles. A room's (`room`) stands on its floor,
- * not its lowest point, and comes with its walls' outline, its ceiling and
+ * square with its width across (or as it was made: `square` false), on the
+ * floor at the middle, with at most LIGHT_TRIANGLES triangles. A room's
+ * (`room`) stands on its floor, with its walls' outline, its ceiling and
  * the pieces it names.
  */
-export async function makeLight(model: ReadModel, upright = 0, room = false): Promise<Light> {
+export async function makeLight(model: ReadModel, upright = 0, room = false, square = true): Promise<Light> {
   const parts = model.parts.map((p) => ({ ...p, geometry: p.geometry.clone() }));
   const all = (fn: (g: THREE.BufferGeometry) => void) => parts.forEach((p) => fn(p.geometry));
 
@@ -191,7 +191,7 @@ export async function makeLight(model: ReadModel, upright = 0, room = false): Pr
     }
   }
   const lie = lieOf(footprint);
-  all((g) => g.applyMatrix4(new THREE.Matrix4().makeRotationY(lie.angle)));
+  if (square) all((g) => g.applyMatrix4(new THREE.Matrix4().makeRotationY(lie.angle)));
 
   let real: THREE.Vector3;
   let outline: Point[] | null = null;
