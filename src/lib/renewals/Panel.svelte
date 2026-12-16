@@ -1,12 +1,14 @@
 <script lang="ts">
   // One renewal, beside the board: when, how often, where its paper is
-  // kept, and what you do with it: say it's dealt with (a new date for a
-  // one-off), put it off for a week, change it or delete it. A warranty
-  // kept on an item is changed on the item's page.
+  // kept, its files, and what you do with it: say it's dealt with (a new
+  // date for a one-off), put it off for a week, change it or delete it. A
+  // warranty kept on an item is changed on the item's page, and its files
+  // are the item's.
   import { cubicOut } from "svelte/easing";
   import { fly } from "svelte/transition";
   import type { Renewal } from "../api";
   import { app } from "../app.svelte";
+  import FileList from "../components/FileList.svelte";
   import Icon from "../components/Icon.svelte";
   import { daysUntil, placeLabel, shortDate } from "../format";
   import { paths } from "../router.svelte";
@@ -158,6 +160,26 @@
   </dl>
 
   {#if r.note}<p class="note">{r.note}</p>{/if}
+
+  <section class="files" aria-label="Files">
+    <span class="label">Files</span>
+    <FileList
+      files={r.files}
+      onopen={(file) => renewals.openFile(r, file)}
+      onremove={(file) => renewals.removeFile(r, file)}
+      onadd={() => renewals.addFiles(r)}
+      canRemove={(file) => !file.onItem}
+      adding={renewals.adding === r.id}
+      addText={r.files.length ? "Add more" : "Add files"}
+    />
+    {#if r.fromItem && r.files.length}
+      <p class="faint">From {r.itemName ?? "its item"}'s page. Ones you add go there too.</p>
+    {:else if r.fromItem}
+      <p class="faint">Like the receipt or the warranty card. They go on {r.itemName ?? "its item"}'s page too.</p>
+    {:else if !r.files.length}
+      <p class="faint">Like the policy, a scan of it, or the last receipt. They're copied into your library.</p>
+    {/if}
+  </section>
 
   <footer>
     {#if r.fromItem && r.itemId}
@@ -327,6 +349,20 @@
     align-items: center;
     gap: 6px;
     color: var(--accent);
+  }
+
+  .files {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .files :global(.file:not(.add-file)) {
+    background: var(--surface-1);
+  }
+
+  .files :global(.add-file:first-child) {
+    margin-left: -12px;
   }
 
   .note {

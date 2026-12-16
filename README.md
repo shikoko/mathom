@@ -110,12 +110,13 @@ something you choose to turn on.
 - **Renewals.** Passports and ID cards that end, policies and subscriptions
   that renew by themselves, and services that fall due, on one departures
   board, soonest first, with the warranties on your things beside them. Each
-  says where its paper is kept, and reminds you as early as you like before
-  its day, as a notification while MATHOM runs (any that came while it wasn't
-  running show when it next starts). It can keep running in the system tray
-  or menu bar when you close it, and start when you sign in. Save a calendar
-  file to see every date in your calendar app too. Say it's renewed and a
-  repeating one moves on to its next date.
+  says where its paper is kept, keeps files like the policy or a scan of the
+  passport, and reminds you as early as you like before its day, as a
+  notification while MATHOM runs (any that came while it wasn't running show
+  when it next starts). It can keep running in the system tray or menu bar
+  when you close it, and start when you sign in. Save a calendar file to see
+  every date in your calendar app too. Say it's renewed and a repeating one
+  moves on to its next date.
 - **Home.** A board of widgets around the house: what you have and what it's
   worth, the renewals coming up, and what you added lately.
   Arrange them to suit you: drag to move them, resize them from their corners,

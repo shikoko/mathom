@@ -40,6 +40,7 @@ export type * from "./ProviderId";
 export type * from "./Rect";
 export type * from "./ReminderSettings";
 export type * from "./Renewal";
+export type * from "./RenewalFile";
 export type * from "./RenewalInput";
 export type * from "./RenewalKind";
 export type * from "./RenewalVerb";

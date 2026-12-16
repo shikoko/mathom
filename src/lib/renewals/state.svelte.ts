@@ -4,7 +4,7 @@
 // its item counts), and again when the day changes, so every countdown and
 // the Dock's count stay true.
 
-import { api, type ReminderSettings, type Renewal, type RenewalInput } from "../api";
+import { api, type PickedFile, type ReminderSettings, type Renewal, type RenewalFile, type RenewalInput } from "../api";
 import { app } from "../app.svelte";
 import { isoDate } from "../format";
 import { go, paths } from "../router.svelte";
@@ -23,6 +23,8 @@ class Renewals {
   /** The add form is open, or the edit form for one. */
   form = $state<{ editing: Renewal | null } | null>(null);
   settings = $state<ReminderSettings | null>(null);
+  /** The renewal files are being picked for or copied into. */
+  adding = $state<string | null>(null);
   /** Whether MATHOM starts when you sign in; null until asked. */
   signIn = $state<boolean | null>(null);
   private started = false;
@@ -74,10 +76,52 @@ class Renewals {
     app.changed();
   }
 
-  async save(input: RenewalInput, id: string | null): Promise<Renewal> {
-    const saved = id ? await api.updateRenewal(id, input) : await api.createRenewal(input);
+  /** Saves it, with `files` picked in the form copied in alongside. It's saved even if they can't be. */
+  async save(input: RenewalInput, id: string | null, files: PickedFile[] = []): Promise<Renewal> {
+    let saved = id ? await api.updateRenewal(id, input) : await api.createRenewal(input);
+    if (files.length) {
+      try {
+        saved = await api.addRenewalFiles(saved.id, files);
+      } catch (error) {
+        app.fail(error);
+      }
+    }
     this.changed(saved.id);
     return saved;
+  }
+
+  /** Asks for files and copies them in with it (onto the item, for a warranty). */
+  async addFiles(r: Renewal) {
+    if (this.adding) return;
+    this.adding = r.id;
+    try {
+      const picked = await api.pickFiles("file");
+      if (picked.length) {
+        await api.addRenewalFiles(r.id, picked);
+        this.changed();
+      }
+    } catch (error) {
+      app.fail(error);
+    } finally {
+      this.adding = null;
+    }
+  }
+
+  async removeFile(r: Renewal, file: RenewalFile) {
+    try {
+      await api.removeRenewalFile(r.id, file.id);
+      this.changed();
+    } catch (error) {
+      app.fail(error);
+    }
+  }
+
+  async openFile(r: Renewal, file: RenewalFile) {
+    try {
+      await api.openRenewalFile(r.id, file.id);
+    } catch (error) {
+      app.fail(error);
+    }
   }
 
   async remove(r: Renewal) {

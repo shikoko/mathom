@@ -384,7 +384,7 @@ function writePlan(id: string, plan: PlanInput) {
 
 export const mockApi: Api = {
   preview: true,
-  ...renewalsIn(lib),
+  ...renewalsIn(lib, (path) => picked.get(path), (id, files) => attachTo(lib, id, "file", files)),
 
   async overview() {
     const today = isoDate(new Date());

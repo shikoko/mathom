@@ -21,6 +21,7 @@ function renewal(over: Partial<Renewal> = {}): Renewal {
     renewedOn: null,
     snoozedUntil: null,
     fromItem: false,
+    files: [],
     ...over,
   };
 }

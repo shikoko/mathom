@@ -85,6 +85,7 @@ fn read(row: &Row, index: &PlaceIndex) -> rusqlite::Result<Renewal> {
         renewed_on: row.get(12)?,
         snoozed_until: row.get(13)?,
         from_item: false,
+        files: Vec::new(),
     })
 }
 
@@ -172,7 +173,12 @@ impl Store {
                 renewed_on: None,
                 snoozed_until: None,
                 from_item: true,
+                files: Vec::new(),
             });
+        }
+        let mut files = self.renewal_files()?;
+        for r in &mut list {
+            r.files = files.remove(&r.id).unwrap_or_default();
         }
         list.sort_by(|a, b| a.date.cmp(&b.date).then_with(|| a.name.cmp(&b.name)));
         Ok(list)
@@ -257,7 +263,8 @@ impl Store {
         }
         tx.execute("DELETE FROM reminders_shown WHERE renewal = ?1", [id])?;
         tx.commit()?;
-        Ok(())
+        // Its files' rows went with it (ON DELETE CASCADE).
+        self.remove_renewal_files(id)
     }
 
     /// Says it's dealt with: it moves on to `date`, or when that's left out,

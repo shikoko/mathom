@@ -231,6 +231,11 @@ export interface Api {
   renew(id: string, date: string | null): Promise<Renewal>;
   /** Puts its reminders off until a day. */
   snoozeRenewal(id: string, until: string): Promise<Renewal>;
+  /** Copies files into the library with a renewal (a warranty's go on its item). */
+  addRenewalFiles(id: string, files: PickedFile[]): Promise<Renewal>;
+  removeRenewalFile(id: string, fileId: string): Promise<Renewal>;
+  /** Opens one of a renewal's files with the app the system uses for it. */
+  openRenewalFile(id: string, fileId: string): Promise<void>;
   reminderSettings(): Promise<ReminderSettings>;
   setReminderSettings(settings: ReminderSettings): Promise<ReminderSettings>;
   /** Shows a notification to check they get through. */
