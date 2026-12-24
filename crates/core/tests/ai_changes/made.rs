@@ -236,7 +236,7 @@ fn changes_close_together_from_one_app_are_one_batch() {
 #[test]
 fn old_changes_are_forgotten() {
     let (_dir, mut store) = library();
-    store
+    let change = store
         .make_ai_change(
             "Claude",
             "Bought.",
@@ -244,11 +244,15 @@ fn old_changes_are_forgotten() {
             today(),
         )
         .unwrap();
-    let later = today() + chrono::Duration::days(mathom_core::KEPT_DAYS + 1);
+    // A change is stamped with the clock's time, not `today()`.
+    let made: NaiveDate = change.made_at[..10].parse().unwrap();
+    let last = made + chrono::Duration::days(mathom_core::KEPT_DAYS);
+    let later = last + chrono::Duration::days(1);
+    assert_eq!(store.ai_changes(last).unwrap().len(), 1);
     assert!(store.ai_changes(later).unwrap().is_empty());
-    assert_eq!(store.forget_old_ai_changes(today()).unwrap(), 0);
+    assert_eq!(store.forget_old_ai_changes(last).unwrap(), 0);
     assert_eq!(store.forget_old_ai_changes(later).unwrap(), 1);
-    assert!(store.ai_changes(today()).unwrap().is_empty());
+    assert!(store.ai_changes(made).unwrap().is_empty());
 }
 
 #[test]
