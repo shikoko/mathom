@@ -16,7 +16,7 @@
     "setup:preview": "vite --config src-tauri/setup/vite.config.ts --mode preview"
   },
   "dependencies": {
-    "@fontsource-variable/google-sans": "^5.3.4",
+    "@fontsource-variable/google-sans": "^5.3.5",
     "@fontsource-variable/jetbrains-mono": "^5.3.1",
     "@sparkjsdev/spark": "2.4.0",
     "@tauri-apps/api": "^2.13.0",
@@ -26,15 +26,15 @@
     "three": "^0.187.0"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.2",
+    "@playwright/test": "^1.66.0",
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
-    "@tauri-apps/cli": "^2.13.0",
+    "@tauri-apps/cli": "^2.13.1",
     "@tsconfig/svelte": "^5.0.9",
     "@types/three": "^0.187.0",
-    "svelte": "^5.60.2",
-    "svelte-check": "^4.7.9",
+    "svelte": "^5.61.1",
+    "svelte-check": "^4.8.1",
     "typescript": "~6.0.3",
-    "vite": "^8.4.2",
+    "vite": "^8.4.4",
     "vitest": "^5.1.2"
   },
   "packageManager": "pnpm@10.28.0"
