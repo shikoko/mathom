@@ -38,7 +38,7 @@ importers:
         version: 1.66.0
       '@sveltejs/vite-plugin-svelte':
         specifier: ^7.3.3
-        version: 7.3.3(svelte@5.61.1)(vite@8.4.4)
+        version: 7.3.3(svelte@5.61.1)(vite@8.4.4(yaml@2.9.1))
       '@tauri-apps/cli':
         specifier: ^2.13.1
         version: 2.13.1
@@ -59,10 +59,13 @@ importers:
         version: 6.0.3
       vite:
         specifier: ^8.4.4
-        version: 8.4.4
+        version: 8.4.4(yaml@2.9.1)
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(vite@8.4.4)
+        version: 5.1.2(vite@8.4.4(yaml@2.9.1))
+      yaml:
+        specifier: ^2.9.1
+        version: 2.9.1
 
 packages:
 
@@ -779,6 +782,11 @@ packages:
     engines: {node: '>=20.11'}
     hasBin: true
 
+  yaml@2.9.1:
+    resolution: {integrity: sha512-3NxN8+78OdzbT7C/WjGsyfPAtJaN3FNDsWxv7Y7mcDsT/oOmgW8BpyQQFFBnvZE3j9Y2Sdz1ULFLezL7Eb2yFw==}
+    engines: {node: '>= 14.6'}
+    hasBin: true
+
   zimmerframe@1.1.5:
     resolution: {integrity: sha512-msJxIvYDYcoNL+PJsu+7qmpDWsYmAxTY+2TNYXXF0hzBzBk0BMecOqDOG/EckUoKCuKwObfbugIl8QpqHDXeFA==}
 
@@ -925,12 +933,12 @@ snapshots:
 
   '@sveltejs/load-config@0.2.4': {}
 
-  '@sveltejs/vite-plugin-svelte@7.3.3(svelte@5.61.1)(vite@8.4.4)':
+  '@sveltejs/vite-plugin-svelte@7.3.3(svelte@5.61.1)(vite@8.4.4(yaml@2.9.1))':
     dependencies:
       obug: 3.0.0
       svelte: 5.61.1
-      vite: 8.4.4
-      vitefu: 1.1.4(vite@8.4.4)
+      vite: 8.4.4(yaml@2.9.1)
+      vitefu: 1.1.4(vite@8.4.4(yaml@2.9.1))
 
   '@tauri-apps/api@2.13.0': {}
 
@@ -1015,14 +1023,14 @@ snapshots:
 
   '@types/webxr@0.5.24': {}
 
-  '@vitest/mocker@5.1.2(vite@8.4.4)':
+  '@vitest/mocker@5.1.2(vite@8.4.4(yaml@2.9.1))':
     dependencies:
       '@jridgewell/trace-mapping': 0.3.31
       '@vitest/spy': 5.1.2
       estree-walker: 3.0.3
       magic-string: 1.4.5
     optionalDependencies:
-      vite: 8.4.4
+      vite: 8.4.4(yaml@2.9.1)
 
   '@vitest/spy@5.1.2': {}
 
@@ -1241,7 +1249,7 @@ snapshots:
 
   typescript@6.0.3: {}
 
-  vite@8.4.4:
+  vite@8.4.4(yaml@2.9.1):
     dependencies:
       lightningcss: 1.33.0
       picomatch: 4.0.7
@@ -1251,15 +1259,16 @@ snapshots:
     optionalDependencies:
       fsevents: 2.3.3
       napi-windows-process-start-time: 0.1.0
+      yaml: 2.9.1
 
-  vitefu@1.1.4(vite@8.4.4):
+  vitefu@1.1.4(vite@8.4.4(yaml@2.9.1)):
     optionalDependencies:
-      vite: 8.4.4
+      vite: 8.4.4(yaml@2.9.1)
 
-  vitest@5.1.2(vite@8.4.4):
+  vitest@5.1.2(vite@8.4.4(yaml@2.9.1)):
     dependencies:
       '@types/chai': 5.2.3
-      '@vitest/mocker': 5.1.2(vite@8.4.4)
+      '@vitest/mocker': 5.1.2(vite@8.4.4(yaml@2.9.1))
       chai: 6.3.0
       es-module-lexer: 2.3.2
       expect-type: 1.4.0
@@ -1270,11 +1279,13 @@ snapshots:
       tinybench: 6.2.5
       tinyexec: 1.5.1
       tinyglobby: 0.2.17
-      vite: 8.4.4
+      vite: 8.4.4(yaml@2.9.1)
       why-is-node-running: 3.2.1
     transitivePeerDependencies:
       - msw
 
   why-is-node-running@3.2.1: {}
+
+  yaml@2.9.1: {}
 
   zimmerframe@1.1.5: {}

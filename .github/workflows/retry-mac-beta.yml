@@ -1,0 +1,46 @@
+name: Retry the beta's Mac version
+
+# A beta comes out for Windows and Linux without waiting for its Mac version (build.yml), which
+# GitHub can be short of machines for: a job for one waits about 15 minutes, and is then
+# cancelled before it starts. Until Macs are offered the newest beta, what's left of its build
+# is started again each time a build of develop ends: the Mac build, and adding it to the beta.
+# .github/scripts/retry-mac-beta.mjs says when it isn't. Each try that finds no Mac ends that
+# build again, which brings on the next.
+#
+# It runs by the clock too, in case an end was missed. GitHub starts scheduled workflows hours
+# late, or not at all, so nothing depends on it.
+on:
+  workflow_run:
+    workflows: [Build]
+    types: [completed]
+    branches: [develop]
+  schedule:
+    - cron: "41 */3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: retry-mac-beta
+  cancel-in-progress: false
+
+jobs:
+  retry:
+    name: Retry the beta's Mac version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: develop
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      # Straight after a build, in 15 minutes, to give GitHub time to have a Mac free.
+      - name: Start its Mac build again, if Macs aren't offered it yet
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WAIT: ${{ github.event_name == 'workflow_run' && 15 || 0 }}
+        run: node .github/scripts/retry-mac-beta.mjs --wait "$WAIT"

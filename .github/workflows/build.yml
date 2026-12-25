@@ -3,10 +3,13 @@ name: Build
 # The installers for Windows and macOS, and an AppImage for Linux, signed for automatic
 # updates:
 # - on every merge into develop, as a beta of the next version, like 0.2.0-beta.4: published
-#   as a GitHub pre-release, and offered to the copies of MATHOM that get betas (through the
-#   beta channel, .github/scripts/beta-channel.sh). A merge of only documentation isn't built;
-# - on every merge into main, as a release: published as the latest GitHub release, which
-#   offers it to everyone;
+#   as a GitHub pre-release once the Windows and Linux files are built, and offered to the
+#   copies of MATHOM that get betas (through the beta channels,
+#   .github/scripts/beta-channel.sh). The Mac's files are added, and offered to Macs, once
+#   they're built: a Mac takes the longest, GitHub is often short of them, and nobody else
+#   waits for one. A merge of only documentation isn't built;
+# - on every merge into main, as a release: published as the latest GitHub release once every
+#   system's files are built, which offers it to everyone;
 # - for any branch, by hand (Actions → Build → Run workflow), to try it before it's merged
 #   (the run's Artifacts, unsigned), and for a pull request that changes how they're made.
 #   These aren't published.
@@ -26,9 +29,12 @@ on:
       - src-tauri/dmg/**
   workflow_dispatch:
 
+# A newer build of a branch replaces one still going, but a release always finishes. Each merge
+# into develop has a run of its own, where only the Windows and Linux builds replace the ones
+# before (the jobs' own concurrency, below): a Mac build is never cancelled by a merge, or Macs
+# would have no beta while merges keep coming.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  # A newer build of a branch replaces one still going, but a release always finishes.
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.ref == 'refs/heads/develop' && format('-{0}', github.run_id) || '' }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
@@ -61,7 +67,8 @@ jobs:
       # changed is counted since the last beta or release that was published, not since the
       # push before: each merge cancels the build of the one before, so a merge of only
       # documentation right after merges of code would otherwise build nothing, and the code
-      # would have no beta.
+      # would have no beta. A beta that's only waiting for its Mac version is left to get it
+      # (retry-mac-beta.yml).
       - name: Anything to build?
         id: changes
         env:
@@ -98,21 +105,27 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
+  # Windows and Linux. The Mac is a job of its own (below), so a beta comes out without it.
   build:
     name: ${{ matrix.name }}
     needs: version
     if: needs.version.outputs.build == 'true'
     runs-on: ${{ matrix.os }}
+    # A newer merge's replaces it. (The version job's answer is in the group's name so a merge
+    # that isn't built has no place in it.)
+    concurrency:
+      group: build-${{ matrix.name }}-${{ github.ref }}-${{ needs.version.outputs.build }}
+      cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
     # A build without its cache can take twice as long as one with it.
     timeout-minutes: 60
     # Releases (builds of main) and betas (builds of develop) get the signing key from the
     # "release" environment, which only main and develop can use. Other builds use
     # "test-build", which has no secrets, so they're unsigned (they install by hand, but not
     # as updates).
-    environment: ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop') && 'release' || 'test-build' }}
+    environment: &signing-key ${{ (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop') && 'release' || 'test-build' }}
     # To attest where the installers came from (below): a token to sign with, and where the
     # attestations are kept.
-    permissions:
+    permissions: &attest
       contents: read
       id-token: write
       attestations: write
@@ -121,18 +134,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: macOS
-            # An Intel Mac. GitHub often has no Apple Silicon one (macos-latest) free, and
-            # cancels a job that's waited 15 minutes for one, which leaves the beta out too.
-            os: macos-26-intel
-            # One app that runs natively on both Apple Silicon and Intel Macs.
-            target: universal-apple-darwin
-            rust-targets: aarch64-apple-darwin,x86_64-apple-darwin
-            bundles: app,dmg
-            files: |
-              target/universal-apple-darwin/release/bundle/dmg/*.dmg
-              target/universal-apple-darwin/release/bundle/macos/*.app.tar.gz
-              target/universal-apple-darwin/release/bundle/macos/*.app.tar.gz.sig
           - name: Windows
             os: windows-latest
             target: x86_64-pc-windows-msvc
@@ -172,25 +173,31 @@ jobs:
             files: |
               target/aarch64-unknown-linux-gnu/release/bundle/appimage/*.AppImage
               target/aarch64-unknown-linux-gnu/release/bundle/appimage/*.AppImage.sig
-    defaults:
+    defaults: &bash
       run:
         shell: bash
 
+    # The steps with a name after an & are the Mac's too (below).
     steps:
-      - uses: actions/checkout@v7
+      - &checkout
+        uses: actions/checkout@v7
 
-      - uses: pnpm/action-setup@v6
+      - &pnpm
+        uses: pnpm/action-setup@v6
 
-      - uses: actions/setup-node@v7
+      - &node
+        uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
 
-      - uses: dtolnay/rust-toolchain@stable
+      - &rust
+        uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.rust-targets }}
 
-      - uses: swatinem/rust-cache@v2
+      - &rust-cache
+        uses: swatinem/rust-cache@v2
         with:
           key: ${{ matrix.target }}
 
@@ -200,7 +207,8 @@ jobs:
         # With retries, and another mirror if Ubuntu's on Azure can't be reached.
         run: .github/scripts/linux-libraries.sh
 
-      - run: pnpm install --frozen-lockfile
+      - &install
+        run: pnpm install --frozen-lockfile
 
       # MATHOM's uninstall window: the setup (src-tauri/setup), without installers in it,
       # installed with the app, which the uninstall entry points to (src-tauri/windows/hooks.nsh).
@@ -217,7 +225,8 @@ jobs:
           echo "UNINSTALLER=../target/uninstall/mathom-uninstall.exe" >> "$GITHUB_ENV"
 
       # With the signing key secret set, the installers are signed for automatic updates too.
-      - name: Build the installers
+      - &installers
+        name: Build the installers
         env:
           VERSION: ${{ needs.version.outputs.version }}
           # On a build server (CI=true) Tauri leaves out the disk image's window: where MATHOM
@@ -241,22 +250,6 @@ jobs:
           fi
           # On Windows, only the program: the installers are made around it below.
           pnpm tauri build --target ${{ matrix.target }} --config "$config" ${{ runner.os == 'Windows' && '--no-bundle' || format('--bundles {0}', matrix.bundles) }}
-
-      # The disk image opens on a window showing MATHOM and Applications over the background
-      # (src-tauri/dmg), telling people to drag one onto the other: Finder keeps that window's
-      # settings in a .DS_Store, which isn't there when that part was skipped.
-      - name: Check the disk image's window
-        if: runner.os == 'macOS'
-        run: |
-          dmg=$(ls target/${{ matrix.target }}/release/bundle/dmg/*.dmg)
-          volume=$(hdiutil attach -nobrowse -readonly "$dmg" | grep -o '/Volumes/.*$')
-          ls -la "$volume" "$volume/.background" || true
-          if [ -f "$volume/.DS_Store" ] && [ -d "$volume/.background" ]; then ok=1; else ok=0; fi
-          hdiutil detach "$volume" -quiet || hdiutil detach "$volume" -force -quiet
-          if [ "$ok" = 0 ]; then
-            echo "::error::The disk image has no window settings: it would open as a plain Finder window."
-            exit 1
-          fi
 
       # On Windows, what people download is MATHOM's own setup (src-tauri/setup): a window in
       # the app's style that carries two of Tauri's installers for the app (just for you, and
@@ -331,27 +324,132 @@ jobs:
       # built it, from this commit, which anyone can check against the file they downloaded:
       #   gh attestation verify Mathom_0.2.0_x64-setup.exe -R shikoko/mathom
       # For betas and releases, which are published.
-      - name: Attest where the installers came from
+      - &attestation
+        name: Attest where the installers came from
         if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'
         uses: actions/attest@v4
         with:
           subject-path: ${{ matrix.files }}
 
-      - uses: actions/upload-artifact@v7
+      - &upload
+        uses: actions/upload-artifact@v7
         with:
           name: mathom-${{ matrix.target }}
           path: ${{ matrix.files }}
           if-no-files-found: error
 
+  # The Mac app, with the same steps as the others.
+  mac:
+    # From the matrix, or GitHub adds everything in it to the name, which retry-mac-beta.mjs
+    # looks for.
+    name: ${{ matrix.name }}
+    needs: version
+    if: needs.version.outputs.build == 'true'
+    # An Intel Mac: GitHub often has no Apple Silicon one (macos-latest) free, and cancels a job
+    # that's waited 15 minutes for one.
+    runs-on: macos-26-intel
+    # One at a time, waiting for a Mac or building. The newest merge's waits for it, in place of
+    # any that waited before: Macs only need the newest beta.
+    concurrency:
+      group: build-macOS-${{ github.ref }}-${{ needs.version.outputs.build }}
+      cancel-in-progress: false
+    # It takes about 45 minutes without its cache.
+    timeout-minutes: 60
+    environment: *signing-key
+    permissions: *attest
+    # The one kind of Mac build, as the steps read it.
+    strategy:
+      matrix:
+        include:
+          # One app that runs natively on both Apple Silicon and Intel Macs.
+          - name: macOS
+            target: universal-apple-darwin
+            rust-targets: aarch64-apple-darwin,x86_64-apple-darwin
+            bundles: app,dmg
+            files: |
+              target/universal-apple-darwin/release/bundle/dmg/*.dmg
+              target/universal-apple-darwin/release/bundle/macos/*.app.tar.gz
+              target/universal-apple-darwin/release/bundle/macos/*.app.tar.gz.sig
+    defaults: *bash
+    steps:
+      - *checkout
+      - *pnpm
+      - *node
+      - *rust
+      - *rust-cache
+      - *install
+      - *installers
+
+      # The disk image opens on a window showing MATHOM and Applications over the background
+      # (src-tauri/dmg), telling people to drag one onto the other: Finder keeps that window's
+      # settings in a .DS_Store, which isn't there when that part was skipped.
+      - name: Check the disk image's window
+        run: |
+          dmg=$(ls target/${{ matrix.target }}/release/bundle/dmg/*.dmg)
+          volume=$(hdiutil attach -nobrowse -readonly "$dmg" | grep -o '/Volumes/.*$')
+          ls -la "$volume" "$volume/.background" || true
+          if [ -f "$volume/.DS_Store" ] && [ -d "$volume/.background" ]; then ok=1; else ok=0; fi
+          hdiutil detach "$volume" -quiet || hdiutil detach "$volume" -force -quiet
+          if [ "$ok" = 0 ]; then
+            echo "::error::The disk image has no window settings: it would open as a plain Finder window."
+            exit 1
+          fi
+
+      - *attestation
+      - *upload
+
   # Builds of develop: a beta. It's published as a pre-release (which GitHub's "latest"
   # skips, so only the copies that get betas are offered it), with what was merged since the
-  # beta before, and the beta channel points at it. The newest few betas are kept. Like a
-  # release, it's made as a draft with all its files, then published: a published release's
-  # files can't change once releases are immutable.
+  # beta before, as soon as the Windows and Linux files are built, and their beta channel
+  # points at it. The newest few betas are kept.
   beta:
-    name: Beta
+    name: Beta (Windows and Linux)
     if: github.ref == 'refs/heads/develop'
     needs: [version, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: v${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # Not the Mac's, which may be there already: they're added below.
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+          pattern: mathom-*-windows-msvc
+          merge-multiple: true
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+          pattern: mathom-*-linux-gnu
+          merge-multiple: true
+
+      - name: Gather the installers
+        run: .github/scripts/gather-installers.sh artifacts installers
+
+      - name: Publish the beta
+        run: .github/scripts/publish-beta.sh "$TAG" installers
+
+      - name: Offer it on Windows and Linux
+        run: .github/scripts/offer-beta.sh "$TAG" beta/windows-linux.json
+
+      - name: Keep the newest betas
+        run: .github/scripts/remove-old-betas.sh
+
+  # The Mac's part of the beta, once it's built, however long that took: its files are added to
+  # the beta, and the channel Macs read points at it. Until then, Macs stay on the beta they
+  # were offered before. (So do copies on Windows and Linux from before they had a channel of
+  # their own.) When the Mac build got no runner, re-running it (retry-mac-beta.yml) runs this
+  # after it, and nothing of the other systems'.
+  beta-mac:
+    name: Beta (macOS)
+    if: github.ref == 'refs/heads/develop'
+    needs: [version, mac, beta]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -365,71 +463,25 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           path: artifacts
-          pattern: mathom-*
-          merge-multiple: true
+          name: mathom-universal-apple-darwin
 
       - name: Gather the installers
-        run: |
-          mkdir installers
-          find artifacts -type f -exec mv -t installers {} +
-          ls -l installers
+        run: .github/scripts/gather-installers.sh artifacts installers
 
-      - name: Publish the beta
-        run: |
-          if ! ls installers/*.sig >/dev/null 2>&1; then
-            echo "::error::The installers aren't signed for updates (is the TAURI_SIGNING_PRIVATE_KEY secret in the release environment, and may develop use it?), so they can't be a beta."
-            exit 1
-          fi
-          existing=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq "[.[] | select(.tag_name == \"$TAG\") | {id, draft}]")
-          if [ "$(jq '[.[] | select(.draft | not)] | length' <<<"$existing")" != 0 ]; then
-            echo "::notice::$TAG is out already: this build was run again."
-            echo "AGAIN=true" >> "$GITHUB_ENV"
-            exit 0
-          fi
-          # A draft left by an earlier try is replaced (drafts aren't public and have no tag yet).
-          for id in $(jq -r '.[].id' <<<"$existing"); do
-            echo "Replacing the earlier draft of $TAG"
-            gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"
-          done
-          # What's in it: what was merged since the beta before (or the last release).
-          previous=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-            --jq '[.[] | select((.draft | not) and (.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+(-beta\\.[0-9]+)?$")))] | sort_by(.created_at) | last | .tag_name // empty')
-          since=()
-          if [ -n "$previous" ]; then since=(--notes-start-tag "$previous"); fi
-          gh release create "$TAG" installers/* \
-            --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" \
-            --prerelease \
-            --draft \
-            --title "MATHOM $TAG" \
-            --notes "A beta of what's coming, built from develop. MATHOM offers it to people who get beta versions (Settings → Updates → Get beta versions). It may have rough edges: [tell us](https://github.com/$GITHUB_REPOSITORY/issues/new) if something's wrong." \
-            --generate-notes "${since[@]}"
-          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
+      - name: Add them to the beta
+        run: .github/scripts/add-mac-to-beta.sh "$TAG" installers
 
-      - name: Point the beta channel at it
-        if: env.AGAIN != 'true'
-        run: |
-          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '{body, assets: [.assets[] | {name}]}' > release.json
-          node .github/scripts/latest-json.mjs "$GITHUB_REPOSITORY" "$TAG" release.json installers latest.json
-          .github/scripts/beta-channel.sh latest.json
-
-      - name: Keep the newest betas
-        run: |
-          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-            --jq '[.[] | select(.prerelease and (.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+-beta\\.[0-9]+$")))] | sort_by(.created_at) | reverse | .[5:] | .[].tag_name' |
-            while read -r old; do
-              echo "Removing $old"
-              gh release delete "$old" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes
-            done
+      - name: Offer it on Macs
+        run: .github/scripts/offer-beta.sh "$TAG" beta/latest.json
 
   # Builds of main: the GitHub release of the next version, with the installers attached.
   # It's made as a draft, given its latest.json, then published: publishing it is what offers
-  # the update to everyone, so they never see it without its latest.json. The beta channel
-  # points at it too.
+  # the update to everyone, so they never see it without its latest.json. The beta channels
+  # point at it too. It waits for every system, the Mac too.
   release:
     name: Release
     if: github.ref == 'refs/heads/main'
-    needs: [version, build]
+    needs: [version, build, mac]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -449,10 +501,7 @@ jobs:
       # The build jobs' files come in their bundle folders (dmg/, macos/, nsis/, appimage/):
       # gather them in one folder, as the release's files.
       - name: Gather the installers
-        run: |
-          mkdir installers
-          find artifacts -type f -exec mv -t installers {} +
-          ls -l installers
+        run: .github/scripts/gather-installers.sh artifacts installers
 
       # A draft left by an earlier try at this version is replaced (drafts aren't public and
       # have no tag yet). A version that's already been published is left alone.
@@ -500,8 +549,8 @@ jobs:
           echo "::notice::$TAG is released."
 
       # A release is newer than its betas: the copies that get betas are offered it too.
-      - name: Point the beta channel at it
-        run: .github/scripts/beta-channel.sh latest.json
+      - name: Point the beta channels at it
+        run: .github/scripts/beta-channel.sh latest.json beta/windows-linux.json beta/latest.json
 
       # What everyone is offered now, read back the way MATHOM reads it: the latest release is
       # this one, its latest.json is this version's, and every platform's file downloads.
