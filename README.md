@@ -236,7 +236,8 @@ then shows what to paste into Claude, Cursor or Claude Code.
 
 Download MATHOM for your system from the newest release on the
 [releases page](https://github.com/shikoko/mathom/releases). For now they're
-all betas, marked **Pre-release**.
+all betas, marked **Pre-release**. The macOS file is added to a beta a little
+after the others: if the newest one doesn't have it yet, take the one before.
 
 | System  | File                                                                   |
 | ------- | ---------------------------------------------------------------------- |

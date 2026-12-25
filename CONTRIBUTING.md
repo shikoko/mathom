@@ -149,13 +149,36 @@ There are two update lanes:
 
 - **Beta:** every merge into `develop` (except one of only documentation) is
   published as a GitHub pre-release, like `v0.2.0-beta.4`. Copies of MATHOM
-  with **Settings → Updates → Get beta versions** on read `beta/latest.json`
-  on the `updates` branch, which each new beta and each new release points at
-  itself (`.github/scripts/beta-channel.sh`). The newest five betas are kept.
-  A copy that's a beta gets betas until it's turned off.
+  with **Settings → Updates → Get beta versions** on read a beta channel, a
+  file on the `updates` branch, which each new beta and each new release points
+  at itself (`.github/scripts/beta-channel.sh`). A copy that's a beta gets
+  betas until it's turned off.
 - **Stable:** every merge of `develop` into `main` is a release, published as
   GitHub's latest release with a `latest.json` that every copy reads
   (`plugins.updater.endpoints` in `src-tauri/tauri.conf.json`).
+
+The Mac build takes the longest, and GitHub is often short of Macs, so a beta
+doesn't wait for one:
+
+- **Windows and Linux** get the beta as soon as their files are built (the
+  **Beta (Windows and Linux)** job), through `beta/windows-linux.json`.
+- **Macs** get it once their app is built (the **Beta (macOS)** job): its files
+  are added to the beta that's out, which is then offered through
+  `beta/latest.json`. Until then, Macs stay on the beta they had.
+- `beta/latest.json` only ever offers a version that's there for every system:
+  a Mac offered one without its app would show an error. Copies on Windows and
+  Linux from before there were two channels read it too.
+- A merge into `develop` cancels the Windows and Linux builds before it, but
+  never a Mac build. The newest merge's Mac build goes next.
+- When the Mac build got no machine, it's started again until Macs are offered
+  the newest beta (`.github/workflows/retry-mac-beta.yml`). When it failed on a
+  Mac, it needs a fix, and Macs get the next beta.
+- The newest five betas are kept, and any older one a channel still offers.
+
+Adding the Mac's files needs releases that can change after they're published:
+if immutable releases are switched on for the repository, a beta has to wait
+for every system again, as a release does. `.github/scripts/betas.test.mjs`
+runs these jobs' steps against a stand-in for GitHub.
 
 Nobody sets the version by hand: it comes from the labels on the pull requests
 merged into `develop` since the last release
@@ -175,7 +198,8 @@ one, like `0.3.0-beta.3`. Before the first release, the version is the one in
 builds on your own computer.
 
 To make a release, open a pull request from `develop` into `main` and merge it
-with a merge commit. Notes for it can go in `docs/release-notes/v<version>.md`;
+with a merge commit. It comes out once every system's installers are built, the
+Mac's too. Notes for it can go in `docs/release-notes/v<version>.md`;
 without them, the release lists the pull requests merged. The release is made
 as a draft with its installers and `latest.json`, then published, so nobody is
 offered it before it can be installed. A failed build publishes nothing:
