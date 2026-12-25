@@ -1,0 +1,31 @@
+{
+  "version": "0.1.0-beta.107",
+  "notes": "A beta of what's coming, built from develop. MATHOM offers it to people who get beta versions (Settings → Updates → Get beta versions). It may have rough edges: [tell us](https://github.com/shikoko/mathom/issues/new) if something's wrong.\n## What's Changed\n* Publish a beta without waiting for the Mac by @shikoko in https://github.com/shikoko/mathom/pull/116\n\n\n**Full Changelog**: https://github.com/shikoko/mathom/compare/v0.1.0-beta.106...v0.1.0-beta.107",
+  "pub_date": "2026-12-25T04:30:17.796Z",
+  "platforms": {
+    "windows-x86_64": {
+      "url": "https://github.com/shikoko/mathom/releases/download/v0.1.0-beta.107/Mathom_0.1.0-beta.107_x64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSUEV5cjFTODhOU05TaUllb2xPWG5jL2NQVTRPRnpKODEvckRnSlV5bDVuY3EvM3VpUTlreXhYVUZpR2d3UWpYMkl4dk91RE8ybkRmbVJKMkVIWWxEeVNvamFzRktqOUFnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTcyOTY5CWZpbGU6TWF0aG9tXzAuMS4wLWJldGEuMTA3X3g2NC1zZXR1cC5leGUJdmVyc2lvbjowLjEuMC1iZXRhLjEwNwpac1U4aUtOR2tkUWNtRWY4dWVVaFpkY3ErRkRlOEdsRUs0OVdvZVlPTlF0TGhwWTRraloyVHJzcllHbTJoM1RWRGZMN3U3Z1QzU0NDdDNObGM5a1hBQT09Cg=="
+    },
+    "windows-x86_64-nsis": {
+      "url": "https://github.com/shikoko/mathom/releases/download/v0.1.0-beta.107/Mathom_0.1.0-beta.107_x64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSUEV5cjFTODhOU05TaUllb2xPWG5jL2NQVTRPRnpKODEvckRnSlV5bDVuY3EvM3VpUTlreXhYVUZpR2d3UWpYMkl4dk91RE8ybkRmbVJKMkVIWWxEeVNvamFzRktqOUFnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTcyOTY5CWZpbGU6TWF0aG9tXzAuMS4wLWJldGEuMTA3X3g2NC1zZXR1cC5leGUJdmVyc2lvbjowLjEuMC1iZXRhLjEwNwpac1U4aUtOR2tkUWNtRWY4dWVVaFpkY3ErRkRlOEdsRUs0OVdvZVlPTlF0TGhwWTRraloyVHJzcllHbTJoM1RWRGZMN3U3Z1QzU0NDdDNObGM5a1hBQT09Cg=="
+    },
+    "windows-aarch64": {
+      "url": "https://github.com/shikoko/mathom/releases/download/v0.1.0-beta.107/Mathom_0.1.0-beta.107_arm64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSUEV5cjFTODhOU0ZubXRCUkNnQ2c3cGNNSEpzNVQ5aVJla0wzRmwzV3VFTis5OC9Tb1hMb3NCLzV0QjJBQXVBcHVuTi9HbUR4TG55UFpzakU2N2lxZjdoRHhOY0RFbUFnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTcyODAzCWZpbGU6TWF0aG9tXzAuMS4wLWJldGEuMTA3X2FybTY0LXNldHVwLmV4ZQl2ZXJzaW9uOjAuMS4wLWJldGEuMTA3CnBxWXN4NjduZk9IK0ttOGQ2bnlzV1JUcit5RXA1QjlOaFVrSHhLZDBSdytpNXdoczFYZ3RNRHRGTXl3VFBJa1VUN3kxSkRhakt3WmRGVUhodjRTakRRPT0K"
+    },
+    "windows-aarch64-nsis": {
+      "url": "https://github.com/shikoko/mathom/releases/download/v0.1.0-beta.107/Mathom_0.1.0-beta.107_arm64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSUEV5cjFTODhOU0ZubXRCUkNnQ2c3cGNNSEpzNVQ5aVJla0wzRmwzV3VFTis5OC9Tb1hMb3NCLzV0QjJBQXVBcHVuTi9HbUR4TG55UFpzakU2N2lxZjdoRHhOY0RFbUFnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTcyODAzCWZpbGU6TWF0aG9tXzAuMS4wLWJldGEuMTA3X2FybTY0LXNldHVwLmV4ZQl2ZXJzaW9uOjAuMS4wLWJldGEuMTA3CnBxWXN4NjduZk9IK0ttOGQ2bnlzV1JUcit5RXA1QjlOaFVrSHhLZDBSdytpNXdoczFYZ3RNRHRGTXl3VFBJa1VUN3kxSkRhakt3WmRGVUhodjRTakRRPT0K"
+    },
+    "linux-x86_64": {
+      "url": "https://github.com/shikoko/mathom/releases/download/v0.1.0-beta.107/Mathom_0.1.0-beta.107_amd64.AppImage",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSUEV5cjFTODhOU0ttYm5kNHNhT1JNeWc0M01WZGZZdk5ydi9jT3JTSnYzN0N0K1RwZkE3UjdtbFppYXZHMFZBRU83eGc2eTJCbGxDYkRNN0lXNHY1Rzc0Mk5lWHIxd0EwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTcyNzAyCWZpbGU6TWF0aG9tXzAuMS4wLWJldGEuMTA3X2FtZDY0LkFwcEltYWdlCXZlcnNpb246MC4xLjAtYmV0YS4xMDcKcjJxc3daMzVXZmZEc09jVUNMeDBvcnYxVDliUEhtN1N2dVgvSGFJOE9TcURwU1NxZGg4OXlvMThaY292WTRJVlZscmxqdW9CMXlBR2tWRWx6b1k4RHc9PQo="
+    },
+    "linux-aarch64": {
+      "url": "https://github.com/shikoko/mathom/releases/download/v0.1.0-beta.107/Mathom_0.1.0-beta.107_aarch64.AppImage",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSUEV5cjFTODhOU0NuTlRieTVRRUhYd0VHT2NVM2R2OEhuRlBnUmJCTmNYSVNkSWxHUnFaZGlmNVlaZ2piZWMvcTRpTVE0NEM4ZkxsaE1DLzdVQXFhTnJwQWRObTUzVmdvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MTcyNzA1CWZpbGU6TWF0aG9tXzAuMS4wLWJldGEuMTA3X2FhcmNoNjQuQXBwSW1hZ2UJdmVyc2lvbjowLjEuMC1iZXRhLjEwNwpEblBiTjlDTXgwZWdkOW5zRGpySkRYWXBCNFpqeTJiNzQzRjV0WDlldUNLQzRHbHR0RUU5ZzJyMUt6RDI5Z2xGUytCNWo0Sks1Z3JSYjlTQ0pRRUdDUT09Cg=="
+    }
+  }
+}
